@@ -231,6 +231,8 @@ type Settings struct {
 	Shortcuts      map[string]shortcutKey `json:",omitempty"`
 	StartupWindow  string                 `json:",omitempty"`
 	Maximized      *bool                  `json:",omitempty"`
+
+	AutoCheckUpdates bool `json:",omitempty"`
 }
 
 func (s *Settings) rememberHostGroup(group string) {

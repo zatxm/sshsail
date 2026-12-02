@@ -25,7 +25,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1202.185339"
+var version = "26.1202.195952"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
@@ -48,10 +48,13 @@ type settingsTab struct {
 	resume      func()
 	pairLayouts []func()
 	parents     []func()
+
+	refreshUpdate func()
 }
 
 type workspace struct {
 	preferences                                    *settingsTab
+	update                                         appUpdateState
 	caretPeriod                                    time.Duration
 	caretChecked                                   time.Time
 	termFace, systemFace                           terminalFontStyle
@@ -305,6 +308,9 @@ func main() {
 				a.openTerm(nil)
 			}
 			a.ensureMCP()
+			if a.cfg.AutoCheckUpdates {
+				a.checkAppUpdate(true)
+			}
 		}
 		if a.isLocked() {
 			a.guardReady = start

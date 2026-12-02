@@ -263,6 +263,7 @@ func (a *workspace) resumeWorkspace() {
 	if a.page == "ai-models" {
 		a.previousSettingsPage()
 	}
+	a.showPendingAppUpdate()
 }
 func (a *workspace) canLock() bool { return a.guard != nil && len(a.guard.record.Hash) > 0 }
 func (a *workspace) lockWorkspace() {
@@ -300,6 +301,7 @@ func (a *workspace) guardTick() {
 	a.guard.check()
 	now := time.Now()
 	a.tickAutoSync(now)
+	a.tickAppUpdate(now)
 	if !now.Before(a.nextMCPPrune) {
 		if dir, err := dataDirectory(); err == nil {
 			go pruneMCPActivity(dir)

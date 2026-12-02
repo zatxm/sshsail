@@ -75,6 +75,7 @@ func (a *workspace) filePicker(title, action, start string, save bool, chosen fu
 		name, err := choose(options...)
 		a.post(func() {
 			a.fileDialogOpen = false
+			defer a.showPendingAppUpdate()
 			if a.isLocked() || a.currentDialog() != dialog || (dialog == nil && a.active != tab) || errors.Is(err, zenity.ErrCanceled) {
 				return
 			}

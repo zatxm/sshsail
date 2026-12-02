@@ -41,5 +41,6 @@ func (a *workspace) presentDialog() {
 		if !a.closed && a.currentDialog() != nil {
 			a.presentDialog()
 		}
+		a.showPendingAppUpdate()
 	})
 }

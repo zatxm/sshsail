@@ -42,8 +42,27 @@ jobs:
       - name: Test application
         run: go test -mod=readonly ./...
 
-  linux:
+  prepare-release:
     needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release for manual publishing
+        if: github.event_name == 'workflow_dispatch' && !inputs.verify_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; then
+            echo "Tag already exists. Publish its Release or choose a new version." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "${RELEASE_TAG#v}" --generate-notes
+
+  linux:
+    needs: [verify, prepare-release]
+    permissions:
+      contents: write
     name: Package and test Linux/${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -78,52 +97,46 @@ jobs:
         run: |
           bash scripts/build-deb.sh
           bash scripts/package-linux.sh "$SSHSAIL_VERSION" "$ARCH" "$SSHSAIL_DIST_DIR"
-      - name: Test Linux installers
-        run: bash scripts/test-linux-installers.sh "$ARCH" "$SSHSAIL_VERSION" "$SSHSAIL_DIST_DIR"
+      - name: Test and publish each Linux installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_RELEASE: ${{ !inputs.verify_only }}
+        run: |
+          version=$SSHSAIL_VERSION
+          if [[ $ARCH == amd64 ]]; then machine=x86_64; else machine=aarch64; fi
+          failed=0
+          mkdir -p build/tested
+          for kind in deb portable rpm arch; do
+            case "$kind" in
+              deb) name="sshsail_${version}_$ARCH.deb" ;;
+              portable) name="sshsail-$version-linux-$ARCH.tar.gz" ;;
+              rpm) name="sshsail-$version-1.$machine.rpm" ;;
+              arch) name="sshsail-$version-1-$machine.pkg.tar.zst" ;;
+            esac
+            if ! bash scripts/test-linux-installers.sh "$ARCH" "$version" "$SSHSAIL_DIST_DIR" "$kind"; then
+              echo "::error::$name did not pass its installer tests."
+              failed=1
+              continue
+            fi
+            package="$SSHSAIL_DIST_DIR/$name"
+            ln "$package" "build/tested/$name"
+            if [[ $PUBLISH_RELEASE == true ]] && ! gh release upload "$RELEASE_TAG" "$package" --repo "$GITHUB_REPOSITORY" --clobber; then
+              failed=1
+            fi
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
         with:
           name: installers-linux-${{ matrix.arch }}
-          path: build/installers/
-          if-no-files-found: error
+          path: build/tested/
+          if-no-files-found: ignore
 
-  desktop-build:
-    name: Build ${{ matrix.os }}/${{ matrix.arch }}
-    needs: verify
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows, darwin]
-        arch: [amd64, arm64]
-    env:
-      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
-      SSHSAIL_DIST_DIR: ${{ github.workspace }}/build/desktop
-      OS: ${{ matrix.os }}
-      ARCH: ${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Install Windows packaging tools
-        if: matrix.os == 'windows'
-        run: |
-          bash scripts/ci-upx.sh amd64
-          sudo apt-get update -qq
-          sudo apt-get install -y nsis
-      - name: Build desktop payload
-        run: bash scripts/build-desktop.sh --release "$OS" "$ARCH" "$SSHSAIL_VERSION"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
-          path: build/desktop/
-          if-no-files-found: error
-
-  desktop-test:
-    name: Test ${{ matrix.os }}/${{ matrix.arch }} installer
-    needs: [verify, desktop-build]
+  desktop:
+    name: Package ${{ matrix.os }}/${{ matrix.arch }}
+    needs: [verify, prepare-release]
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -132,74 +145,33 @@ jobs:
           - {os: windows, arch: arm64, runner: windows-11-arm}
           - {os: darwin, arch: amd64, runner: macos-15-intel}
           - {os: darwin, arch: arm64, runner: macos-26}
-    runs-on: ${{ matrix.runner }}
-    env:
-      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
-      ARCH: ${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v7
-        with:
-          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
-          path: build/desktop/
-      - name: Test Windows setup
-        if: matrix.os == 'windows'
-        shell: pwsh
-        run: |
-          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-setup.exe"
-          $setup = (Resolve-Path "build/desktop/$name").Path
-          ./scripts/test-windows-installer.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $setup
-          New-Item build/installers -ItemType Directory -Force | Out-Null
-          Copy-Item $setup build/installers/
-      - name: Build and test macOS installer
-        if: matrix.os == 'darwin'
-        run: bash scripts/package-macos.sh "$ARCH" "$SSHSAIL_VERSION" build/desktop/app.tar.gz build/installers
-      - uses: actions/upload-artifact@v6
-        with:
-          name: installers-${{ matrix.os }}-${{ matrix.arch }}
-          path: build/installers/
-          if-no-files-found: error
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      os: ${{ matrix.os }}
+      arch: ${{ matrix.arch }}
+      runner: ${{ matrix.runner }}
+      version: ${{ needs.verify.outputs.version }}
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+      publish: ${{ !inputs.verify_only }}
 
-  publish:
-    needs: [verify, linux, desktop-test]
-    if: ${{ !inputs.verify_only }}
+  checksums:
+    needs: [prepare-release, linux, desktop]
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && !inputs.verify_only }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: installers-*
-          merge-multiple: true
-          path: dist
-      - name: Publish the tested packages and checksums
+      - name: Publish checksums for uploaded installers
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.verify.outputs.version }}
-        working-directory: dist
+        shell: bash
         run: |
-          assets=()
-          for arch in amd64 arm64; do
-            if [[ $arch == amd64 ]]; then machine=x86_64; else machine=aarch64; fi
-            assets+=(
-              "sshsail_${VERSION}_$arch.deb"
-              "sshsail-$VERSION-1.$machine.rpm"
-              "sshsail-$VERSION-1-$machine.pkg.tar.zst"
-              "sshsail-$VERSION-linux-$arch.tar.gz"
-              "SshSail-$VERSION-windows-$arch-setup.exe"
-              "SshSail-$VERSION-macos-$arch.pkg"
-            )
-          done
-          for file in "${assets[@]}"; do test -s "$file"; done
-          sha256sum "${assets[@]}" > SHA256SUMS
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
-            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; then
-              echo "Tag already exists. Publish its Release or choose a new version." >&2
-              exit 1
-            fi
-            gh release create "$RELEASE_TAG" "${assets[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$RELEASE_TAG" --generate-notes
-          else
-            gh release upload "$RELEASE_TAG" "${assets[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '
+            .[] | select(.state == "uploaded" and (.name | test("^(sshsail[-_]|SshSail-).+\\.(deb|rpm|pkg|tar\\.gz|pkg\\.tar\\.zst|exe)$")))
+            | select(.digest != null)
+            | "\(.digest | sub("^sha256:"; ""))  \(.name)"
+          ' | LC_ALL=C sort -k2 > SHA256SUMS
+          if [[ -s SHA256SUMS ]]; then
+            gh release upload "$RELEASE_TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           fi

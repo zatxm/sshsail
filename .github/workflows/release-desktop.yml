@@ -1,0 +1,103 @@
+name: Package one desktop installer
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      arch:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: boolean
+
+env:
+  GOWORK: 'off'
+  CGO_ENABLED: '0'
+  SSHSAIL_VERSION: ${{ inputs.version }}
+  ARCH: ${{ inputs.arch }}
+  TARGET_OS: ${{ inputs.os }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      SSHSAIL_DIST_DIR: ${{ github.workspace }}/build/desktop
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install Windows packaging tools
+        if: inputs.os == 'windows'
+        run: |
+          bash scripts/ci-upx.sh amd64
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis
+      - name: Build desktop payload
+        run: bash scripts/build-desktop.sh --release "$TARGET_OS" "$ARCH" "$SSHSAIL_VERSION"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ inputs.os }}-${{ inputs.arch }}
+          path: build/desktop/
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: desktop-${{ inputs.os }}-${{ inputs.arch }}
+          path: build/desktop/
+      - name: Test Windows setup
+        if: inputs.os == 'windows'
+        shell: pwsh
+        run: |
+          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-setup.exe"
+          $setup = (Resolve-Path "build/desktop/$name").Path
+          ./scripts/test-windows-installer.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $setup
+          New-Item build/installers -ItemType Directory -Force | Out-Null
+          Copy-Item $setup build/installers/
+      - name: Build and test macOS installer
+        if: inputs.os == 'darwin'
+        run: bash scripts/package-macos.sh "$ARCH" "$SSHSAIL_VERSION" build/desktop/app.tar.gz build/installers
+      - name: Publish the tested installer
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          case "$TARGET_OS" in
+            windows) package="SshSail-$SSHSAIL_VERSION-windows-$ARCH-setup.exe" ;;
+            darwin) package="SshSail-$SSHSAIL_VERSION-macos-$ARCH.pkg" ;;
+            *) exit 2 ;;
+          esac
+          test -s "build/installers/$package"
+          gh release upload "$RELEASE_TAG" "build/installers/$package" --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installers-${{ inputs.os }}-${{ inputs.arch }}
+          path: build/installers/
+          if-no-files-found: error

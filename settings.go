@@ -174,6 +174,7 @@ func (a *workspace) showSettingsPage(id string, content *ui.Element) {
 	}
 	p := a.preferences
 	p.pairLayouts = nil
+	p.refreshUpdate = nil
 	if id == "settings" {
 		p.parents = nil
 	}
@@ -256,8 +257,10 @@ func (a *workspace) generalSettings() {
 	window, fitWindow := settingsPair(settingControl("window", startupLabel, startup),
 		settingControl("chip", gpuLabel, gpu), 54, 18)
 
-	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(window)))
+	updates, refreshUpdate := a.appUpdateSection()
+	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(window)), updates)
 	a.preferences.pairLayouts = []func(){layout, fitWindow}
+	a.preferences.refreshUpdate = refreshUpdate
 }
 
 func (a *workspace) settings() {
@@ -298,7 +301,7 @@ func (a *workspace) about() {
 	}
 	rows := []*ui.Element{
 		row("名称", ui.Text(appName)),
-		row("版本号", ui.Text(version), ui.Button(a.tr("检查更新"), nil).Disabled(true)),
+		row("版本号", ui.Text(version)),
 		row("Go版本", ui.Text(runtime.Version())),
 		row("Fego版本", ui.Text(fegoVersion)),
 	}

@@ -90,7 +90,7 @@ func (cfg driveOAuthConfig) token(ctx context.Context, client *http.Client, form
 	}
 	return driveToken{wire.Access, wire.Refresh, time.Now().Add(time.Duration(wire.Seconds) * time.Second)}, nil
 }
-func openAuthorizationURL(target string) error {
+func openBrowserURL(target string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -229,7 +229,7 @@ func authorizeDrive(ctx context.Context, p syncPrefs, secret string) (string, st
 	if p.Kind == googleDrive && secret == "" {
 		return "", "", errors.New("请输入OAuth客户端密钥")
 	}
-	token, err := driveAuthorize(ctx, p.Kind, p.driveOAuth(secret), client, openAuthorizationURL)
+	token, err := driveAuthorize(ctx, p.Kind, p.driveOAuth(secret), client, openBrowserURL)
 	if err != nil {
 		return "", "", err
 	}

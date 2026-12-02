@@ -3,19 +3,54 @@
 set -euo pipefail
 arch=${1:?architecture} version=${2:?version}
 out=$(cd "${3:?installer directory}" && pwd)
+kind=${4:-all}
 case "$arch" in
  amd64) machine=x86_64; arch_image=archlinux:base ;;
  arm64) machine=aarch64; arch_image=ghcr.io/menci/archlinuxarm:base ;;
  *) exit 2 ;;
 esac
 [[ $(uname -m) == "$machine" ]]
-for image in ubuntu:24.04 fedora:44 opensuse/tumbleweed:latest "$arch_image"; do
+case "$kind" in
+ all)
+  for kind in deb portable rpm arch; do
+   bash "$0" "$arch" "$version" "$out" "$kind"
+  done
+  exit 0
+  ;;
+ deb|portable) images=(ubuntu:24.04) ;;
+ rpm) images=(fedora:44 opensuse/tumbleweed:latest) ;;
+ arch) images=("$arch_image") ;;
+ *) exit 2 ;;
+esac
+for image in "${images[@]}"; do
  docker run --rm -i --platform "linux/$arch" --mount "type=bind,src=$out,dst=/packages,readonly" \
-  "$image" bash -euo pipefail -s -- "$image" "$arch" "$machine" "$version" <<'TEST'
-image=$1 arch=$2 machine=$3 version=$4
+  "$image" bash -euo pipefail -s -- "$image" "$arch" "$machine" "$version" "$kind" <<'TEST'
+image=$1 arch=$2 machine=$3 version=$4 kind=$5
 trap 'echo "Installer test failed in $image at line $LINENO: $BASH_COMMAND" >&2' ERR
 expected="SshSail $version"
 [[ $(uname -m) == "$machine" ]]
+id=io.github.zatxm.SshSail
+if [[ $kind == portable ]]; then
+ export DEBIAN_FRONTEND=noninteractive
+ apt-get update -qq
+ apt-get install -y --no-install-recommends libx11-6 libxrender1 fontconfig openssh-client xdg-utils zenity
+ useradd -m tester
+ runuser -u tester -- mkdir /home/tester/.sshsail
+ runuser -u tester -- touch /home/tester/.sshsail/release-test
+ portable="sshsail-$version-linux-$arch"
+ tar -xzf "/packages/$portable.tar.gz" -C /tmp
+ cd "/tmp/$portable"
+ [[ $(./bin/sshsail --version) == "$expected" ]]
+ runuser -u tester -- ./install.sh
+ runuser -u tester -- ./install.sh
+ [[ $(runuser -u tester -- /home/tester/.local/bin/sshsail --version) == "$expected" ]]
+ test -s "/home/tester/.local/share/applications/$id.desktop"
+ runuser -u tester -- ./uninstall.sh
+ test ! -e /home/tester/.local/bin/sshsail
+ test -f /home/tester/.sshsail/release-test
+ echo "Installer checks passed: $kind/$arch"
+ exit 0
+fi
 case "$image" in
  ubuntu:*)
   export DEBIAN_FRONTEND=noninteractive
@@ -47,7 +82,6 @@ case "$image" in
   ;;
 esac
 [[ $(sshsail --version) == "$expected" ]]
-id=io.github.zatxm.SshSail
 test -s "/usr/share/applications/$id.desktop"
 test -s "/usr/share/icons/hicolor/scalable/apps/$id.svg"
 test -s /usr/share/polkit-1/actions/io.github.zatxm.sshsail.unlock.policy
@@ -62,17 +96,6 @@ case "$image" in
  ubuntu:*)
   runuser -u tester -- touch /home/tester/.sshsail/release-test
   apt-get purge -y sshsail
-  [[ ! -e /usr/bin/sshsail ]]
-  portable="sshsail-$version-linux-$arch"
-  tar -xzf "/packages/$portable.tar.gz" -C /tmp
-  cd "/tmp/$portable"
-  [[ $(./bin/sshsail --version) == "$expected" ]]
-  runuser -u tester -- ./install.sh
-  runuser -u tester -- ./install.sh
-  [[ $(runuser -u tester -- /home/tester/.local/bin/sshsail --version) == "$expected" ]]
-  test -s "/home/tester/.local/share/applications/$id.desktop"
-  runuser -u tester -- ./uninstall.sh
-  test ! -e /home/tester/.local/bin/sshsail
   test -f /home/tester/.sshsail/release-test
   ;;
  fedora:*|opensuse/*) rpm -e sshsail ;;
