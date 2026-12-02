@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SshSail
+GenericName=Terminal and remote desktop
+GenericName[zh_CN]=终端与远程桌面
+Exec=sshsail
+Icon=io.github.zatxm.SshSail
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=io.github.zatxm.SshSail
+Keywords=SSH;FTP;SFTP;RDP;VNC;Telnet;Mosh;Serial;

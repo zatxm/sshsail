@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>SshSail terminal</title>
+  <defs>
+    <linearGradient id="sea" x2=".85" y2="1">
+      <stop stop-color="#213e40"/><stop offset="1" stop-color="#0c2024"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#sea)"/>
+  <path d="M25 28h78" stroke="#4e7372" stroke-width="4" stroke-linecap="round"/>
+  <path d="m28 43 41 26-41 28V81l20-12-20-12z" fill="#f5fcf8"/>
+  <path d="M70 84h34l-5 12H65z" fill="#79e1c4"/>
+</svg>

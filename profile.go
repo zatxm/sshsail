@@ -1,0 +1,318 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+
+	ds "github.com/zatxm/sshsail/internal/desktop"
+	"github.com/zatxm/sshsail/internal/filelock"
+)
+
+var protocols = []string{"SSH", "Telnet", "串口", "VNC", "RDP", "Mosh", "FTP", "SFTP"}
+var ports = map[string]int{"SSH": 22, "Telnet": 23, "VNC": 5900, "RDP": 3389, "Mosh": 22, "FTP": 21, "SFTP": 22}
+var hostName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+var userName = regexp.MustCompile(`^[[:alnum:]_.][[:alnum:]_.@+\\-]*$`)
+
+type Profile struct {
+	Credential string     `json:",omitempty"`
+	Transfer   string     `json:",omitempty"`
+	Audio      bool       `json:",omitzero"`
+	HideBars   bool       `json:",omitzero"`
+	EffectsSet bool       `json:",omitzero"`
+	Effects    ds.Effects `json:",omitzero"`
+
+	trialPassword    string
+	Secret           string `json:",omitempty"`
+	OTPRef           string `json:",omitempty"`
+	Encoding         string `json:",omitempty"`
+	ProxyType        string `json:",omitempty"`
+	ProxyAddress     string `json:",omitempty"`
+	AlgorithmMode    string `json:",omitempty"`
+	Algorithms       string `json:",omitempty"`
+	LoginCommand     string `json:",omitempty"`
+	X11              bool   `json:",omitempty"`
+	IdentitiesOnly   bool   `json:",omitempty"`
+	InteractiveOnly  bool   `json:",omitempty"`
+	Clipboard        bool   `json:",omitempty"`
+	Console          bool   `json:",omitempty"`
+	LegacyTLS        bool   `json:",omitempty"`
+	StandardSecurity bool   `json:",omitempty"`
+	ColorDepth       int    `json:",omitempty"`
+	PixelEncoding    string `json:",omitempty"`
+	JumpHost         string `json:",omitempty"`
+
+	Group     string `json:",omitempty"`
+	Tags      string `json:",omitempty"` // Preserve legacy metadata when editing existing hosts.
+	Jump      string `json:",omitempty"`
+	KeepAlive int    `json:",omitempty"`
+
+	Auth         string `json:",omitempty"`
+	Identity     string `json:",omitempty"`
+	ForwardAgent bool   `json:",omitempty"`
+
+	Name     string
+	Protocol string
+	Address  string
+	Port     int    `json:",omitempty"`
+	User     string `json:",omitempty"`
+	Key      string `json:",omitempty"`
+	Baud     int    `json:",omitempty"`
+	DataBits string `json:",omitempty"`
+	StopBits string `json:",omitempty"`
+	Parity   string `json:",omitempty"`
+	Flow     string `json:",omitempty"`
+}
+
+var comPort = regexp.MustCompile(`(?i)^(?:\\\\\.\\)?COM[1-9][0-9]*$`)
+
+func (p Profile) validate() error { return p.validateOn(runtime.GOOS) }
+
+// Synced devices retain serial profiles from other systems for later use.
+func (p Profile) validateStored() error {
+	if p.Protocol == "串口" {
+		if comPort.MatchString(p.Address) {
+			return p.validateOn("windows")
+		}
+		return p.validateOn("linux")
+	}
+	return p.validate()
+}
+func (p Profile) validateOn(platform string) error {
+	if strings.TrimSpace(p.Name) == "" || strings.ContainsAny(p.Name, "\r\n\x00") {
+		return errors.New("请输入连接名称")
+	}
+	if !slices.Contains(protocols, p.Protocol) {
+		return errors.New("未知协议")
+	}
+	if err := p.validateOptions(); err != nil {
+		return err
+	}
+	if p.Protocol == "串口" {
+		if platform == "windows" {
+			if !comPort.MatchString(p.Address) {
+				return errors.New("请输入COM端口，例如COM3")
+			}
+		} else if !strings.HasPrefix(filepath.Clean(p.Address), "/dev/") || strings.ContainsAny(p.Address, "\r\n\x00") {
+			return errors.New("串口设备应位于 /dev下")
+		}
+		if p.Baud <= 0 || p.Baud > 16000000 || !slices.Contains([]string{"5", "6", "7", "8"}, p.DataBits) || !slices.Contains([]string{"1", "2"}, p.StopBits) || !slices.Contains([]string{"n", "e", "o"}, p.Parity) || !slices.Contains([]string{"n", "h", "x"}, p.Flow) {
+			return errors.New("请检查串口参数")
+		}
+		return nil
+	}
+	if !hostName.MatchString(p.Address) && net.ParseIP(p.Address) == nil {
+		return errors.New("请输入有效的主机名或IP地址")
+	}
+	if p.Port < 1 || p.Port > 65535 {
+		return errors.New("端口范围为1–65535")
+	}
+	if p.User != "" && !userName.MatchString(p.User) {
+		return errors.New("用户名含有不支持的字符")
+	}
+	if p.Auth != "" && !slices.Contains(authIDs, p.Auth) {
+		return errors.New("未知的认证方式")
+	}
+	if p.Identity != "" && (!safeID(p.Identity) || p.Key != "") {
+		return errors.New("无效的SSH身份")
+	}
+	if p.Jump != "" && !hostName.MatchString(p.Jump) && net.ParseIP(p.Jump) == nil {
+		return errors.New("跳板主机需要是主机名、IP或OpenSSH别名")
+	}
+	if p.KeepAlive < 0 || p.KeepAlive > 86400 {
+		return errors.New("保活间隔应为0至86400秒")
+	}
+	if p.Key != "" && (!filepath.IsAbs(p.Key) || strings.ContainsAny(p.Key, "\r\n\x00")) {
+		return errors.New("私钥需要使用绝对路径")
+	}
+	return nil
+}
+
+var authIDs = []string{"auto", "password", "key", "agent", "gssapi", "interactive", "openssh"}
+var authLabels = []string{"自动", "密码", "私钥", "SSH Agent", "Kerberos（GSSAPI）", "交互式认证", "系统OpenSSH配置"}
+
+func (p Profile) supportsFiles() bool {
+	return p.Protocol == "SSH" || p.Protocol == "SFTP" || p.Protocol == "FTP"
+}
+
+func sshAuthProtocol(protocol string) bool {
+	return protocol == "SSH" || protocol == "Mosh" || protocol == "SFTP"
+}
+
+func (p Profile) authMethod() string {
+	if p.Auth != "" {
+		return p.Auth
+	}
+	if p.Key != "" || p.Identity != "" {
+		return "key"
+	}
+	if p.Protocol == "SFTP" {
+		return "auto"
+	}
+	return "openssh"
+}
+func (p Profile) sshArgs() []string {
+	args := []string{"-p", strconv.Itoa(p.Port), "-o", "StrictHostKeyChecking=ask"}
+	if p.Jump != "" {
+		args = append(args, "-J", p.Jump)
+	}
+	if p.KeepAlive > 0 {
+		args = append(args, "-o", "ServerAliveInterval="+strconv.Itoa(p.KeepAlive))
+	}
+	if p.User != "" {
+		args = append(args, "-l", p.User)
+	}
+	if p.Key != "" {
+		args = append(args, "-i", p.Key)
+	}
+	switch p.authMethod() {
+	case "key":
+		args = append(args, "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey")
+	case "agent":
+		args = append(args, "-o", "IdentityFile=none", "-o", "IdentitiesOnly=no", "-o", "PreferredAuthentications=publickey")
+	case "password":
+		args = append(args, "-o", "PreferredAuthentications=password")
+	case "interactive":
+		args = append(args, "-o", "PreferredAuthentications=keyboard-interactive")
+	case "gssapi":
+		args = append(args, "-o", "GSSAPIAuthentication=yes", "-o", "PreferredAuthentications=gssapi-with-mic")
+	}
+	if p.ForwardAgent && p.authMethod() != "key" {
+		args = append(args, "-A")
+	} else if p.authMethod() == "key" {
+		args = append(args, "-a")
+	}
+	return args
+}
+func (p Profile) command() ([]string, error) {
+	if err := p.validate(); err != nil {
+		return nil, err
+	}
+	switch p.Protocol {
+	case "SSH":
+		return append(append([]string{"ssh"}, p.sshArgs()...), "--", p.Address), nil
+	case "Telnet":
+		args := []string{"telnet"}
+		if p.User != "" {
+			args = append(args, "-l", p.User)
+		}
+		return append(args, p.Address, strconv.Itoa(p.Port)), nil
+	}
+	return nil, errors.New("此协议在应用内打开")
+}
+
+type Settings struct {
+	Terminal       terminalDisplay     `json:",omitzero"`
+	BackupScope    backupScope         `json:",omitzero"`
+	AI             aiPrefs             `json:",omitzero"`
+	Credentials    []sharedCredential  `json:",omitempty"`
+	SessionHistory bool                `json:",omitempty"`
+	Providers      []aiProvider        `json:",omitempty"`
+	SyncServices   []syncPrefs         `json:",omitempty"`
+	ActiveSyncID   string              `json:",omitempty"`
+	MCP            mcpPrefs            `json:",omitzero"`
+	FileBookmarks  map[string][]string `json:",omitempty"`
+	KeyFiles       []string            `json:",omitempty"`
+	Snippets       []snippet           `json:",omitempty"`
+	SnippetGroups  []string            `json:",omitempty"`
+	Hosts          []Profile
+	HostGroups     []string `json:",omitempty"`
+	GPU            bool
+	Theme          string                 `json:",omitempty"`
+	Language       string                 `json:",omitempty"`
+	Shortcuts      map[string]shortcutKey `json:",omitempty"`
+	StartupWindow  string                 `json:",omitempty"`
+	Maximized      *bool                  `json:",omitempty"`
+}
+
+func (s *Settings) rememberHostGroup(group string) {
+	if group != "" && !slices.Contains(s.HostGroups, group) {
+		s.HostGroups = append(slices.Clip(s.HostGroups), group)
+	}
+}
+
+// File identities keep using the original private key, including its passphrase and certificate.
+func (s *Settings) rememberKeyFile(path string) {
+	if path != "" && !slices.Contains(s.KeyFiles, path) {
+		s.KeyFiles = append(slices.Clip(s.KeyFiles), path)
+	}
+}
+
+func settingsPath() (string, error) {
+	dir, err := dataDirectory()
+	return filepath.Join(dir, "settings.json"), err
+}
+
+func loadSettings() (Settings, error) {
+	var s Settings
+	path, err := settingsPath()
+	if err != nil {
+		return s, err
+	}
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err = json.Unmarshal(b, &s); err != nil {
+		return s, fmt.Errorf("读取设置失败：%w", err)
+	}
+	s.normalizeHostGroups()
+	for _, h := range s.Hosts {
+		if err = h.validateStored(); err != nil {
+			return s, fmt.Errorf("%s：%w", h.Name, err)
+		}
+		s.rememberKeyFile(h.Key)
+	}
+	return s, nil
+}
+func saveSettings(s Settings) error {
+	return writeSettings(func() (Settings, error) { return s, nil })
+}
+
+// Read-modify-write operations run their update under the same lock as saves and restores.
+func writeSettings(update func() (Settings, error)) error {
+	path, err := settingsPath()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	lock, err := filelock.Acquire(filepath.Join(dir, ".library-write.lock"), filelock.Write)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = finishRestore(dir); err != nil {
+		return err
+	}
+	s, err := update()
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".settings-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = json.NewEncoder(f).Encode(s); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}

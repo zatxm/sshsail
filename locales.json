@@ -1,0 +1,4626 @@
+{
+  "段落标题": [
+    "Heading",
+    "段落標題"
+  ],
+  "加粗": [
+    "Bold",
+    "粗體"
+  ],
+  "斜体": [
+    "Italic",
+    "斜體"
+  ],
+  "行内代码": [
+    "Inline code",
+    "行內程式碼"
+  ],
+  "代码块": [
+    "Code block",
+    "程式碼區塊"
+  ],
+  "无序列表": [
+    "Bulleted list",
+    "項目符號清單"
+  ],
+  "有序列表": [
+    "Numbered list",
+    "編號清單"
+  ],
+  "任务列表": [
+    "Task list",
+    "工作清單"
+  ],
+  "引用": [
+    "Quote",
+    "引用"
+  ],
+  "插入链接": [
+    "Insert link",
+    "插入連結"
+  ],
+  "插入表格": [
+    "Insert table",
+    "插入表格"
+  ],
+  "分隔线": [
+    "Horizontal rule",
+    "分隔線"
+  ],
+  "文本": [
+    "Text",
+    "文字"
+  ],
+  "修改标题": [
+    "Edit title",
+    "修改標題"
+  ],
+  "打开笔记：%s": [
+    "Open note: %s",
+    "開啟筆記：%s"
+  ],
+  "返回笔记列表": [
+    "Back to notes",
+    "返回筆記列表"
+  ],
+  "修改正文": [
+    "Edit body",
+    "修改正文"
+  ],
+  "VNC已连接，正在等待远端画面。请确认远端已选择并共享屏幕。": [
+    "VNC connected. Waiting for the remote display. Check that a screen is selected and shared on the remote computer.",
+    "VNC已連線，正在等待遠端畫面。請確認遠端已選擇並共享螢幕。"
+  ],
+  "潮汐": [
+    "Tidal Pool",
+    "潮汐"
+  ],
+  "信号旗": [
+    "Signal Flags",
+    "信號旗"
+  ],
+  "沙洲": [
+    "Sandbank",
+    "沙洲"
+  ],
+  "雾松": [
+    "Pine Mist",
+    "霧松"
+  ],
+  "星港": [
+    "Star Harbor",
+    "星港"
+  ],
+  "赤陶": [
+    "Terracotta",
+    "赤陶"
+  ],
+  "贝壳": [
+    "Shell Pink",
+    "貝殼"
+  ],
+  "墨礁": [
+    "Ink Reef",
+    "墨礁"
+  ],
+  "冰川湾": [
+    "Glacier Bay",
+    "冰川灣"
+  ],
+  "琥珀灯": [
+    "Amber Lantern",
+    "琥珀燈"
+  ],
+  "桦林": [
+    "Birch Stand",
+    "樺林"
+  ],
+  "青瓷": [
+    "Celadon",
+    "青瓷"
+  ],
+  "杏仁纸": [
+    "Almond Paper",
+    "杏仁紙"
+  ],
+  "潜水钟": [
+    "Diving Bell",
+    "潛水鐘"
+  ],
+  "山莓": [
+    "Wild Raspberry",
+    "山莓"
+  ],
+  "麻绳": [
+    "Hemp Rope",
+    "麻繩"
+  ],
+  "晴帆": [
+    "Clear Sail",
+    "晴帆"
+  ],
+  "盐田": [
+    "Salt Flats",
+    "鹽田"
+  ],
+  "萤石": [
+    "Fluorite",
+    "螢石"
+  ],
+  "鹿角蕨": [
+    "Staghorn Fern",
+    "鹿角蕨"
+  ],
+  "漆器": [
+    "Lacquerware",
+    "漆器"
+  ],
+  "雷雨云": [
+    "Thunderhead",
+    "雷雨雲"
+  ],
+  "日晷": [
+    "Sundial",
+    "日晷"
+  ],
+  "海葡萄": [
+    "Sea Grapes",
+    "海葡萄"
+  ],
+  "子夜航线": [
+    "Midnight Passage",
+    "子夜航線"
+  ],
+  "粉笔岩": [
+    "Chalk Cliffs",
+    "粉筆岩"
+  ],
+  "晚樱": [
+    "Evening Blossom",
+    "晚櫻"
+  ],
+  "旧铜": [
+    "Aged Copper",
+    "舊銅"
+  ],
+  "松石": [
+    "Turquoise Stone",
+    "松石"
+  ],
+  "港湾薄暮": [
+    "Harbor Dusk",
+    "港灣薄暮"
+  ],
+  "金缮": [
+    "Gold Seam",
+    "金繕"
+  ],
+  "蓝晒": [
+    "Cyanotype",
+    "藍曬"
+  ],
+  "溪石": [
+    "River Stone",
+    "溪石"
+  ],
+  "珊瑚枝": [
+    "Coral Branch",
+    "珊瑚枝"
+  ],
+  "雪莲": [
+    "Snow Lotus",
+    "雪蓮"
+  ],
+  "岩兰草": [
+    "Vetiver",
+    "岩蘭草"
+  ],
+  "帆布": [
+    "Sailcloth",
+    "帆布"
+  ],
+  "浅海光": [
+    "Shallow Water",
+    "淺海光"
+  ],
+  "远洋电台": [
+    "Ocean Radio",
+    "遠洋電台"
+  ],
+  "晨星": [
+    "Morning Star",
+    "晨星"
+  ],
+  "野蔷薇": [
+    "Wild Rose",
+    "野薔薇"
+  ],
+  "孔雀羽": [
+    "Peacock Feather",
+    "孔雀羽"
+  ],
+  "玄武岩": [
+    "Basalt Shelf",
+    "玄武岩"
+  ],
+  "烛影": [
+    "Candle Shadow",
+    "燭影"
+  ],
+  "蓝花楹": [
+    "Jacaranda",
+    "藍花楹"
+  ],
+  "代理": [
+    "Agent",
+    "代理"
+  ],
+  "上传文件到SSH主机": [
+    "Upload to SSH host",
+    "上傳檔案到SSH主機"
+  ],
+  "刚刚": [
+    "Just now",
+    "剛剛"
+  ],
+  "%d分钟前": [
+    "%d min ago",
+    "%d分鐘前"
+  ],
+  "%d小时前": [
+    "%d h ago",
+    "%d小時前"
+  ],
+  "%d天前": [
+    "%d d ago",
+    "%d天前"
+  ],
+  "已停止": [
+    "Stopped",
+    "已停止"
+  ],
+  "搜索最近聊天": [
+    "Search recent chats",
+    "搜尋最近聊天"
+  ],
+  "未选择连接（普通问答）": [
+    "No connection (chat)",
+    "未選擇連線（一般問答）"
+  ],
+  "本机": [
+    "Local",
+    "本機"
+  ],
+  "添加": [
+    "Add",
+    "新增"
+  ],
+  "添加上下文": [
+    "Add context",
+    "新增上下文"
+  ],
+  "聊天历史记录": [
+    "Chat history",
+    "聊天歷史記錄"
+  ],
+  "请先选择终端连接": [
+    "Select a terminal connection first",
+    "請先選擇終端連線"
+  ],
+  "输入问题，@添加上下文": [
+    "Ask a question, @ to add context",
+    "輸入問題，@新增上下文"
+  ],
+  "选择连接": [
+    "Select connection",
+    "選擇連線"
+  ],
+  "风险级别": [
+    "Risk level",
+    "風險層級"
+  ],
+  "低风险": [
+    "Low risk",
+    "低風險"
+  ],
+  "中风险": [
+    "Medium risk",
+    "中風險"
+  ],
+  "高风险": [
+    "High risk",
+    "高風險"
+  ],
+  "无效的对话记录": [
+    "Invalid chat history",
+    "無效的對話記錄"
+  ],
+  "请输入1到500的整数": [
+    "Enter a whole number from 1 to 500",
+    "請輸入1到500的整數"
+  ],
+  "设置默认": [
+    "Set as default",
+    "設為預設"
+  ],
+  "尚未设置模型": [
+    "No models configured",
+    "尚未設定模型"
+  ],
+  "默认模型：%s": [
+    "Default model: %s",
+    "預設模型：%s"
+  ],
+  "模型已存在": [
+    "This model already exists",
+    "模型已存在"
+  ],
+  "模型「%s」": [
+    "model “%s”",
+    "模型「%s」"
+  ],
+  "测试失败：%s": [
+    "Test failed: %s",
+    "測試失敗：%s"
+  ],
+  "无法读取已保存的API密钥，可重新输入": [
+    "Could not read the saved API key. You can enter it again.",
+    "無法讀取已儲存的API金鑰，可重新輸入"
+  ],
+  "服务未返回有效的模型列表，请检查模型列表地址和认证设置": [
+    "The service did not return a valid model list. Check the model list URL and authentication settings.",
+    "服務未傳回有效的模型清單，請檢查模型清單網址和驗證設定"
+  ],
+  " · 已关联证书": [
+    " · Certificate linked",
+    " · 已關聯證書"
+  ],
+  "%d个目录无法读取": [
+    "%d folders could not be read",
+    "%d個目錄無法讀取"
+  ],
+  "%d条会话历史记录": [
+    "%d session history entries",
+    "%d條工作階段歷史紀錄"
+  ],
+  "%d条记录": [
+    "%d records",
+    "%d條記錄"
+  ],
+  "%d项": [
+    "%d items",
+    "%d項"
+  ],
+  "%s副本": [
+    "%s copy",
+    "%s副本"
+  ],
+  "%s的密码": [
+    "Password for %s",
+    "%s的密碼"
+  ],
+  "%s的更多操作": [
+    "More actions for %s",
+    "%s的更多操作"
+  ],
+  "%s的服务器身份已改变，请核对%s": [
+    "The server identity for %s changed. Check %s.",
+    "%s的伺服器身份已改變，請核對%s"
+  ],
+  "%s端口可达": [
+    "%s port is reachable",
+    "%s埠可達"
+  ],
+  "0表示关闭": [
+    "0 to disable",
+    "0表示關閉"
+  ],
+  "AI": [
+    "AI",
+    "AI"
+  ],
+  "AI服务商及模型": [
+    "AI providers and models",
+    "AI服務商及模型"
+  ],
+  "AI服务密钥": [
+    "AI API keys",
+    "AI服務金鑰"
+  ],
+  "API地址（可选）": [
+    "API URL (optional)",
+    "API位址（選填）"
+  ],
+  "API密钥": [
+    "API key",
+    "API金鑰"
+  ],
+  "Base32种子或otpauth:// 地址": [
+    "Base32 secret or otpauth:// URI",
+    "Base32種子或otpauth:// 地址"
+  ],
+  "CLI可执行文件": [
+    "CLI executable",
+    "CLI執行檔"
+  ],
+  "CLI认证": [
+    "CLI authentication",
+    "CLI認證"
+  ],
+  "Fego版本": [
+    "Fego version",
+    "Fego版本"
+  ],
+  "GPU呈现": [
+    "GPU rendering",
+    "GPU呈現"
+  ],
+  "GitHub API地址（可选）": [
+    "GitHub API URL (optional)",
+    "GitHub API位址（選填）"
+  ],
+  "Go版本": [
+    "Go version",
+    "Go版本"
+  ],
+  "HTTP会明文传输登录凭据，仅在可信网络中启用。": [
+    "HTTP sends login credentials in plain text. Enable it only on a trusted network.",
+    "HTTP會以明文傳送登入憑證，僅在可信任的網路中啟用。"
+  ],
+  "IP端点请使用路径式寻址": [
+    "Use path-style addressing with an IP endpoint",
+    "IP端點請使用路徑式定址"
+  ],
+  "I形": [
+    "I-beam",
+    "I形"
+  ],
+  "MCP访问请求": [
+    "MCP access request",
+    "MCP訪問請求"
+  ],
+  "Mosh主机没有可用地址": [
+    "The Mosh host has no usable address",
+    "Mosh主機沒有可用地址"
+  ],
+  "OAuth客户端ID": [
+    "OAuth client ID",
+    "OAuth用戶端ID"
+  ],
+  "OAuth客户端密钥": [
+    "OAuth client secret",
+    "OAuth用戶端密鑰"
+  ],
+  "OpenAI兼容": [
+    "OpenAI-compatible",
+    "OpenAI相容"
+  ],
+  "RDP桌面视觉效果": [
+    "RDP desktop effects",
+    "RDP桌面視覺效果"
+  ],
+  "S3区域": [
+    "S3 region",
+    "S3區域"
+  ],
+  "SCP文件": [
+    "SCP files",
+    "SCP檔案"
+  ],
+  "SFTP书签": [
+    "SFTP bookmarks",
+    "SFTP書籤"
+  ],
+  "SFTP传输": [
+    "SFTP transfers",
+    "SFTP傳輸"
+  ],
+  "SFTP文件": [
+    "SFTP files",
+    "SFTP檔案"
+  ],
+  "SFTP目录访问成功": [
+    "SFTP directory access succeeded",
+    "SFTP目錄存取成功"
+  ],
+  "SFTP连接失败：%s": [
+    "SFTP connection failed: %s",
+    "SFTP連線失敗：%s"
+  ],
+  "SSH主机信任记录": [
+    "Trusted SSH host keys",
+    "SSH主機信任記錄"
+  ],
+  "SSH主机指纹": [
+    "SSH host fingerprint",
+    "SSH主機指紋"
+  ],
+  "SSH后台任务": [
+    "SSH background tasks",
+    "SSH背景工作"
+  ],
+  "SSH登录成功": [
+    "SSH sign-in succeeded",
+    "SSH登入成功"
+  ],
+  "SSH登录未验证：%s": [
+    "SSH sign-in could not be verified: %s",
+    "SSH登入未驗證：%s"
+  ],
+  "SSH私钥": [
+    "SSH private key",
+    "SSH私鑰"
+  ],
+  "SSH私钥口令": [
+    "SSH private key passphrase",
+    "SSH私鑰口令"
+  ],
+  "SSH算法": [
+    "SSH algorithms",
+    "SSH演算法"
+  ],
+  "SSH认证": [
+    "SSH authentication",
+    "SSH認證"
+  ],
+  "SSH跳板主机": [
+    "SSH jump host",
+    "SSH跳板主機"
+  ],
+  "SSH跳板主机不存在：%s": [
+    "SSH jump host does not exist: %s",
+    "SSH跳板主機不存在：%s"
+  ],
+  "SSH跳板形成循环": [
+    "The SSH jump hosts form a loop",
+    "SSH跳板形成迴圈"
+  ],
+  "SSH连接已关闭": [
+    "The SSH connection is closed",
+    "SSH連線已關閉"
+  ],
+  "SSH连接已结束": [
+    "The SSH connection ended",
+    "SSH連線已結束"
+  ],
+  "SSH配置缺少HostName": [
+    "The SSH configuration has no HostName",
+    "SSH配置缺少HostName"
+  ],
+  "SshSail · 服务器身份": [
+    "SshSail · Server identity",
+    "SshSail · 伺服器身份"
+  ],
+  "Token用量 · 输入%d · 输出%d": [
+    "Tokens · Input %d · Output %d",
+    "Token用量 · 輸入%d · 輸出%d"
+  ],
+  "UTC时间": [
+    "UTC time",
+    "UTC時間"
+  ],
+  "一次性验证码（TOTP / HOTP）": [
+    "One-time password (TOTP / HOTP)",
+    "一次性驗證碼（TOTP / HOTP）"
+  ],
+  "上一个标签页": [
+    "Previous tab",
+    "上一個標籤頁"
+  ],
+  "上一步": [
+    "Back",
+    "上一步"
+  ],
+  "上一页": [
+    "Previous page",
+    "上一頁"
+  ],
+  "上传": [
+    "Upload",
+    "上傳"
+  ],
+  "上传失败：%s": [
+    "Upload failed: %s",
+    "上傳失敗：%s"
+  ],
+  "上传完成 · %s": [
+    "Upload complete · %s",
+    "上傳完成 · %s"
+  ],
+  "上传文件": [
+    "Upload file",
+    "上傳檔案"
+  ],
+  "上传文件夹": [
+    "Upload folder",
+    "上傳資料夾"
+  ],
+  "上传期间本地文件大小发生变化": [
+    "The local file size changed during upload",
+    "上傳期間本地檔案大小發生變化"
+  ],
+  "上传本地文件": [
+    "Upload a local file",
+    "上傳本地檔案"
+  ],
+  "上次关闭": [
+    "As last closed",
+    "上次關閉"
+  ],
+  "上级分组": [
+    "Parent group",
+    "上層分組"
+  ],
+  "上级文件夹": [
+    "Parent folder",
+    "上層資料夾"
+  ],
+  "上级目录": [
+    "Parent directory",
+    "上級目錄"
+  ],
+  "下一个": [
+    "Next",
+    "下一個"
+  ],
+  "下一个标签页": [
+    "Next tab",
+    "下一個標籤頁"
+  ],
+  "下一步": [
+    "Next",
+    "下一步"
+  ],
+  "下一页": [
+    "Next page",
+    "下一頁"
+  ],
+  "下划线": [
+    "Underline",
+    "底線"
+  ],
+  "下载": [
+    "Download",
+    "下載"
+  ],
+  "下载备份失败": [
+    "Could not download the backup",
+    "下載備份失敗"
+  ],
+  "下载完成": [
+    "Download complete",
+    "下載完成"
+  ],
+  "下载选中项": [
+    "Download selection",
+    "下載選取項目"
+  ],
+  "不分组": [
+    "Ungrouped",
+    "不分組"
+  ],
+  "不可用": [
+    "Unavailable",
+    "無法使用"
+  ],
+  "不支持的OpenCode版本": [
+    "Unsupported OpenCode version",
+    "不支援的OpenCode版本"
+  ],
+  "不能转移到自身或子分组": [
+    "A group cannot be moved into itself or one of its subgroups.",
+    "不能移入自身或子分組"
+  ],
+  "不能选择自己作为跳板": [
+    "A host cannot be its own jump host",
+    "不能選擇自己作為跳板"
+  ],
+  "两次输入的密码不同": [
+    "Passwords do not match",
+    "兩次輸入的密碼不同"
+  ],
+  "中": [
+    "Medium",
+    "中"
+  ],
+  "串口": [
+    "Serial",
+    "序列埠"
+  ],
+  "串口已成功打开": [
+    "Serial device opened",
+    "序列埠已成功開啟"
+  ],
+  "串口设备": [
+    "Serial device",
+    "序列埠裝置"
+  ],
+  "串口设备应位于 /dev下": [
+    "The serial device must be under /dev",
+    "序列埠裝置應位於 /dev下"
+  ],
+  "主密码": [
+    "Master password",
+    "主密碼"
+  ],
+  "主密码至少需要6个字符": [
+    "Use at least 6 characters for the master password",
+    "主密碼至少需要6個字元"
+  ],
+  "主密码错误": [
+    "Incorrect master password",
+    "主密碼錯誤"
+  ],
+  "主机": [
+    "Hosts",
+    "主機"
+  ],
+  "主机:端口": [
+    "host:port",
+    "主機:埠"
+  ],
+  "主机「%s」": [
+    "the host “%s”",
+    "主機「%s」"
+  ],
+  "主机分组「%s」": [
+    "the host group “%s”",
+    "主機群組「%s」"
+  ],
+  "主机列表已变更，请重试保存。": [
+    "The host list has changed. Try saving again.",
+    "主機列表已變更，請重試儲存。"
+  ],
+  "主机及分组": [
+    "Hosts and groups",
+    "主機及分組"
+  ],
+  "主机名或IP地址": [
+    "Hostname or IP address",
+    "主機名或IP地址"
+  ],
+  "主机名或OpenSSH别名": [
+    "Hostname or OpenSSH alias",
+    "主機名或OpenSSH別名"
+  ],
+  "主机地址": [
+    "Host address",
+    "主機地址"
+  ],
+  "主机或分组已变更，请重新选择": [
+    "The host or group has changed. Select it again.",
+    "主機或分組已變更，請重新選擇"
+  ],
+  "主机更多操作": [
+    "More host actions",
+    "更多主機操作"
+  ],
+  "主机连接": [
+    "Host connections",
+    "主機連線"
+  ],
+  "主机配置已变更，请重新选择": [
+    "The host has changed. Select it again.",
+    "主機配置已變更，請重新選擇"
+  ],
+  "主题": [
+    "Theme",
+    "主題"
+  ],
+  "云盘中存在同名备份，请选择其他文件名": [
+    "Multiple backups have the same name. Choose another file name.",
+    "雲端硬碟有同名備份，請選擇其他檔案名稱"
+  ],
+  "云盘账号已更改，请重新授权": [
+    "Storage account changed. Authorize again.",
+    "雲端硬碟帳號已變更，請重新授權"
+  ],
+  "交互式认证": [
+    "Keyboard-interactive authentication",
+    "互動式認證"
+  ],
+  "仅交互式登录": [
+    "Interactive login only",
+    "僅互動式登入"
+  ],
+  "仅使用指定身份": [
+    "Use only the selected identity",
+    "僅使用指定身份"
+  ],
+  "仅保留最近30天的工具调用记录。": [
+    "Tool calls are kept for 30 days.",
+    "僅保留最近30天的工具呼叫紀錄。"
+  ],
+  "仅信任本次": [
+    "Trust once",
+    "僅信任本次"
+  ],
+  "仅允许读取已共享的数据。": [
+    "Only shared data can be read.",
+    "僅允許讀取已共用的資料。"
+  ],
+  "仅收藏": [
+    "Favorites only",
+    "僅收藏"
+  ],
+  "今天": [
+    "Today",
+    "今天"
+  ],
+  "从不": [
+    "Never",
+    "從不"
+  ],
+  "从云端恢复": [
+    "Restore from cloud",
+    "從雲端恢復"
+  ],
+  "从密钥链移除文件引用？": [
+    "Remove this file reference from the keychain?",
+    "從鑰匙圈移除檔案參照？"
+  ],
+  "从文件导入": [
+    "Import from file",
+    "從檔案匯入"
+  ],
+  "仓库": [
+    "Repository",
+    "儲存庫"
+  ],
+  "代理地址": [
+    "Proxy URL",
+    "代理地址"
+  ],
+  "代理地址应为 主机:端口": [
+    "The proxy address must be in host:port format",
+    "代理地址應為 主機:埠"
+  ],
+  "代理地址（可选）": [
+    "Proxy URL (optional)",
+    "代理伺服器位址（選填）"
+  ],
+  "优先直连": [
+    "Prefer direct",
+    "優先直連"
+  ],
+  "连接方式": [
+    "Connection mode",
+    "連線方式"
+  ],
+  "代码片段ID": [
+    "Snippet ID",
+    "程式碼片段ID"
+  ],
+  "代码片段ID（可选）": [
+    "Snippet ID (optional)",
+    "程式碼片段ID（選填）"
+  ],
+  "代码片段存在并发修改，请保留需要的分支后重试": [
+    "This snippet contains concurrent revisions. Keep the desired branch and retry.",
+    "程式碼片段存在併發修改，請保留需要的分支後重試"
+  ],
+  "任务与文件": [
+    "Tasks and files",
+    "工作與檔案"
+  ],
+  "会话": [
+    "Sessions",
+    "會話"
+  ],
+  "会话历史": [
+    "Session history",
+    "會話歷史"
+  ],
+  "会话名称": [
+    "Session name",
+    "工作階段名稱"
+  ],
+  "会话已关闭或切换": [
+    "The session was closed or changed",
+    "工作階段已關閉或切換"
+  ],
+  "会话或工作目录已变更": [
+    "The session or working directory has changed",
+    "工作階段或工作目錄已變更"
+  ],
+  "会话笔记": [
+    "Session notes",
+    "會話筆記"
+  ],
+  "会话类型": [
+    "Session type",
+    "工作階段類型"
+  ],
+  "会话诊断": [
+    "Session diagnostics",
+    "工作階段診斷"
+  ],
+  "会话诊断按风险等级调用只读工具。读取终端可见文本始终询问。": [
+    "Applies to read-only session diagnostics. Sharing visible terminal text always requires confirmation.",
+    "工作階段診斷依風險層級呼叫唯讀工具。讀取終端可見文字一律先詢問。"
+  ],
+  "会话详情": [
+    "Session details",
+    "會話詳情"
+  ],
+  "传输中": [
+    "Transferring",
+    "傳輸中"
+  ],
+  "传输冲突或重试": [
+    "Transfer options",
+    "傳輸衝突或重試"
+  ],
+  "传输方式": [
+    "Transport",
+    "傳輸方式"
+  ],
+  "传输队列": [
+    "Transfers",
+    "傳輸佇列"
+  ],
+  "低": [
+    "Low",
+    "低"
+  ],
+  "使用GitHub CLI登录": [
+    "Use GitHub CLI authentication",
+    "使用GitHub CLI登入"
+  ],
+  "使用传统RDP安全层": [
+    "Use standard RDP security",
+    "使用傳統RDP安全層"
+  ],
+  "使用此凭证的主机会解除关联。下次使用密码登录时，需要重新输入密码。": [
+    "Hosts using this credential will be unlinked. You will be prompted the next time you sign in with a password.",
+    "使用此憑證的主機會解除關聯。下次使用密碼登入時，需要重新輸入密碼。"
+  ],
+  "使用系统字体": [
+    "Use system font",
+    "使用系統字體"
+  ],
+  "使用系统默认用户": [
+    "Use the system default user",
+    "使用系統預設使用者"
+  ],
+  "例如curve25519-sha256,aes256-gcm@openssh.com": [
+    "e.g. curve25519-sha256,aes256-gcm@openssh.com",
+    "例如curve25519-sha256,aes256-gcm@openssh.com"
+  ],
+  "例如：开发服务器": [
+    "e.g. Development server",
+    "例如：開發伺服器"
+  ],
+  "保存": [
+    "Save",
+    "儲存"
+  ],
+  "保存对话": [
+    "Save conversation",
+    "儲存對話"
+  ],
+  "保存并连接": [
+    "Save and connect",
+    "儲存並連線"
+  ],
+  "保存构建报告": [
+    "Save build report",
+    "儲存建置報告"
+  ],
+  "保存终端录制（包含键盘输入）": [
+    "Save terminal recording (includes keyboard input)",
+    "儲存終端錄製檔案（含鍵盤輸入）"
+  ],
+  "保存远程文本文件": [
+    "Save a remote text file",
+    "儲存遠端文字檔"
+  ],
+  "保活间隔应为0至86400秒": [
+    "The keepalive interval must be between 0 and 86400 seconds",
+    "保活間隔應為0至86400秒"
+  ],
+  "保活间隔（秒）": [
+    "Keepalive interval (seconds)",
+    "保活間隔（秒）"
+  ],
+  "保留内容": [
+    "Keep contents",
+    "保留內容"
+  ],
+  "保留内容会将笔记和子文件夹移到上一级。": [
+    "Keeping contents moves notes and subfolders to the parent folder.",
+    "保留內容會將筆記和子資料夾移到上一層。"
+  ],
+  "信任并保存": [
+    "Trust and save",
+    "信任並儲存"
+  ],
+  "修改": [
+    "Edit",
+    "修改"
+  ],
+  "修改「%s」的快捷键": [
+    "Edit shortcut for %s",
+    "修改「%s」的快捷鍵"
+  ],
+  "修改主密码": [
+    "Change master password",
+    "修改主密碼"
+  ],
+  "修改快捷键": [
+    "Edit shortcut",
+    "修改快捷鍵"
+  ],
+  "修改时间": [
+    "Modified",
+    "修改時間"
+  ],
+  "修改权限": [
+    "Change permissions",
+    "修改權限"
+  ],
+  "停止": [
+    "Stop",
+    "停止"
+  ],
+  "停止位": [
+    "Stop bits",
+    "停止位"
+  ],
+  "停止同步": [
+    "Stop syncing",
+    "停止同步"
+  ],
+  "停止录制": [
+    "Stop recording",
+    "停止錄製"
+  ],
+  "停止测试": [
+    "Stop testing",
+    "停止測試"
+  ],
+  "允许不加密的远程HTTP连接": [
+    "Allow unencrypted remote HTTP connections",
+    "允許未加密的遠端HTTP連線"
+  ],
+  "允许不安全的远程HTTP": [
+    "Allow insecure remote HTTP",
+    "允許不安全的遠端HTTP"
+  ],
+  "允许传输的本地目录": [
+    "Allowed local transfer folders",
+    "允許傳輸的本地目錄"
+  ],
+  "允许将「%s」发送给%s？": [
+    "Allow sending “%s” to %s?",
+    "允許將「%s」傳送給%s？"
+  ],
+  "允许旧版TLS套件": [
+    "Allow legacy TLS suites",
+    "允許舊版TLS套件"
+  ],
+  "允许本次访问": [
+    "Allow once",
+    "允許本次訪問"
+  ],
+  "允许查询笔记": [
+    "Allow note searches",
+    "允許查詢筆記"
+  ],
+  "允许访问的主机": [
+    "Shared hosts",
+    "允許訪問的主機"
+  ],
+  "允许请求写入远程文本": [
+    "Allow remote text write requests",
+    "允許請求寫入遠端文字"
+  ],
+  "允许读取终端可见文本": [
+    "Allow reading visible terminal text",
+    "允許讀取終端可見文本"
+  ],
+  "光标": [
+    "Cursor",
+    "游標"
+  ],
+  "光标形状": [
+    "Cursor shape",
+    "游標形狀"
+  ],
+  "光标闪烁": [
+    "Cursor blinking",
+    "游標閃爍"
+  ],
+  "光标阴影": [
+    "Cursor shadow",
+    "游標陰影"
+  ],
+  "全选会话文本": [
+    "Select all session text",
+    "全選工作階段文字"
+  ],
+  "全部协议": [
+    "All protocols",
+    "全部協議"
+  ],
+  "全部折叠": [
+    "Collapse all",
+    "全部摺疊"
+  ],
+  "全部时间": [
+    "All time",
+    "全部時間"
+  ],
+  "全部替换": [
+    "Replace all",
+    "全部取代"
+  ],
+  "全部状态": [
+    "All statuses",
+    "全部狀態"
+  ],
+  "全部笔记": [
+    "All notes",
+    "全部筆記"
+  ],
+  "全部运行": [
+    "Run all",
+    "全部執行"
+  ],
+  "八进制权限": [
+    "Octal permissions",
+    "八進位權限"
+  ],
+  "共享文本剪贴板": [
+    "Share text clipboard",
+    "共享文本剪貼簿"
+  ],
+  "共享登录凭据": [
+    "Shared login credentials",
+    "共享登入憑據"
+  ],
+  "共享登录凭证": [
+    "Shared login credentials",
+    "共用登入憑證"
+  ],
+  "共享登录凭证「%s」": [
+    "the shared credential “%s”",
+    "共用登入憑證「%s」"
+  ],
+  "关于": [
+    "About",
+    "關於"
+  ],
+  "关联": [
+    "Link",
+    "關聯"
+  ],
+  "关联主机或分组": [
+    "Link hosts or groups",
+    "關聯主機或群組"
+  ],
+  "关联目录超过4096篇笔记或32MiB": [
+    "Linked folder exceeds 4,096 notes or 32 MiB",
+    "關聯目錄超過4096篇筆記或32MiB"
+  ],
+  "关联证书": [
+    "Link certificate",
+    "關聯證書"
+  ],
+  "关闭": [
+    "Close",
+    "關閉"
+  ],
+  "关闭%s": [
+    "Close %s",
+    "關閉%s"
+  ],
+  "关闭AI": [
+    "Close AI",
+    "關閉AI"
+  ],
+  "关闭会话笔记": [
+    "Close session notes",
+    "關閉工作階段筆記"
+  ],
+  "关闭应用锁": [
+    "Disable application lock",
+    "關閉應用鎖"
+  ],
+  "关闭当前标签页": [
+    "Close current tab",
+    "關閉當前標籤頁"
+  ],
+  "关闭控制面板": [
+    "Close control panel",
+    "關閉控制面板"
+  ],
+  "关闭文件面板": [
+    "Close file panel",
+    "關閉檔案面板"
+  ],
+  "关闭查找和替换": [
+    "Close find and replace",
+    "關閉查詢和替換"
+  ],
+  "关闭标签页": [
+    "Close tab",
+    "關閉標籤頁"
+  ],
+  "关闭系统解锁": [
+    "Disable system unlock",
+    "關閉系統解鎖"
+  ],
+  "兼容": [
+    "Compatibility",
+    "相容"
+  ],
+  "再次输入密码": [
+    "Confirm password",
+    "再次輸入密碼"
+  ],
+  "再次输入新主密码": [
+    "Confirm new master password",
+    "再次輸入新主密碼"
+  ],
+  "写入会话历史失败": [
+    "Could not write session history",
+    "寫入會話歷史失敗"
+  ],
+  "冲突副本": [
+    "Conflict copy",
+    "衝突副本"
+  ],
+  "减小%s": [
+    "Decrease %s",
+    "減小%s"
+  ],
+  "凭据已被主机使用，不能删除": [
+    "A host uses this credential. It cannot be deleted.",
+    "憑據已被主機使用，不能刪除"
+  ],
+  "凭证已变更，请重新选择": [
+    "The credential has changed. Select it again.",
+    "憑證已變更，請重新選擇"
+  ],
+  "出站代理": [
+    "Outbound proxy",
+    "出站代理"
+  ],
+  "分栏": [
+    "Split view",
+    "分欄"
+  ],
+  "分组": [
+    "Group",
+    "分組"
+  ],
+  "分组%s": [
+    "Group %s",
+    "分組%s"
+  ],
+  "分组内已存在同名命令": [
+    "A command with this name already exists in this group",
+    "群組內已有同名命令"
+  ],
+  "分组名称": [
+    "Group name",
+    "分組名稱"
+  ],
+  "分组已变更，请重新选择": [
+    "The group has changed. Select it again.",
+    "分組已變更，請重新選擇"
+  ],
+  "分组最多支持五级": [
+    "Groups can be nested up to five levels.",
+    "分組最多支援五層"
+  ],
+  "列间距": [
+    "Cell spacing",
+    "列間距"
+  ],
+  "创建": [
+    "Create",
+    "建立"
+  ],
+  "创建私密代码片段": [
+    "Create private snippet",
+    "建立私密程式碼片段"
+  ],
+  "删除": [
+    "Delete",
+    "刪除"
+  ],
+  "删除%d条记录？": [
+    "Delete %d records?",
+    "刪除%d條記錄？"
+  ],
+  "删除%s": [
+    "Delete %s",
+    "刪除%s"
+  ],
+  "删除全部内容": [
+    "Delete all contents",
+    "刪除全部內容"
+  ],
+  "删除共享登录凭证「%s」？": [
+    "Delete the shared credential “%s”?",
+    "刪除共用登入憑證「%s」？"
+  ],
+  "删除凭据": [
+    "Delete credential",
+    "刪除憑據"
+  ],
+  "删除分组": [
+    "Delete group",
+    "刪除分組"
+  ],
+  "删除分组？": [
+    "Delete group?",
+    "刪除分組？"
+  ],
+  "删除密钥": [
+    "Delete key",
+    "刪除金鑰"
+  ],
+  "删除密钥%s": [
+    "Delete key %s",
+    "刪除金鑰%s"
+  ],
+  "删除对话": [
+    "Delete conversation",
+    "刪除對話"
+  ],
+  "删除快捷命令": [
+    "Delete quick command",
+    "刪除快捷命令"
+  ],
+  "删除文件夹": [
+    "Delete folder",
+    "刪除資料夾"
+  ],
+  "删除服务商": [
+    "Delete provider",
+    "刪除服務商"
+  ],
+  "删除本机保存的所有对话？": [
+    "Delete all conversations saved on this device?",
+    "刪除本機儲存的所有對話？"
+  ],
+  "删除模型": [
+    "Remove model",
+    "刪除模型"
+  ],
+  "删除此主机？": [
+    "Delete this host?",
+    "刪除此主機？"
+  ],
+  "删除笔记": [
+    "Delete note",
+    "刪除筆記"
+  ],
+  "删除远程文件": [
+    "Delete remote files",
+    "刪除遠端檔案"
+  ],
+  "删除选中项": [
+    "Delete selection",
+    "刪除選取項目"
+  ],
+  "刷新": [
+    "Refresh",
+    "重新整理"
+  ],
+  "刷新笔记库": [
+    "Refresh library",
+    "重新整理筆記庫"
+  ],
+  "加密备份保存到已有的私密仓库，每次更新都会提交到默认分支。令牌需要write:repository权限。清空仓库可停止同步。": [
+    "Updates commit the encrypted backup to the default branch of an existing private repository. The token needs write:repository. Clear the repository field to stop syncing.",
+    "加密備份儲存到已有的私密儲存庫，每次更新都會提交到預設分支。權杖需要write:repository權限。清空儲存庫可停止同步。"
+  ],
+  "加密备份保存到已有的私密项目，每次更新都会提交到默认分支。使用具有api权限的项目访问令牌。清空仓库可停止同步。": [
+    "Updates commit the encrypted backup to the default branch of an existing private project. Use a project access token with the api scope. Clear the repository field to stop syncing.",
+    "加密備份儲存到已有的私密專案，每次更新都會提交到預設分支。使用具有api權限的專案存取權杖。清空儲存庫可停止同步。"
+  ],
+  "加密备份文件": [
+    "Encrypted backup file",
+    "加密備份檔案"
+  ],
+  "助手行为": [
+    "Assistant preferences",
+    "助手行為"
+  ],
+  "助手请求了不支持的工具": [
+    "The assistant requested an unsupported tool",
+    "助手要求了不支援的工具"
+  ],
+  "区域": [
+    "Region",
+    "區域"
+  ],
+  "协议": [
+    "Protocol",
+    "協議"
+  ],
+  "即将写入的内容": [
+    "Content to write",
+    "即將寫入的內容"
+  ],
+  "压缩文件夹": [
+    "Compress folder",
+    "壓縮資料夾"
+  ],
+  "原私钥口令": [
+    "Existing passphrase",
+    "原私鑰口令"
+  ],
+  "原私钥文件会保留。": [
+    "The original private key file will be kept.",
+    "原私鑰檔案會保留。"
+  ],
+  "双击编辑端口，按回车生效": [
+    "Double-click to edit the port, then press Enter to apply",
+    "按兩下編輯連接埠，按Enter套用"
+  ],
+  "发送": [
+    "Send",
+    "傳送"
+  ],
+  "发送到": [
+    "Send to",
+    "傳送至"
+  ],
+  "发送快捷命令": [
+    "Send quick command",
+    "傳送快捷命令"
+  ],
+  "取消": [
+    "Cancel",
+    "取消"
+  ],
+  "取消后台任务": [
+    "Cancel background task",
+    "取消背景工作"
+  ],
+  "取消收藏": [
+    "Remove from favorites",
+    "取消收藏"
+  ],
+  "取消文件夹链接": [
+    "Unlink folder",
+    "取消資料夾連結"
+  ],
+  "取消文件链接": [
+    "Unlink file",
+    "取消檔案連結"
+  ],
+  "取消置顶": [
+    "Unpin",
+    "取消置頂"
+  ],
+  "只显示已启用": [
+    "Enabled only",
+    "只顯示已啟用"
+  ],
+  "只生成命令草稿并解释用途，交给用户自行检查。": [
+    "Draft a command and explain what it does for the user to review.",
+    "只生成命令草稿並解釋用途，交給使用者自行檢查。"
+  ],
+  "同时删除其中的笔记和子文件夹": [
+    "Also delete the notes and subfolders inside",
+    "同時刪除其中的筆記和子資料夾"
+  ],
+  "同步冲突 · %s": [
+    "Sync conflict · %s",
+    "同步衝突 · %s"
+  ],
+  "同步失败": [
+    "Sync failed",
+    "同步失敗"
+  ],
+  "同步完成": [
+    "Sync complete",
+    "同步完成"
+  ],
+  "同步操作": [
+    "Sync actions",
+    "同步操作"
+  ],
+  "同步服务": [
+    "Sync service",
+    "同步服務"
+  ],
+  "同步服务「%s」": [
+    "the sync service “%s”",
+    "同步服務「%s」"
+  ],
+  "同步服务返回了无效的下载地址": [
+    "Invalid download URL from the sync service",
+    "同步服務傳回無效的下載位址"
+  ],
+  "同步服务重定向次数过多": [
+    "Too many sync service redirects",
+    "同步服務重新導向次數過多"
+  ],
+  "同步服务需要提供强ETag": [
+    "The sync server must provide a strong ETag",
+    "同步服務需要提供強ETag"
+  ],
+  "同步目标需要设为私密": [
+    "The remote snippet must be private",
+    "同步目標需要設為私密"
+  ],
+  "名称": [
+    "Name",
+    "名稱"
+  ],
+  "名称已存在": [
+    "This name is already in use",
+    "名稱已存在"
+  ],
+  "后台任务": [
+    "Background task",
+    "背景工作"
+  ],
+  "后台任务记录已满": [
+    "Task history is full",
+    "背景工作記錄已滿"
+  ],
+  "向上滚动终端历史": [
+    "Scroll terminal history up",
+    "向上滾動終端歷史"
+  ],
+  "向下滚动终端历史": [
+    "Scroll terminal history down",
+    "向下滾動終端歷史"
+  ],
+  "启动MCP服务": [
+    "Start MCP service",
+    "啟動MCP服務"
+  ],
+  "启动后窗口": [
+    "Window at startup",
+    "啟動後視窗"
+  ],
+  "启动后，客户端可读取此任务的输出并取消任务。": [
+    "The client can read the output and cancel this task once started.",
+    "啟動後，用戶端可讀取此工作的輸出並取消工作。"
+  ],
+  "启动并共享输出": [
+    "Start and share output",
+    "啟動並共享輸出"
+  ],
+  "启动时最大化窗口": [
+    "Maximize at startup",
+    "啟動時最大化視窗"
+  ],
+  "启用服务商": [
+    "Enable provider",
+    "啟用服務商"
+  ],
+  "启用本机MCP服务": [
+    "Enable local MCP server",
+    "啟用本機MCP服務"
+  ],
+  "启用模型": [
+    "Enable model",
+    "啟用模型"
+  ],
+  "启用独立主机目录": [
+    "Enable standalone host directory",
+    "啟用獨立主機目錄"
+  ],
+  "启用系统解锁": [
+    "Enable system unlock",
+    "啟用系統解鎖"
+  ],
+  "命令": [
+    "Command",
+    "命令"
+  ],
+  "命令变量": [
+    "Command variables",
+    "命令變數"
+  ],
+  "命令草稿": [
+    "Draft a command",
+    "命令草稿"
+  ],
+  "回复过长": [
+    "Response too long",
+    "回覆過長"
+  ],
+  "回答方式": [
+    "Response mode",
+    "回答方式"
+  ],
+  "图标": [
+    "Icon",
+    "圖示"
+  ],
+  "图片超过1600万像素": [
+    "Image exceeds 16 megapixels",
+    "圖片超過1600萬像素"
+  ],
+  "在Google Cloud启用Drive API，创建桌面应用OAuth凭据。各设备使用同一应用和账号，备份保存在应用专用目录。": [
+    "Enable the Drive API in Google Cloud and create a desktop OAuth client. Use the same client and account on each device. Backups go in its private app folder.",
+    "在Google Cloud啟用Drive API，建立桌面應用程式OAuth憑證。各裝置使用同一應用程式與帳號，備份儲存在應用程式專用目錄。"
+  ],
+  "在微软应用注册中添加桌面重定向地址http://localhost，授予Files.ReadWrite.AppFolder委托权限。各设备使用同一应用和账号。": [
+    "Register a desktop redirect URI of http://localhost and the delegated Files.ReadWrite.AppFolder permission in Microsoft Entra. Use the same client and account on each device.",
+    "在微軟應用程式註冊中新增桌面重新導向位址http://localhost，授予Files.ReadWrite.AppFolder委派權限。各裝置使用同一應用程式與帳號。"
+  ],
+  "在此分组新增主机": [
+    "Add host to this group",
+    "在此分組新增主機"
+  ],
+  "在终端中定位": [
+    "Open this directory in the terminal",
+    "在終端機中定位"
+  ],
+  "增大%s": [
+    "Increase %s",
+    "增大%s"
+  ],
+  "处理中": [
+    "Working…",
+    "處理中"
+  ],
+  "备份主机、快捷命令、笔记和偏好设置。私钥和系统钥匙串凭据保存在本机。": [
+    "Back up hosts, quick commands, notes and preferences. Private keys and system keychain credentials stay on this device.",
+    "備份主機、快捷命令、筆記和偏好設定。私鑰和系統鑰匙串憑據儲存在本機。"
+  ],
+  "备份包含无效记录": [
+    "The backup contains an invalid record",
+    "備份包含無效記錄"
+  ],
+  "备份和同步": [
+    "Backup and sync",
+    "備份和同步"
+  ],
+  "备份在本机加密。代码片段ID留空时，首次同步会创建私密代码片段。": [
+    "Backups are encrypted on this device. Leave the snippet ID blank to create a private snippet on the first sync.",
+    "備份會在本機加密。程式碼片段ID留空時，首次同步會建立私密程式碼片段。"
+  ],
+  "备份在本机加密。测试连接时会检查登录并创建所需的子目录。": [
+    "Backups are encrypted on this device. Testing the connection checks your login and creates any missing subfolders.",
+    "備份會在本機加密。測試連線時會檢查登入並建立所需的子目錄。"
+  ],
+  "备份密码": [
+    "Backup password",
+    "備份密碼"
+  ],
+  "备份密码至少需要8个字符": [
+    "Use at least 8 characters for the backup password",
+    "備份密碼至少需要8個字元"
+  ],
+  "备份密码错误或文件损坏": [
+    "Incorrect backup password or damaged file",
+    "備份密碼錯誤或檔案損壞"
+  ],
+  "备份已保存": [
+    "Backup saved",
+    "備份已儲存"
+  ],
+  "备份超过64MiB": [
+    "The backup exceeds 64 MiB",
+    "備份超過64MiB"
+  ],
+  "复制": [
+    "Copy",
+    "複製"
+  ],
+  "复制HTTP配置": [
+    "Copy HTTP configuration",
+    "複製HTTP配置"
+  ],
+  "复制stdio配置": [
+    "Copy stdio configuration",
+    "複製stdio配置"
+  ],
+  "复制令牌": [
+    "Copy token",
+    "複製令牌"
+  ],
+  "复制公钥": [
+    "Copy public key",
+    "複製公鑰"
+  ],
+  "复制回复": [
+    "Copy reply",
+    "複製回覆"
+  ],
+  "复制地址": [
+    "Copy address",
+    "複製地址"
+  ],
+  "复制私钥": [
+    "Copy private key",
+    "複製私鑰"
+  ],
+  "复制路径": [
+    "Copy path",
+    "複製路徑"
+  ],
+  "复制选中文件": [
+    "Copy selected files",
+    "複製選取的檔案"
+  ],
+  "复制选区": [
+    "Copy selection",
+    "複製選區"
+  ],
+  "复制配置": [
+    "Copy configuration",
+    "複製配置"
+  ],
+  "大小": [
+    "Size",
+    "大小"
+  ],
+  "失败": [
+    "Failed",
+    "失敗"
+  ],
+  "始终": [
+    "Always",
+    "一律"
+  ],
+  "字体": [
+    "Font",
+    "字體"
+  ],
+  "字体平滑": [
+    "Font smoothing",
+    "字型平滑"
+  ],
+  "字符编码": [
+    "Character encoding",
+    "字元編碼"
+  ],
+  "存储桶": [
+    "Bucket",
+    "儲存貯體"
+  ],
+  "安全": [
+    "Security",
+    "安全"
+  ],
+  "实际运行的命令": [
+    "Command to run",
+    "實際執行的命令"
+  ],
+  "客户端": [
+    "Client",
+    "客戶端"
+  ],
+  "客户端建议命令": [
+    "Command suggested by the client",
+    "用戶端建議命令"
+  ],
+  "客户端按需启动独立进程，只读访问已共享的主机目录。启用主密码时此模式停用。": [
+    "The client starts a separate process to read shared host profiles, even when SshSail is closed. Enabling a master password disables this mode.",
+    "用戶端按需啟動獨立程序，唯讀存取已共用的主機目錄。啟用主密碼時此模式停用。"
+  ],
+  "客户端配置": [
+    "Client configuration",
+    "客戶端配置"
+  ],
+  "密码": [
+    "Password",
+    "密碼"
+  ],
+  "密码或访问令牌": [
+    "Password or access token",
+    "密碼或訪問令牌"
+  ],
+  "密钥": [
+    "Key",
+    "金鑰"
+  ],
+  "密钥「%s」": [
+    "the key “%s”",
+    "金鑰「%s」"
+  ],
+  "密钥名称": [
+    "Key name",
+    "金鑰名稱"
+  ],
+  "密钥已被使用，不能删除": [
+    "The key is in use and cannot be deleted",
+    "金鑰已被使用，不能刪除"
+  ],
+  "密钥指纹不匹配": [
+    "The key fingerprint does not match",
+    "金鑰指紋不匹配"
+  ],
+  "密钥文件引用「%s」": [
+    "the key file reference “%s”",
+    "金鑰檔案參照「%s」"
+  ],
+  "密钥编号不匹配": [
+    "The key ID does not match",
+    "金鑰編號不匹配"
+  ],
+  "密钥链": [
+    "Keychain",
+    "金鑰鏈"
+  ],
+  "对话「%s」": [
+    "the conversation “%s”",
+    "對話「%s」"
+  ],
+  "对话历史": [
+    "Chat history",
+    "對話歷史"
+  ],
+  "对话名称": [
+    "Conversation name",
+    "對話名稱"
+  ],
+  "对话记录已满": [
+    "Conversation storage is full",
+    "對話記錄已滿"
+  ],
+  "对象键": [
+    "Object key",
+    "物件索引鍵"
+  ],
+  "导入": [
+    "Import",
+    "匯入"
+  ],
+  "导入Markdown": [
+    "Import Markdown",
+    "匯入Markdown"
+  ],
+  "导入服务商": [
+    "Import providers",
+    "匯入服務商"
+  ],
+  "导出Markdown": [
+    "Export Markdown",
+    "匯出Markdown"
+  ],
+  "导出ZIP": [
+    "Export ZIP",
+    "匯出ZIP"
+  ],
+  "导出加密备份": [
+    "Export encrypted backup",
+    "匯出加密備份"
+  ],
+  "导出笔记": [
+    "Export notes",
+    "匯出筆記"
+  ],
+  "导出笔记库ZIP": [
+    "Export library as ZIP",
+    "匯出筆記庫ZIP"
+  ],
+  "将删除%d项，文件夹中的内容也会删除。": [
+    "Delete %d items, including folder contents?",
+    "將刪除%d項，資料夾中的內容也會刪除。"
+  ],
+  "将把%d台主机移出此分组，放入「%s」。": [
+    "Hosts to move: %d. Destination: %s.",
+    "將把%d台主機移出此分組，移至「%s」。"
+  ],
+  "将清除保存的密码和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。": [
+    "Saved passwords and OTPs will be cleared, and shared credentials will be unlinked from hosts. Shared credentials will be kept. Enter the password again at the next password login.",
+    "將清除儲存的密碼與動態驗證碼，並解除主機與共用憑證的關聯。共用憑證會保留。下次使用密碼登入時，需要重新輸入密碼。"
+  ],
+  "将清除本机保存的主机密码、动态验证码和共享登录凭据。下次连接需要重新认证。": [
+    "Remove saved host passwords, OTP seeds and shared credentials from this device? Future connections will require authentication.",
+    "將清除本機儲存的主機密碼、動態驗證碼和共享登入憑據。下次連線需要重新認證。"
+  ],
+  "将用备份中的%d条记录替换本机数据，当前数据会先保存为加密备份。": [
+    "Restore %d records from this backup? Your current data will be saved in an encrypted backup first.",
+    "將用備份中的%d條記錄替換本機資料，當前資料會先儲存為加密備份。"
+  ],
+  "尚无主机": [
+    "No hosts yet",
+    "尚無主機"
+  ],
+  "尚无已保存的主机凭据": [
+    "No saved host credentials",
+    "尚無已儲存的主機憑據"
+  ],
+  "尚未信任主机%s的指纹%s": [
+    "Host %s is untrusted (fingerprint %s)",
+    "尚未信任主機%s的指紋%s"
+  ],
+  "尚未授权": [
+    "Not authorized",
+    "尚未授權"
+  ],
+  "尚未登录": [
+    "Not signed in",
+    "尚未登入"
+  ],
+  "工作区解锁且没有备份任务时，开启后首次检查即同步，随后每5分钟同步一次。": [
+    "Sync starts at the first check after enabling, then every 5 minutes while the workspace is unlocked and no backup is running.",
+    "工作區解鎖且沒有備份工作時，啟用後首次檢查即同步，隨後每5分鐘同步一次。"
+  ],
+  "工作目录": [
+    "Working directory",
+    "工作目錄"
+  ],
+  "工具": [
+    "Tools",
+    "工具"
+  ],
+  "工具调用记录": [
+    "Tool call history",
+    "工具呼叫紀錄"
+  ],
+  "已中断": [
+    "Interrupted",
+    "已中斷"
+  ],
+  "已保存": [
+    "Saved",
+    "已儲存"
+  ],
+  "已保存对话": [
+    "Saved conversations",
+    "已儲存對話"
+  ],
+  "已保存的主机凭证": [
+    "Saved host logins",
+    "已儲存的主機憑證"
+  ],
+  "已保存的凭据": [
+    "Saved credentials",
+    "已儲存的憑據"
+  ],
+  "已保存，输入可替换": [
+    "Saved. Enter a replacement if needed.",
+    "已儲存，輸入可替換"
+  ],
+  "已停止记录": [
+    "Tracking stopped",
+    "已停止記錄"
+  ],
+  "已关联证书": [
+    "Certificate linked",
+    "已關聯證書"
+  ],
+  "已删除主机 · %s": [
+    "Host deleted · %s",
+    "已刪除主機 · %s"
+  ],
+  "已删除密钥 · %s": [
+    "Key deleted · %s",
+    "已刪除金鑰 · %s"
+  ],
+  "已加入传输队列": [
+    "Transfer queued",
+    "已加入傳輸佇列"
+  ],
+  "已取消": [
+    "Canceled",
+    "已取消"
+  ],
+  "已取消授权": [
+    "Authorization cancelled",
+    "已取消授權"
+  ],
+  "已取消系统验证": [
+    "System authentication was canceled",
+    "已取消系統驗證"
+  ],
+  "已启用": [
+    "Enabled",
+    "已啟用"
+  ],
+  "已复制": [
+    "Copied",
+    "已複製"
+  ],
+  "已复制公钥": [
+    "Public key copied",
+    "已複製公鑰"
+  ],
+  "已复制文件，可前往目标目录粘贴": [
+    "Files copied. Open the destination folder to paste.",
+    "已複製檔案，可前往目標目錄貼上"
+  ],
+  "已复制私钥": [
+    "Private key copied",
+    "已複製私鑰"
+  ],
+  "已失效的密钥": [
+    "Key is no longer available",
+    "已失效的金鑰"
+  ],
+  "已存在同名分组": [
+    "A group with this name already exists",
+    "已存在同名分組"
+  ],
+  "已存在同名连接": [
+    "A connection with this name already exists",
+    "已存在同名連線"
+  ],
+  "已安装": [
+    "Installed",
+    "已安裝"
+  ],
+  "已完成": [
+    "Completed",
+    "已完成"
+  ],
+  "已导出笔记": [
+    "Notes exported",
+    "已匯出筆記"
+  ],
+  "已扫描%d项": [
+    "Scanned %d items",
+    "已掃描%d項"
+  ],
+  "已授权": [
+    "Authorized",
+    "已授權"
+  ],
+  "已排队": [
+    "Queued",
+    "已排入佇列"
+  ],
+  "已暂停": [
+    "Paused",
+    "已暫停"
+  ],
+  "已生成Ed25519密钥并复制公钥": [
+    "Ed25519 key generated and public key copied",
+    "已生成Ed25519金鑰並複製公鑰"
+  ],
+  "已禁用": [
+    "Disabled",
+    "已停用"
+  ],
+  "已结束": [
+    "Ended",
+    "已結束"
+  ],
+  "已聚焦": [
+    "When focused",
+    "已聚焦"
+  ],
+  "已读取验证码，保存主机后生效": [
+    "One-time password loaded. Save the host to apply it.",
+    "已讀取驗證碼，儲存主機後生效"
+  ],
+  "已达到录制上限，文件已保存": [
+    "Recording limit reached. File saved.",
+    "已達錄製上限，檔案已儲存"
+  ],
+  "已达到搜索上限": [
+    "Search limit reached",
+    "已達搜尋上限"
+  ],
+  "已达到本次回答的最大步数": [
+    "The tool call limit for this answer has been reached",
+    "已達到這次回答的最大步數"
+  ],
+  "已连接": [
+    "Connected",
+    "已連線"
+  ],
+  "应用": [
+    "Application",
+    "應用"
+  ],
+  "应用偏好设置": [
+    "App preferences",
+    "應用偏好設定"
+  ],
+  "应用锁": [
+    "Application lock",
+    "應用鎖"
+  ],
+  "应用锁配置损坏": [
+    "The application lock configuration is damaged",
+    "應用鎖配置損壞"
+  ],
+  "开启全部运行？": [
+    "Enable Run all?",
+    "開啟全部執行？"
+  ],
+  "开始录制": [
+    "Start recording",
+    "開始錄製"
+  ],
+  "开始时间": [
+    "Started",
+    "開始時間"
+  ],
+  "当前主密码": [
+    "Current master password",
+    "當前主密碼"
+  ],
+  "当前主机": [
+    "Current host",
+    "目前主機"
+  ],
+  "当前会话": [
+    "Current session",
+    "目前工作階段"
+  ],
+  "当前会话（HTTP）": [
+    "Current sessions (HTTP)",
+    "目前工作階段（HTTP）"
+  ],
+  "当前会话（stdio桥接）": [
+    "Current sessions (stdio bridge)",
+    "目前工作階段（stdio橋接）"
+  ],
+  "录制已保存": [
+    "Recording saved",
+    "錄製檔案已儲存"
+  ],
+  "录制已截断": [
+    "Recording truncated",
+    "錄製內容已截斷"
+  ],
+  "录制终端": [
+    "Record terminal",
+    "錄製終端"
+  ],
+  "待保存": [
+    "Unsaved changes",
+    "待儲存"
+  ],
+  "忘记": [
+    "Forget",
+    "忘記"
+  ],
+  "忘记主机登录凭证": [
+    "Forget host logins",
+    "忘記主機登入憑證"
+  ],
+  "忘记所有主机保存的密码和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。": [
+    "Forget saved host passwords and one-time code secrets, and unlink shared credentials from hosts. Shared credentials will stay in your library. You will be prompted the next time a host requires a password.",
+    "忘記所有主機儲存的密碼和動態驗證碼，並解除主機與共用憑證的關聯。共用憑證會保留。下次使用密碼登入時，需要重新輸入密碼。"
+  ],
+  "快捷命令": [
+    "Quick commands",
+    "快捷命令"
+  ],
+  "快捷命令「%s」": [
+    "the quick command “%s”",
+    "快捷命令「%s」"
+  ],
+  "快捷命令分组「%s」": [
+    "the quick command group “%s”",
+    "快捷命令群組「%s」"
+  ],
+  "快捷命令及分组": [
+    "Quick commands and groups",
+    "快捷命令及分組"
+  ],
+  "恢复": [
+    "Restore",
+    "恢復"
+  ],
+  "恢复备份": [
+    "Restore backup",
+    "恢復備份"
+  ],
+  "恢复完成，原备份已保存到%s": [
+    "Restore complete. The previous data was backed up to %s",
+    "恢復完成，原備份已儲存到%s"
+  ],
+  "恢复默认": [
+    "Restore default",
+    "恢復預設"
+  ],
+  "所有主机保存的登录凭证": [
+    "the saved login credentials for all hosts",
+    "所有主機儲存的登入憑證"
+  ],
+  "所有工具调用记录": [
+    "all tool call records",
+    "所有工具呼叫紀錄"
+  ],
+  "所有终端会话": [
+    "All terminal sessions",
+    "所有終端工作階段"
+  ],
+  "所有者": [
+    "Owner",
+    "擁有者"
+  ],
+  "手动指定跳板（OpenSSH别名）": [
+    "Jump host (OpenSSH alias)",
+    "手動指定跳板（OpenSSH別名）"
+  ],
+  "手动输入命令": [
+    "Enter a command manually",
+    "手動輸入命令"
+  ],
+  "打开": [
+    "Open",
+    "開啟"
+  ],
+  "打开AI": [
+    "Open AI",
+    "開啟AI"
+  ],
+  "打开SFTP": [
+    "Open SFTP",
+    "開啟SFTP"
+  ],
+  "打开主机": [
+    "Open hosts",
+    "開啟主機"
+  ],
+  "打开所在文件夹": [
+    "Open containing folder",
+    "開啟所在資料夾"
+  ],
+  "托管SSH私钥": [
+    "Managed SSH private keys",
+    "託管SSH私鑰"
+  ],
+  "执行命令、写入指定文件或传输文件时仍需确认。": [
+    "Running commands, writing to a chosen file, and transferring files require confirmation.",
+    "執行命令、寫入指定檔案或傳輸檔案時仍需確認。"
+  ],
+  "找不到共享凭据": [
+    "Shared credential not found",
+    "找不到共享憑據"
+  ],
+  "报告目录已满，请先清理旧报告": [
+    "The reports directory is full. Remove old reports first.",
+    "報告目錄已滿，請先清理舊報告"
+  ],
+  "报告目录必须是私有目录": [
+    "The reports directory must be private",
+    "報告目錄必須是私有目錄"
+  ],
+  "拖动时显示窗口内容": [
+    "Show window contents while dragging",
+    "拖動時顯示視窗內容"
+  ],
+  "持续时间": [
+    "Duration",
+    "持續時間"
+  ],
+  "指定会话": [
+    "Selected sessions",
+    "指定工作階段"
+  ],
+  "指定身份文件…": [
+    "Choose an identity file…",
+    "指定身份檔案…"
+  ],
+  "按回车关闭标签页。": [
+    "Press Enter to close this tab.",
+    "按回車關閉標籤頁。"
+  ],
+  "授权成功，保存后生效": [
+    "Authorized. Save to use this account.",
+    "授權成功，儲存後生效"
+  ],
+  "排序": [
+    "Sort order",
+    "排序"
+  ],
+  "控制面板": [
+    "Control panel",
+    "控制面板"
+  ],
+  "推理强度": [
+    "Reasoning effort",
+    "推理強度"
+  ],
+  "搜索主机": [
+    "Search hosts",
+    "搜尋主機"
+  ],
+  "搜索会话": [
+    "Search sessions",
+    "搜尋會話"
+  ],
+  "搜索子目录": [
+    "Search subfolders",
+    "搜尋子目錄"
+  ],
+  "搜索字体名": [
+    "Search font names",
+    "搜尋字體名稱"
+  ],
+  "搜索密钥": [
+    "Search keys",
+    "搜尋金鑰"
+  ],
+  "搜索快捷命令": [
+    "Search quick commands",
+    "搜尋快捷命令"
+  ],
+  "搜索模型": [
+    "Search models",
+    "搜尋模型"
+  ],
+  "搜索笔记": [
+    "Search notes",
+    "搜尋筆記"
+  ],
+  "搜索笔记标题或正文": [
+    "Search note titles or contents",
+    "搜尋筆記標題或內文"
+  ],
+  "播放": [
+    "Play",
+    "播放"
+  ],
+  "播放进度": [
+    "Playback position",
+    "播放進度"
+  ],
+  "播放远程音频": [
+    "Play remote audio",
+    "播放遠端音訊"
+  ],
+  "操作栏": [
+    "Session actions",
+    "操作列"
+  ],
+  "操作队列已满": [
+    "Operation queue is full",
+    "操作佇列已滿"
+  ],
+  "收藏": [
+    "Add to favorites",
+    "加入收藏"
+  ],
+  "收藏当前目录": [
+    "Bookmark current folder",
+    "收藏目前目錄"
+  ],
+  "数据位": [
+    "Data bits",
+    "資料位"
+  ],
+  "文件": [
+    "Files",
+    "檔案"
+  ],
+  "文件传输": [
+    "File transfer",
+    "檔案傳輸"
+  ],
+  "文件名": [
+    "File name",
+    "檔案名稱"
+  ],
+  "文件夹": [
+    "Folder",
+    "資料夾"
+  ],
+  "文件夹名称": [
+    "Folder name",
+    "資料夾名稱"
+  ],
+  "文件夹已关联": [
+    "Folder is already linked",
+    "資料夾已關聯"
+  ],
+  "文件夹已存在": [
+    "Folder already exists",
+    "資料夾已存在"
+  ],
+  "文件夹最多支持五级": [
+    "Folders can be nested up to five levels.",
+    "資料夾最多支援五層"
+  ],
+  "文件路径": [
+    "File path",
+    "檔案路徑"
+  ],
+  "文本附件上限（MiB）": [
+    "Text attachment limit (MiB)",
+    "文本附件上限（MiB）"
+  ],
+  "新主密码": [
+    "New master password",
+    "新主密碼"
+  ],
+  "新分组名称": [
+    "New group name",
+    "新分組名稱"
+  ],
+  "新增主机": [
+    "Add host",
+    "新增主機"
+  ],
+  "新增凭据": [
+    "Add credential",
+    "新增憑據"
+  ],
+  "新增分组": [
+    "Add group",
+    "新增分組"
+  ],
+  "新增快捷命令": [
+    "New quick command",
+    "新增快捷命令"
+  ],
+  "新对话": [
+    "New conversation",
+    "新對話"
+  ],
+  "新建分组": [
+    "Create group",
+    "新建分組"
+  ],
+  "新建分组…": [
+    "Create group…",
+    "新建分組…"
+  ],
+  "新建子文件夹": [
+    "New subfolder",
+    "新增子資料夾"
+  ],
+  "新建文件": [
+    "New file",
+    "新增檔案"
+  ],
+  "新建文件夹": [
+    "New folder",
+    "新增資料夾"
+  ],
+  "新建本地终端": [
+    "New local terminal",
+    "新建本地終端"
+  ],
+  "新建笔记": [
+    "New note",
+    "新增筆記"
+  ],
+  "新建符号链接": [
+    "New symbolic link",
+    "新增符號連結"
+  ],
+  "方块": [
+    "Block",
+    "方塊"
+  ],
+  "方式": [
+    "Method",
+    "方式"
+  ],
+  "无可导入的服务商": [
+    "No importable providers found",
+    "無可匯入的服務商"
+  ],
+  "无效的MCP令牌": [
+    "Invalid MCP token",
+    "無效的MCP令牌"
+  ],
+  "无效的Mosh UDP端口": [
+    "Invalid Mosh UDP port",
+    "無效的Mosh UDP埠"
+  ],
+  "无效的SSH身份": [
+    "Invalid SSH identity",
+    "無效的SSH身份"
+  ],
+  "无效的SshSail备份": [
+    "Invalid SshSail backup",
+    "無效的SshSail備份"
+  ],
+  "无效的VNC编码": [
+    "Invalid VNC encoding",
+    "無效的VNC編碼"
+  ],
+  "无效的云盘上传地址": [
+    "Invalid storage upload URL",
+    "無效的雲端硬碟上傳位址"
+  ],
+  "无效的云盘下载地址": [
+    "Invalid storage download URL",
+    "無效的雲端硬碟下載位址"
+  ],
+  "无效的代码片段文件地址": [
+    "Invalid snippet file address",
+    "無效的程式碼片段檔案地址"
+  ],
+  "无效的公钥": [
+    "Invalid public key",
+    "無效的公鑰"
+  ],
+  "无效的凭据编号": [
+    "Invalid credential ID",
+    "無效的憑據編號"
+  ],
+  "无效的同步操作": [
+    "Invalid sync operation",
+    "無效的同步操作"
+  ],
+  "无效的同步版本": [
+    "Invalid sync revision",
+    "無效的同步版本"
+  ],
+  "无效的密钥编号": [
+    "Invalid key ID",
+    "無效的金鑰編號"
+  ],
+  "无效的授权响应": [
+    "Invalid authorization response",
+    "無效的授權回應"
+  ],
+  "无效的服务商配置": [
+    "Invalid provider configuration",
+    "無效的服務商配置"
+  ],
+  "无效的模型分页": [
+    "Invalid model list pagination",
+    "無效的模型分頁"
+  ],
+  "无效的目标文件夹": [
+    "Invalid destination folder",
+    "無效的目標資料夾"
+  ],
+  "无效的笔记库": [
+    "Invalid note library",
+    "無效的筆記庫"
+  ],
+  "无效的远程桌面色深": [
+    "Invalid remote desktop color depth",
+    "無效的遠端桌面色深"
+  ],
+  "无效的远程目录": [
+    "Invalid remote directory",
+    "無效的遠端目錄"
+  ],
+  "无效端口": [
+    "Invalid port",
+    "無效埠"
+  ],
+  "无标题笔记": [
+    "Untitled note",
+    "無標題筆記"
+  ],
+  "无法保存快捷键": [
+    "Could not save the shortcut",
+    "無法儲存快捷鍵"
+  ],
+  "无法打开文件夹：%s": [
+    "Could not open folder: %s",
+    "無法開啟資料夾：%s"
+  ],
+  "无法打开系统验证窗口，请使用主密码": [
+    "The system authentication dialog is unavailable. Use your master password.",
+    "無法開啟系統驗證視窗，請使用主密碼"
+  ],
+  "无法打开终端": [
+    "Could not open the terminal",
+    "無法開啟終端"
+  ],
+  "无法识别云盘账号": [
+    "Unable to identify the storage account",
+    "無法識別雲端硬碟帳號"
+  ],
+  "无法选择文件": [
+    "Could not select a file",
+    "無法選擇檔案"
+  ],
+  "无需确认直接执行": [
+    "Run without confirmation",
+    "無需確認直接執行"
+  ],
+  "时间": [
+    "Time",
+    "時間"
+  ],
+  "显示%d个匹配项": [
+    "Showing %d matches",
+    "顯示%d個相符項目"
+  ],
+  "显示或隐藏密码": [
+    "Show or hide password",
+    "顯示或隱藏密碼"
+  ],
+  "显示或隐藏远程桌面工具栏": [
+    "Toggle remote desktop toolbar",
+    "顯示或隱藏遠端桌面工具欄"
+  ],
+  "显示更多调色板": [
+    "Show more palettes",
+    "顯示更多調色盤"
+  ],
+  "显示较少调色板": [
+    "Show fewer palettes",
+    "顯示較少調色盤"
+  ],
+  "显示隐藏文件": [
+    "Show hidden files",
+    "顯示隱藏檔案"
+  ],
+  "暂停": [
+    "Pause",
+    "暫停"
+  ],
+  "暂无主机": [
+    "No hosts yet",
+    "暫無主機"
+  ],
+  "暂无主机应用凭证记录": [
+    "No saved host logins",
+    "暫無主機套用憑證記錄"
+  ],
+  "暂无主机或分组": [
+    "No hosts or groups yet",
+    "尚無主機或群組"
+  ],
+  "暂无传输任务": [
+    "No transfers",
+    "尚無傳輸工作"
+  ],
+  "暂无共享登录凭证": [
+    "No shared credentials",
+    "尚無共用登入憑證"
+  ],
+  "暂无匹配的快捷命令": [
+    "No matching commands",
+    "暫無符合的快捷命令"
+  ],
+  "暂无密钥": [
+    "No keys yet",
+    "暫無金鑰"
+  ],
+  "暂无笔记": [
+    "No notes yet",
+    "暫無筆記"
+  ],
+  "暂无记录": [
+    "No records yet",
+    "暫無記錄"
+  ],
+  "更多操作": [
+    "More actions",
+    "更多操作"
+  ],
+  "更改所有者": [
+    "Change owner",
+    "變更擁有者"
+  ],
+  "替换": [
+    "Replace",
+    "取代"
+  ],
+  "替换为": [
+    "Replace with",
+    "取代為"
+  ],
+  "替换已有文件": [
+    "Replace existing file",
+    "取代現有檔案"
+  ],
+  "最大化": [
+    "Maximized",
+    "最大化"
+  ],
+  "最大化或还原": [
+    "Maximize or restore",
+    "最大化或還原"
+  ],
+  "最大步数": [
+    "Maximum steps",
+    "最大步數"
+  ],
+  "最早开始": [
+    "Oldest first",
+    "最早開始"
+  ],
+  "最近开始": [
+    "Newest first",
+    "最近開始"
+  ],
+  "最近的工具调用": [
+    "Recent tool calls",
+    "最近的工具呼叫"
+  ],
+  "服务商": [
+    "Provider",
+    "服務商"
+  ],
+  "服务商「%s」": [
+    "the provider “%s”",
+    "服務商「%s」"
+  ],
+  "服务商预设": [
+    "Provider preset",
+    "服務商預設"
+  ],
+  "服务器": [
+    "Server",
+    "伺服器"
+  ],
+  "服务器地址": [
+    "Server address",
+    "伺服器位址"
+  ],
+  "服务器地址（可选）": [
+    "Server address (optional)",
+    "伺服器位址（選填）"
+  ],
+  "服务器拒绝SFTP子系统": [
+    "The server rejected the SFTP subsystem",
+    "伺服器拒絕SFTP子系統"
+  ],
+  "服务地址": [
+    "Service URL",
+    "服務地址"
+  ],
+  "服务未返回文本": [
+    "The service returned no text",
+    "服務未返回文本"
+  ],
+  "服务类型": [
+    "Service type",
+    "服務型別"
+  ],
+  "服务默认": [
+    "Provider default",
+    "服務預設"
+  ],
+  "未信任此服务器": [
+    "This server is not trusted",
+    "未信任此伺服器"
+  ],
+  "未加密的私钥可留空": [
+    "Leave blank for an unencrypted key",
+    "未加密的私鑰可留空"
+  ],
+  "未勾选时，笔记和子文件夹会移到上一级。": [
+    "Leave unchecked to move notes and subfolders up one level.",
+    "未勾選時，筆記和子資料夾會移到上一層。"
+  ],
+  "未取得离线授权，请重新授权": [
+    "Offline access was not granted. Authorize again.",
+    "未取得離線授權，請重新授權"
+  ],
+  "未找到匹配的主机": [
+    "No matching hosts",
+    "未找到匹配的主機"
+  ],
+  "未找到匹配项": [
+    "No matches",
+    "找不到符合項目"
+  ],
+  "未找到对应的模型服务商": [
+    "The original model provider is unavailable",
+    "未找到對應的模型服務商"
+  ],
+  "未收到有效的MOSH CONNECT握手": [
+    "No valid MOSH CONNECT handshake was received",
+    "未收到有效的MOSH CONNECT握手"
+  ],
+  "未知SSH算法模式": [
+    "Unknown SSH algorithm mode",
+    "未知SSH演算法模式"
+  ],
+  "未知代理类型": [
+    "Unknown proxy type",
+    "未知代理型別"
+  ],
+  "未知协议": [
+    "Unknown protocol",
+    "未知協議"
+  ],
+  "未知文件传输协议": [
+    "Unknown file transfer protocol",
+    "未知檔案傳輸協議"
+  ],
+  "未知的终端字符编码": [
+    "Unknown terminal encoding",
+    "未知的終端字元編碼"
+  ],
+  "未知的认证方式": [
+    "Unknown authentication method",
+    "未知的認證方式"
+  ],
+  "未聚焦": [
+    "When unfocused",
+    "未聚焦"
+  ],
+  "未记录结束": [
+    "No end recorded",
+    "未記錄結束"
+  ],
+  "未读取到文档正文": [
+    "No document text found",
+    "未讀取到文件正文"
+  ],
+  "未配置": [
+    "Not configured",
+    "未配置"
+  ],
+  "本地会话标题": [
+    "Local session title",
+    "本機工作階段標題"
+  ],
+  "本地后台任务": [
+    "Local background tasks",
+    "本機背景工作"
+  ],
+  "本地备份": [
+    "Local backup",
+    "本地備份"
+  ],
+  "本地终端": [
+    "Local terminal",
+    "本地終端"
+  ],
+  "本机保存的所有对话": [
+    "all conversations saved on this device",
+    "本機儲存的所有對話"
+  ],
+  "本机同编号SSH密钥内容不同": [
+    "A different local SSH key has the same ID",
+    "本機同編號SSH金鑰內容不同"
+  ],
+  "本机数据已更改，请重试": [
+    "Local data changed. Please retry.",
+    "本機資料已更改，請重試"
+  ],
+  "本机无法使用系统验证": [
+    "System verification is unavailable on this device",
+    "本機無法使用系統驗證"
+  ],
+  "本机服务": [
+    "Local service",
+    "本機服務"
+  ],
+  "本进程内存": [
+    "Process memory",
+    "本程序記憶體"
+  ],
+  "来源": [
+    "Source",
+    "來源"
+  ],
+  "查找": [
+    "Find",
+    "尋找"
+  ],
+  "查找和替换": [
+    "Find and replace",
+    "尋找與取代"
+  ],
+  "查看会话历史": [
+    "View session history",
+    "檢視會話歷史"
+  ],
+  "查看录制": [
+    "View recordings",
+    "檢視錄製檔案"
+  ],
+  "查看记录": [
+    "View activity",
+    "檢視記錄"
+  ],
+  "查询笔记库中的笔记": [
+    "Search or read notes in the library",
+    "查詢筆記庫中的筆記"
+  ],
+  "标签": [
+    "Tags",
+    "標籤"
+  ],
+  "标签页": [
+    "Tabs",
+    "標籤頁"
+  ],
+  "标题": [
+    "Title",
+    "標題"
+  ],
+  "校验（无 / 偶 / 奇）": [
+    "Parity (None / Even / Odd)",
+    "校驗（無 / 偶 / 奇）"
+  ],
+  "根目录": [
+    "Root folder",
+    "根目錄"
+  ],
+  "桌面": [
+    "Desktop",
+    "桌面"
+  ],
+  "桌面合成": [
+    "Desktop composition",
+    "桌面合成"
+  ],
+  "桌面背景": [
+    "Desktop wallpaper",
+    "桌面背景"
+  ],
+  "检查失败": [
+    "Check failed",
+    "檢查失敗"
+  ],
+  "检查更新": [
+    "Check for updates",
+    "檢查更新"
+  ],
+  "检查状态": [
+    "Check status",
+    "檢查狀態"
+  ],
+  "检查通过": [
+    "Check passed",
+    "檢查通過"
+  ],
+  "模型": [
+    "Model",
+    "模型"
+  ],
+  "模型ID": [
+    "Model ID",
+    "模型ID"
+  ],
+  "模型列表地址": [
+    "Model list URL",
+    "模型列表地址"
+  ],
+  "模型服务中断了回复": [
+    "The model service interrupted the response",
+    "模型服務中斷了回覆"
+  ],
+  "模型服务商": [
+    "Model providers",
+    "模型服務商"
+  ],
+  "模型管理": [
+    "Manage models",
+    "模型管理"
+  ],
+  "正在上传%s…": [
+    "Uploading %s…",
+    "正在上傳%s…"
+  ],
+  "正在保存…": [
+    "Saving…",
+    "正在儲存…"
+  ],
+  "正在加载密钥…": [
+    "Loading keys…",
+    "正在載入金鑰…"
+  ],
+  "正在取消": [
+    "Cancelling",
+    "正在取消"
+  ],
+  "正在处理文件…": [
+    "Processing files…",
+    "正在處理檔案…"
+  ],
+  "正在录制": [
+    "Recording",
+    "正在錄製"
+  ],
+  "正在测试…": [
+    "Testing…",
+    "正在測試…"
+  ],
+  "正在等待回复…": [
+    "Waiting for a response…",
+    "正在等待回覆…"
+  ],
+  "正在读取…": [
+    "Loading…",
+    "正在讀取…"
+  ],
+  "正在读取字体…": [
+    "Loading fonts…",
+    "正在讀取字體…"
+  ],
+  "正在读取目录…": [
+    "Reading directory…",
+    "正在讀取目錄…"
+  ],
+  "正在连接": [
+    "Connecting",
+    "正在連線"
+  ],
+  "正在连接%s…": [
+    "Connecting to %s…",
+    "正在連線%s…"
+  ],
+  "此CLI会话仅支持文本附件": [
+    "This CLI session accepts text attachments only",
+    "此CLI會話僅支援文本附件"
+  ],
+  "此主机仍被用作%s的跳板": [
+    "This host is still used as a jump host by %s",
+    "此主機仍被用作%s的跳板"
+  ],
+  "此主机的密码": [
+    "Password for this host",
+    "此主機的密碼"
+  ],
+  "此主机的密钥已改变。请核对新指纹。": [
+    "This host key has changed. Check the new fingerprint.",
+    "此主機的金鑰已改變。請核對新指紋。"
+  ],
+  "此主机配置已变更，请重新选择。": [
+    "This host has changed. Select it again.",
+    "此主機配置已變更，請重新選擇。"
+  ],
+  "此会话已有后台任务": [
+    "A task is already running in this session",
+    "此工作階段已有背景工作"
+  ],
+  "此分组下的%d个子分组也会删除。": [
+    "Subgroups that will also be deleted: %d.",
+    "此分組下的%d個子分組也會刪除。"
+  ],
+  "此协议在应用内打开": [
+    "This protocol opens inside the app",
+    "此協議在應用內開啟"
+  ],
+  "此密钥已被主机「%s」使用，不能删除。": [
+    "This key is used by host “%s” and cannot be deleted.",
+    "此金鑰已被主機「%s」使用，不能刪除。"
+  ],
+  "此快捷键已用于「%s」": [
+    "This shortcut is assigned to %s",
+    "此快捷鍵已用於「%s」"
+  ],
+  "此操作需要SFTP连接": [
+    "This operation requires SFTP",
+    "此操作需要SFTP連線"
+  ],
+  "此文件正在录制": [
+    "A recording is already using this file",
+    "此檔案正在錄製"
+  ],
+  "每条消息最多3张图片": [
+    "Attach up to three images per message",
+    "每條訊息最多3張圖片"
+  ],
+  "每次回答最多可调用的工具次数。": [
+    "Maximum number of tool calls per answer.",
+    "每次回答最多可呼叫工具的次數。"
+  ],
+  "水平滚动": [
+    "Horizontal scroll",
+    "水平捲動"
+  ],
+  "没有匹配的会话": [
+    "No matching sessions",
+    "沒有符合的工作階段"
+  ],
+  "没有匹配的字体": [
+    "No matching fonts",
+    "沒有符合的字體"
+  ],
+  "没有匹配的密钥": [
+    "No matching keys",
+    "沒有符合的金鑰"
+  ],
+  "没有匹配的笔记": [
+    "No matching notes",
+    "沒有相符的筆記"
+  ],
+  "没有可转移的目标分组": [
+    "There are no available destination groups.",
+    "沒有可移入的目標分組"
+  ],
+  "波特率": [
+    "Baud rate",
+    "波特率"
+  ],
+  "流控（无 / 硬件 / 软件）": [
+    "Flow control (None / Hardware / Software)",
+    "流控（無 / 硬體 / 軟體）"
+  ],
+  "浅色": [
+    "Light",
+    "淺色"
+  ],
+  "测试全部模型": [
+    "Test all models",
+    "測試全部模型"
+  ],
+  "测试模型": [
+    "Test model",
+    "測試模型"
+  ],
+  "测试连接": [
+    "Test connection",
+    "測試連線"
+  ],
+  "浏览%s的远程文件": [
+    "Browse files on %s",
+    "瀏覽%s的遠端檔案"
+  ],
+  "浏览SSH远程文件": [
+    "Browse SSH files",
+    "瀏覽SSH遠端檔案"
+  ],
+  "浏览…": [
+    "Browse…",
+    "瀏覽…"
+  ],
+  "浏览器授权": [
+    "Authorize in browser",
+    "瀏覽器授權"
+  ],
+  "浏览当前SSH会话的文件": [
+    "Browse files for the current SSH session",
+    "瀏覽當前SSH會話的檔案"
+  ],
+  "深色": [
+    "Dark",
+    "深色"
+  ],
+  "添加SSH密钥": [
+    "Add SSH key",
+    "新增SSH金鑰"
+  ],
+  "添加密钥": [
+    "Add key",
+    "新增金鑰"
+  ],
+  "添加密钥…": [
+    "Add key…",
+    "新增金鑰…"
+  ],
+  "添加服务商": [
+    "Add provider",
+    "新增服務商"
+  ],
+  "添加模型": [
+    "Add model",
+    "新增模型"
+  ],
+  "添加目录": [
+    "Add folder",
+    "新增目錄"
+  ],
+  "添加附件": [
+    "Attach file",
+    "新增附件"
+  ],
+  "清理会话历史": [
+    "Clear session history",
+    "清理會話歷史"
+  ],
+  "清理未收藏记录": [
+    "Clear non-favorites",
+    "清理未收藏記錄"
+  ],
+  "清空历史": [
+    "Clear all history",
+    "清空歷史"
+  ],
+  "清空对话记录": [
+    "Clear chat history",
+    "清空對話記錄"
+  ],
+  "清空记录": [
+    "Clear activity",
+    "清空記錄"
+  ],
+  "清除": [
+    "Clear",
+    "清除"
+  ],
+  "清除保存的登录凭据": [
+    "Clear saved login credentials",
+    "清除儲存的登入憑據"
+  ],
+  "清除滚动历史": [
+    "Clear scrollback",
+    "清除滾動歷史"
+  ],
+  "版本号": [
+    "Version",
+    "版本號"
+  ],
+  "状态": [
+    "Status",
+    "狀態"
+  ],
+  "独立stdio主机目录": [
+    "Standalone stdio host directory",
+    "獨立stdio主機目錄"
+  ],
+  "独立主机目录（stdio）": [
+    "Standalone host directory (stdio)",
+    "獨立主機目錄（stdio）"
+  ],
+  "独立服务已关闭或应用锁已启用": [
+    "The standalone service is off or the app lock is enabled",
+    "獨立服務已關閉或應用鎖已啟用"
+  ],
+  "生成Ed25519密钥": [
+    "Generate Ed25519 key",
+    "生成Ed25519金鑰"
+  ],
+  "用于分析的终端文本": [
+    "Terminal text to analyze",
+    "用於分析的終端文本"
+  ],
+  "用户": [
+    "User",
+    "使用者"
+  ],
+  "用户名": [
+    "Username",
+    "使用者名稱"
+  ],
+  "用户名含有不支持的字符": [
+    "The username contains unsupported characters",
+    "使用者名稱含有不支援的字元"
+  ],
+  "用户组": [
+    "Group",
+    "使用者群組"
+  ],
+  "画面编码": [
+    "Pixel encoding",
+    "畫面編碼"
+  ],
+  "留空保留已保存的凭据": [
+    "Leave blank to keep the saved credential",
+    "留空保留已儲存的憑證"
+  ],
+  "留空保留已保存的备份密码": [
+    "Leave blank to keep the saved backup password",
+    "留空保留已儲存的備份密碼"
+  ],
+  "留空时在连接时询问": [
+    "Leave blank to prompt when connecting",
+    "留空時在連線時詢問"
+  ],
+  "登录": [
+    "Sign in",
+    "登入"
+  ],
+  "登录凭据": [
+    "Login credentials",
+    "登入憑據"
+  ],
+  "登录凭证": [
+    "Login credential",
+    "登入憑證"
+  ],
+  "登录后命令": [
+    "Command after login",
+    "登入後命令"
+  ],
+  "登录后命令必须为单行": [
+    "The post-login command must be a single line",
+    "登入後命令必須為單行"
+  ],
+  "监听端口": [
+    "Listening port",
+    "監聽埠"
+  ],
+  "目录中已有同名文件": [
+    "A file with this name already exists",
+    "目錄中已有同名檔案"
+  ],
+  "目录书签": [
+    "Folder bookmarks",
+    "目錄書籤"
+  ],
+  "目标分组": [
+    "Destination group",
+    "目標分組"
+  ],
+  "目标文件夹不存在": [
+    "Destination folder no longer exists",
+    "目標資料夾不存在"
+  ],
+  "目标文件夹中已有同名文件夹": [
+    "A folder with this name already exists at the destination",
+    "目標資料夾中已有同名資料夾"
+  ],
+  "目标终端正忙或已断开": [
+    "The destination terminal is busy or disconnected",
+    "目標終端忙碌中或已中斷連線"
+  ],
+  "目标路径": [
+    "Target path",
+    "目標路徑"
+  ],
+  "直连": [
+    "Direct",
+    "直連"
+  ],
+  "确定": [
+    "OK",
+    "確定"
+  ],
+  "确定删除%s？": [
+    "Delete %s?",
+    "確定刪除%s？"
+  ],
+  "确定重启SshSail？当前会话将关闭。": [
+    "Restart SshSail? Open sessions will close.",
+    "確定重新啟動SshSail？目前的工作階段將關閉。"
+  ],
+  "确认会话诊断": [
+    "Confirm diagnostic request",
+    "確認工作階段診斷"
+  ],
+  "确认删除这篇笔记？": [
+    "Delete this note?",
+    "確定刪除這篇筆記？"
+  ],
+  "私钥": [
+    "Private key",
+    "私鑰"
+  ],
+  "私钥内容": [
+    "Private key",
+    "私鑰內容"
+  ],
+  "私钥文件": [
+    "Private key file",
+    "私鑰檔案"
+  ],
+  "私钥需要使用绝对路径": [
+    "Use an absolute path for the private key",
+    "私鑰需要使用絕對路徑"
+  ],
+  "移动": [
+    "Move",
+    "移動"
+  ],
+  "移动主机到分组": [
+    "Move host to group",
+    "移動主機到分組"
+  ],
+  "移动分组": [
+    "Move to group",
+    "移至分組"
+  ],
+  "移动到分组": [
+    "Move to group",
+    "移動到分組"
+  ],
+  "移动到文件夹": [
+    "Move to folder",
+    "移動到資料夾"
+  ],
+  "移动到目录": [
+    "Move to folder",
+    "移動到目錄"
+  ],
+  "移除": [
+    "Remove",
+    "移除"
+  ],
+  "移除同步服务": [
+    "Remove sync service",
+    "移除同步服務"
+  ],
+  "移除已保存密码": [
+    "Remove saved password",
+    "移除已儲存密碼"
+  ],
+  "移除已保存验证码": [
+    "Remove saved one-time password",
+    "移除已儲存驗證碼"
+  ],
+  "移除当前书签": [
+    "Remove current bookmark",
+    "移除目前書籤"
+  ],
+  "移除目录": [
+    "Remove folder",
+    "移除目錄"
+  ],
+  "移除附件": [
+    "Remove attachment",
+    "移除附件"
+  ],
+  "窗口": [
+    "Window",
+    "視窗"
+  ],
+  "立即同步": [
+    "Sync now",
+    "立即同步"
+  ],
+  "立即执行": [
+    "Run immediately",
+    "立即執行"
+  ],
+  "立即锁定": [
+    "Lock now",
+    "立即鎖定"
+  ],
+  "端口": [
+    "Port",
+    "埠"
+  ],
+  "端口范围为1–65535": [
+    "Port must be between 1 and 65535",
+    "埠範圍為1–65535"
+  ],
+  "端口范围是1到65535。": [
+    "Enter a port from 1 to 65535.",
+    "請輸入1到65535之間的連接埠。"
+  ],
+  "端点": [
+    "Endpoint",
+    "端點"
+  ],
+  "笔记": [
+    "Notes",
+    "筆記"
+  ],
+  "笔记「%s」": [
+    "the note “%s”",
+    "筆記「%s」"
+  ],
+  "笔记保存失败，已尝试保留草稿": [
+    "Could not save the note. Attempted to preserve the draft.",
+    "筆記儲存失敗，已嘗試保留草稿"
+  ],
+  "笔记内容": [
+    "Note contents",
+    "筆記內容"
+  ],
+  "笔记及文件夹": [
+    "Notes and folders",
+    "筆記及資料夾"
+  ],
+  "笔记已删除": [
+    "This note was deleted",
+    "筆記已刪除"
+  ],
+  "笔记已更改，请刷新后重试": [
+    "The note changed. Refresh and try again.",
+    "筆記已變更，請重新整理後重試"
+  ],
+  "笔记已被其他窗口或文件修改，当前编辑已保存为冲突副本": [
+    "The note changed elsewhere. Your edits were saved as a conflict copy.",
+    "筆記已被其他視窗或檔案修改，目前的編輯已儲存為衝突副本"
+  ],
+  "笔记文件夹「%s」": [
+    "the note folder “%s”",
+    "筆記資料夾「%s」"
+  ],
+  "笔记正文": [
+    "Note body",
+    "筆記內文"
+  ],
+  "笔记正文超过1MiB": [
+    "Note exceeds 1 MiB",
+    "筆記內文超過1MiB"
+  ],
+  "第%d/%d步 · %s": [
+    "Step %d/%d · %s",
+    "第%d/%d步 · %s"
+  ],
+  "筛选文件": [
+    "Filter files",
+    "篩選檔案"
+  ],
+  "粘贴": [
+    "Paste",
+    "貼上"
+  ],
+  "粘贴到终端": [
+    "Paste into terminal",
+    "貼上到終端"
+  ],
+  "粘贴文件": [
+    "Paste files",
+    "貼上檔案"
+  ],
+  "粘贴私钥": [
+    "Paste private key",
+    "貼上私鑰"
+  ],
+  "粘贴验证码种子": [
+    "Paste one-time password secret",
+    "貼上驗證碼種子"
+  ],
+  "系统OpenSSH配置": [
+    "System OpenSSH configuration",
+    "系統OpenSSH配置"
+  ],
+  "系统盘可用空间": [
+    "Free space on the system volume",
+    "系統磁碟可用空間"
+  ],
+  "系统策略跳过了身份验证，请使用主密码": [
+    "System policy skipped authentication. Use your master password.",
+    "系統原則略過了身分驗證，請使用主密碼"
+  ],
+  "系统解锁": [
+    "System unlock",
+    "系統解鎖"
+  ],
+  "系统运行时间": [
+    "System uptime",
+    "系統運作時間"
+  ],
+  "系统验证未通过": [
+    "System verification failed",
+    "系統驗證未通過"
+  ],
+  "系统验证超时，请重试": [
+    "Authentication timed out. Try again.",
+    "系統驗證逾時，請重試"
+  ],
+  "终端": [
+    "Terminal",
+    "終端"
+  ],
+  "终端上下文行数": [
+    "Terminal context lines",
+    "終端上下文行數"
+  ],
+  "终端可见文本": [
+    "Visible terminal text",
+    "終端可見文字"
+  ],
+  "终端尺寸": [
+    "Terminal size",
+    "終端尺寸"
+  ],
+  "终端已断开": [
+    "Terminal disconnected",
+    "終端已中斷連線"
+  ],
+  "经由%s": [
+    "Via %s",
+    "經由%s"
+  ],
+  "结束时间": [
+    "Ended",
+    "結束時間"
+  ],
+  "结果": [
+    "Result",
+    "結果"
+  ],
+  "继续": [
+    "Resume",
+    "繼續"
+  ],
+  "续传": [
+    "Resume partial file",
+    "續傳"
+  ],
+  "编辑": [
+    "Edit",
+    "編輯"
+  ],
+  "编辑%s": [
+    "Edit %s",
+    "編輯%s"
+  ],
+  "编辑主机": [
+    "Edit host",
+    "編輯主機"
+  ],
+  "编辑凭据": [
+    "Edit credential",
+    "編輯憑據"
+  ],
+  "编辑分组": [
+    "Edit group",
+    "編輯分組"
+  ],
+  "编辑快捷命令": [
+    "Edit quick command",
+    "編輯快捷命令"
+  ],
+  "编辑服务商": [
+    "Edit provider",
+    "編輯服務商"
+  ],
+  "编辑笔记": [
+    "Edit note",
+    "編輯筆記"
+  ],
+  "置顶": [
+    "Pin",
+    "置頂"
+  ],
+  "自动": [
+    "Automatic",
+    "自動"
+  ],
+  "自动保存对话": [
+    "Automatically save chats",
+    "自動儲存對話"
+  ],
+  "自动保存报告到专用目录": [
+    "Save reports automatically to the reports folder",
+    "自動儲存報告至專用資料夾"
+  ],
+  "自动同步": [
+    "Automatic sync",
+    "自動同步"
+  ],
+  "自动尝试密钥链和默认身份文件": [
+    "Try keychain and default identities",
+    "自動嘗試金鑰鏈和預設身份檔案"
+  ],
+  "自动（SFTP / SCP）": [
+    "Automatic (SFTP / SCP)",
+    "自動（SFTP / SCP）"
+  ],
+  "自定义": [
+    "Custom",
+    "自定義"
+  ],
+  "自定义字体": [
+    "Custom font",
+    "自訂字體"
+  ],
+  "自定义算法": [
+    "Custom algorithms",
+    "自定義演算法"
+  ],
+  "至少8个字符": [
+    "At least 8 characters",
+    "至少8個字元"
+  ],
+  "色深": [
+    "Color depth",
+    "色深"
+  ],
+  "获取模型": [
+    "Fetch models",
+    "獲取模型"
+  ],
+  "菜单动画": [
+    "Menu animations",
+    "選單動畫"
+  ],
+  "行间距": [
+    "Line spacing",
+    "行間距"
+  ],
+  "观察": [
+    "Observe",
+    "觀察"
+  ],
+  "解压到新目录": [
+    "Extract to new folder",
+    "解壓縮到新目錄"
+  ],
+  "解释以下终端输出，并列出有依据的排查建议。": [
+    "Explain this terminal output and suggest diagnostic steps supported by the evidence.",
+    "解釋以下終端輸出，並列出有依據的排查建議。"
+  ],
+  "解释终端输出": [
+    "Explain terminal output",
+    "解釋終端輸出"
+  ],
+  "解锁": [
+    "Unlock",
+    "解鎖"
+  ],
+  "认证方式": [
+    "Authentication",
+    "認證方式"
+  ],
+  "记录会话连接历史": [
+    "Record session history",
+    "記錄會話連線歷史"
+  ],
+  "设为默认": [
+    "Set default",
+    "設為預設"
+  ],
+  "设备码登录": [
+    "Device code sign-in",
+    "裝置碼登入"
+  ],
+  "设置": [
+    "Settings",
+    "設定"
+  ],
+  "设置主密码": [
+    "Set master password",
+    "設定主密碼"
+  ],
+  "访问令牌": [
+    "Access token",
+    "訪問令牌"
+  ],
+  "访问密钥": [
+    "Secret access key",
+    "存取金鑰"
+  ],
+  "访问密钥ID": [
+    "Access key ID",
+    "訪問金鑰ID"
+  ],
+  "访问权限": [
+    "Access permissions",
+    "訪問許可權"
+  ],
+  "访问级别": [
+    "Access level",
+    "存取層級"
+  ],
+  "询问": [
+    "Ask",
+    "詢問"
+  ],
+  "语言": [
+    "Language",
+    "語言"
+  ],
+  "请使用功能键或带修饰键的组合": [
+    "Use a function key or a key combination with a modifier",
+    "請使用功能鍵或帶修飾鍵的組合"
+  ],
+  "请先启用对应服务": [
+    "Enable this service first",
+    "請先啟用對應服務"
+  ],
+  "请先打开终端会话": [
+    "Open a terminal session first",
+    "請先開啟終端工作階段"
+  ],
+  "请先授权云盘账号": [
+    "Authorize your cloud storage account first",
+    "請先授權雲端硬碟帳號"
+  ],
+  "请先断开主机连接": [
+    "Disconnect the host first.",
+    "請先中斷主機連線"
+  ],
+  "请先登录GitHub CLI或填写访问令牌": [
+    "Sign in to GitHub CLI or enter an access token",
+    "請先登入GitHub CLI或填寫存取權杖"
+  ],
+  "请先移出分组内的主机": [
+    "Move the hosts out of this group first",
+    "請先移出分組內的主機"
+  ],
+  "请先移出分组内的快捷命令": [
+    "Move the commands out of this group first",
+    "請先移出群組內的快捷命令"
+  ],
+  "请先设置主密码": [
+    "Set a master password first",
+    "請先設定主密碼"
+  ],
+  "请在密钥字段中填写凭据": [
+    "Enter credentials in the key field",
+    "請在金鑰欄位中填寫憑證"
+  ],
+  "请在对应SSH终端的空闲提示符下操作": [
+    "Select the matching SSH terminal at an empty prompt",
+    "請在對應SSH終端機的空閒提示符號下操作"
+  ],
+  "请在浏览器中完成授权": [
+    "Complete authorization in your browser",
+    "請在瀏覽器完成授權"
+  ],
+  "请填写命令变量": [
+    "Fill in the command variables",
+    "請填寫命令變數"
+  ],
+  "请完成系统验证": [
+    "Complete system verification",
+    "請完成系統驗證"
+  ],
+  "请按下新的快捷键": [
+    "Press the new shortcut",
+    "請按下新的快捷鍵"
+  ],
+  "请检查串口参数": [
+    "Check the serial settings",
+    "請檢查序列埠引數"
+  ],
+  "请检查凭据名称、用户名和密码": [
+    "Check the credential name, username and password",
+    "請檢查憑據名稱、使用者名稱和密碼"
+  ],
+  "请求启动后台任务": [
+    "Request a background task",
+    "請求啟動背景工作"
+  ],
+  "请求格式": [
+    "Request format",
+    "請求格式"
+  ],
+  "请求读取工作区 · ": [
+    "Request to read workspace · ",
+    "請求讀取工作區 · "
+  ],
+  "请求选择保存位置以下载选中的SFTP文件": [
+    "Ask you to select where to save the selected SFTP file",
+    "請求選擇儲存位置以下載選取的SFTP檔案"
+  ],
+  "请求选择本地文件上传到当前SFTP目录": [
+    "Ask you to select a local file to upload to the current SFTP directory",
+    "請求選擇本機檔案上傳到目前SFTP目錄"
+  ],
+  "请添加服务商并启用模型。": [
+    "Add a provider and enable a model.",
+    "請新增服務商並啟用模型。"
+  ],
+  "请输入000至777的八进制权限": [
+    "Enter octal permissions from 000 to 777",
+    "請輸入000至777的八進位權限"
+  ],
+  "请输入64KiB以内的纯文本": [
+    "Enter plain text of up to 64 KiB",
+    "請輸入64KiB以內的純文字"
+  ],
+  "请输入COM端口，例如COM3": [
+    "Enter a COM port, such as COM3",
+    "請輸入COM埠，例如COM3"
+  ],
+  "请输入OAuth客户端ID": [
+    "Enter the OAuth client ID",
+    "請輸入OAuth用戶端ID"
+  ],
+  "请输入OAuth客户端密钥": [
+    "Enter the OAuth client secret",
+    "請輸入OAuth用戶端密鑰"
+  ],
+  "请输入S3区域和访问密钥ID": [
+    "Enter the S3 region and access key ID",
+    "請輸入S3區域和訪問金鑰ID"
+  ],
+  "请输入SSH算法名称": [
+    "Enter an SSH algorithm name",
+    "請輸入SSH演算法名稱"
+  ],
+  "请输入代码片段ID": [
+    "Enter the snippet ID",
+    "請輸入程式碼片段ID"
+  ],
+  "请输入分组名称": [
+    "Enter a group name",
+    "請輸入分組名稱"
+  ],
+  "请输入名称": [
+    "Enter a name",
+    "請輸入名稱"
+  ],
+  "请输入名称和命令": [
+    "Enter a name and a command",
+    "請輸入名稱和命令"
+  ],
+  "请输入名称和模型ID": [
+    "Enter a name and model ID",
+    "請輸入名稱和模型ID"
+  ],
+  "请输入命令": [
+    "Enter a command",
+    "請輸入命令"
+  ],
+  "请输入完整的仓库路径": [
+    "Enter the full repository path",
+    "請輸入完整的儲存庫路徑"
+  ],
+  "请输入完整的远程文件地址": [
+    "Enter the full URL of the remote file",
+    "請輸入完整的遠端檔案地址"
+  ],
+  "请输入密钥名称": [
+    "Enter a key name",
+    "請輸入金鑰名稱"
+  ],
+  "请输入所有者和用户组": [
+    "Enter an owner and a group",
+    "請輸入擁有者和使用者群組"
+  ],
+  "请输入有效名称": [
+    "Enter a valid name",
+    "請輸入有效名稱"
+  ],
+  "请输入有效名称和目标路径": [
+    "Enter a valid name and target path",
+    "請輸入有效名稱與目標路徑"
+  ],
+  "请输入有效的HTTPS API地址": [
+    "Enter a valid HTTPS API URL",
+    "請輸入有效的HTTPS API位址"
+  ],
+  "请输入有效的主机名或IP地址": [
+    "Enter a valid hostname or IP address",
+    "請輸入有效的主機名或IP地址"
+  ],
+  "请输入有效的代理地址": [
+    "Enter a valid proxy address",
+    "請輸入有效的代理地址"
+  ],
+  "请输入有效的分组名称": [
+    "Enter a valid group name.",
+    "請輸入有效的分組名稱"
+  ],
+  "请输入有效的命令": [
+    "Enter a valid command",
+    "請輸入有效的命令"
+  ],
+  "请输入有效的存储桶名称": [
+    "Enter a valid bucket name",
+    "請輸入有效的儲存貯體名稱"
+  ],
+  "请输入有效的文件名": [
+    "Enter a valid file name",
+    "請輸入有效的檔案名稱"
+  ],
+  "请输入有效的文件夹名称": [
+    "Enter a valid folder name",
+    "請輸入有效的資料夾名稱"
+  ],
+  "请输入有效的服务地址": [
+    "Enter a valid service URL",
+    "請輸入有效的服務地址"
+  ],
+  "请输入有效的模型ID": [
+    "Enter a valid model ID",
+    "請輸入有效的模型ID"
+  ],
+  "请输入有效的远程文件路径": [
+    "Enter a valid relative file path",
+    "請輸入有效的遠端檔案路徑"
+  ],
+  "请输入访问令牌": [
+    "Enter an access token",
+    "請輸入訪問令牌"
+  ],
+  "请输入访问密钥": [
+    "Enter the secret access key",
+    "請輸入存取金鑰"
+  ],
+  "请输入路径": [
+    "Enter a path",
+    "請輸入路徑"
+  ],
+  "请输入连接名称": [
+    "Enter a connection name",
+    "請輸入連線名稱"
+  ],
+  "请输入问题": [
+    "Enter a question",
+    "請輸入問題"
+  ],
+  "请选择.zip、.tgz或.tar.gz格式": [
+    "Choose .zip, .tgz or .tar.gz",
+    "請選擇.zip、.tgz或.tar.gz格式"
+  ],
+  "请选择1MiB以内的Markdown文件": [
+    "Choose a Markdown file up to 1 MiB",
+    "請選擇1MiB以內的Markdown檔案"
+  ],
+  "请选择1MiB以内的UTF-8文本": [
+    "Choose UTF-8 text up to 1 MiB",
+    "請選擇1MiB以內的UTF-8文字"
+  ],
+  "请选择与私钥配对的OpenSSH用户证书": [
+    "Select the OpenSSH user certificate that matches the private key",
+    "請選擇與私鑰配對的OpenSSH使用者證書"
+  ],
+  "请选择允许的本地目录": [
+    "Select an allowed local folder",
+    "請選擇允許的本地目錄"
+  ],
+  "请选择允许目录中的普通文件": [
+    "Select a regular file inside an allowed folder",
+    "請選擇允許目錄中的普通檔案"
+  ],
+  "请选择其他目标目录": [
+    "Choose a different destination folder",
+    "請選擇其他目標目錄"
+  ],
+  "请选择分组": [
+    "Select a group.",
+    "請選擇分組"
+  ],
+  "请选择可执行文件": [
+    "Choose an executable file",
+    "請選擇執行檔"
+  ],
+  "请选择同步服务": [
+    "Select a sync service",
+    "請選擇同步服務"
+  ],
+  "请选择已连接的终端": [
+    "Select a connected terminal",
+    "請選擇已連線的終端"
+  ],
+  "请选择当前SFTP目录中的文件": [
+    "Choose a file in the current SFTP directory",
+    "請選擇目前SFTP目錄中的檔案"
+  ],
+  "请选择文件夹": [
+    "Select a folder",
+    "請選擇資料夾"
+  ],
+  "请选择普通文件": [
+    "Select a regular file",
+    "請選擇一般檔案"
+  ],
+  "请选择私钥文件": [
+    "Select a private key file",
+    "請選擇私鑰檔案"
+  ],
+  "请选择空闲的终端": [
+    "Select an idle terminal",
+    "請選擇閒置的終端"
+  ],
+  "读取": [
+    "Read",
+    "讀取"
+  ],
+  "读取二维码": [
+    "Read QR code",
+    "讀取二維碼"
+  ],
+  "读取会话中可见的终端文本": [
+    "Read the visible terminal text of a session",
+    "讀取工作階段中可見的終端文字"
+  ],
+  "读取后台任务输出": [
+    "Read task output",
+    "讀取背景工作輸出"
+  ],
+  "读取已共享的主机列表": [
+    "Read the shared host list",
+    "讀取已共享的主機清單"
+  ],
+  "读取已共享的会话列表": [
+    "Read the shared session list",
+    "讀取已共享的工作階段清單"
+  ],
+  "读取当前SFTP面板的文件列表": [
+    "Read the file list in the current SFTP panel",
+    "讀取目前SFTP面板的檔案清單"
+  ],
+  "读取遵循下方权限设置，更改任务或文件前需确认。": [
+    "Read access follows the permissions below. Changes to tasks or files require confirmation.",
+    "讀取依照下方權限設定，變更工作或檔案前需確認。"
+  ],
+  "调色板": [
+    "Palette",
+    "調色盤"
+  ],
+  "账户%d": [
+    "Account %d",
+    "賬戶%d"
+  ],
+  "跟随系统": [
+    "Follow system",
+    "跟隨系統"
+  ],
+  "跟随系统代理": [
+    "Use system proxy settings",
+    "跟隨系統代理設定"
+  ],
+  "跟随终端目录": [
+    "Follow terminal directory",
+    "跟隨終端機目錄"
+  ],
+  "路径": [
+    "Path",
+    "路徑"
+  ],
+  "路径式寻址": [
+    "Path-style addressing",
+    "路徑式定址"
+  ],
+  "跳板主机需要是主机名、IP或OpenSSH别名": [
+    "The jump host must be a hostname, IP address, or OpenSSH alias",
+    "跳板主機需要是主機名、IP或OpenSSH別名"
+  ],
+  "跳过已有文件": [
+    "Skip existing",
+    "跳過已有檔案"
+  ],
+  "转到目录": [
+    "Go to folder",
+    "前往目錄"
+  ],
+  "转发X11": [
+    "Forward X11",
+    "轉發X11"
+  ],
+  "转发系统SSH Agent": [
+    "Forward system SSH agent",
+    "轉發系統SSH Agent"
+  ],
+  "转移分组": [
+    "Move group",
+    "移動分組"
+  ],
+  "输入分组名称": [
+    "Enter a group name",
+    "輸入分組名稱"
+  ],
+  "输入缓冲区已满": [
+    "Input buffer is full",
+    "輸入緩衝區已滿"
+  ],
+  "输入问题": [
+    "Enter a question",
+    "輸入問題"
+  ],
+  "运行中": [
+    "Running",
+    "執行中"
+  ],
+  "近30天": [
+    "Last 30 days",
+    "近30天"
+  ],
+  "近7天": [
+    "Last 7 days",
+    "近7天"
+  ],
+  "返回上一页": [
+    "Go back",
+    "返回上一頁"
+  ],
+  "返回对话": [
+    "Back to conversation",
+    "返回對話"
+  ],
+  "返回根目录": [
+    "Go to root folder",
+    "返回根目錄"
+  ],
+  "返回设置": [
+    "Back to settings",
+    "返回設定"
+  ],
+  "这是高危操作。开启后，MCP客户端可以在授权范围内直接停止后台任务或保存报告，无需逐次确认。请仅在信任客户端时开启。": [
+    "This is a high-risk setting. MCP clients can stop background tasks or save reports within their granted permissions without asking each time. Enable it only for clients you trust.",
+    "這是高風險操作。開啟後，MCP用戶端可以在授權範圍內直接停止背景工作或儲存報告，無需逐次確認。請僅在信任用戶端時開啟。"
+  ],
+  "远程备份已移除，请重新配置同步目标": [
+    "The remote backup was removed. Configure a new sync destination.",
+    "遠端備份已移除，請重新配置同步目標"
+  ],
+  "远程备份文件地址": [
+    "Remote backup file URL",
+    "遠端備份檔案地址"
+  ],
+  "远程文件已更改，请重试": [
+    "The remote file changed. Please retry.",
+    "遠端檔案已更改，請重試"
+  ],
+  "远程服务尚无备份": [
+    "No cloud backup found",
+    "遠端服務尚無備份"
+  ],
+  "远程服务需要HTTPS，本机服务可使用HTTP": [
+    "Remote services require HTTPS. Local services may use HTTP.",
+    "遠端服務需要HTTPS，本機服務可使用HTTP"
+  ],
+  "远程桌面已断开": [
+    "Remote desktop disconnected",
+    "遠端桌面已斷開"
+  ],
+  "远程桌面需要24位X11 TrueColor显示": [
+    "Remote desktop requires a 24-bit X11 TrueColor display",
+    "遠端桌面需要24位X11 TrueColor顯示"
+  ],
+  "远程登录目录": [
+    "Remote login directory",
+    "遠端登入目錄"
+  ],
+  "远程目录": [
+    "Remote directory",
+    "遠端目錄"
+  ],
+  "远端输入阻塞，连接已断开": [
+    "Remote input stalled. The connection was closed.",
+    "遠端輸入阻塞，連線已斷開"
+  ],
+  "连接中断": [
+    "Connection interrupted",
+    "連線中斷"
+  ],
+  "连接信息": [
+    "Connection details",
+    "連線資訊"
+  ],
+  "连接失败：%s": [
+    "Connection failed: %s",
+    "連線失敗：%s"
+  ],
+  "连接已断开": [
+    "Disconnected",
+    "連線已中斷"
+  ],
+  "连接当前已共享的会话，需要打开SshSail并启动MCP服务。": [
+    "Connect to shared sessions. Open SshSail and start the MCP service first.",
+    "連線至目前已共用的工作階段，請先開啟SshSail並啟動MCP服務。"
+  ],
+  "连接成功": [
+    "Connection successful",
+    "連線成功"
+  ],
+  "连接时间": [
+    "Connected at",
+    "連線時間"
+  ],
+  "连接管理会话": [
+    "Connect to administrative session",
+    "連線管理會話"
+  ],
+  "连接配置": [
+    "Connection configuration",
+    "連線配置"
+  ],
+  "退出码%d": [
+    "Exit code %d",
+    "結束代碼%d"
+  ],
+  "选中文件夹中的内容也会删除。": [
+    "The contents of selected folders will also be deleted.",
+    "選取資料夾中的內容也會刪除。"
+  ],
+  "选中的%d个远程项目": [
+    "the selected remote items (%d)",
+    "選取的%d個遠端項目"
+  ],
+  "选择": [
+    "Select",
+    "選擇"
+  ],
+  "选择OpenSSH用户证书": [
+    "Select an OpenSSH user certificate",
+    "選擇OpenSSH使用者證書"
+  ],
+  "选择上传文件": [
+    "Choose a file to upload",
+    "選擇上傳檔案"
+  ],
+  "选择下载目录": [
+    "Choose download folder",
+    "選擇下載目錄"
+  ],
+  "选择主机": [
+    "Choose hosts",
+    "選擇主機"
+  ],
+  "选择字体": [
+    "Select font",
+    "選擇字體"
+  ],
+  "选择或新建笔记": [
+    "Select or create a note",
+    "選擇或新增筆記"
+  ],
+  "选择私钥文件": [
+    "Select private key file",
+    "選擇私鑰檔案"
+  ],
+  "选择身份文件": [
+    "Select identity file",
+    "選擇身份檔案"
+  ],
+  "选择配置文件": [
+    "Choose configuration file",
+    "選擇配置檔案"
+  ],
+  "选择验证码二维码": [
+    "Choose a QR code for the one-time password",
+    "選擇驗證碼二維碼"
+  ],
+  "选择验证码账户": [
+    "Choose one-time password account",
+    "選擇驗證碼賬戶"
+  ],
+  "逐次确认读取请求": [
+    "Ask before each workspace request",
+    "逐次確認讀取請求"
+  ],
+  "逐行发送": [
+    "Send line by line",
+    "逐行傳送"
+  ],
+  "通用": [
+    "General",
+    "一般"
+  ],
+  "配置同步服务": [
+    "Configure sync service",
+    "配置同步服務"
+  ],
+  "配置文件过大": [
+    "Configuration file too large",
+    "配置檔案過大"
+  ],
+  "配置预览": [
+    "Preview configuration",
+    "配置預覽"
+  ],
+  "重启": [
+    "Restart",
+    "重新啟動"
+  ],
+  "重启应用": [
+    "Restart app",
+    "重新啟動應用程式"
+  ],
+  "重启应用失败": [
+    "Could not restart the application",
+    "重新啟動應用程式失敗"
+  ],
+  "重命名": [
+    "Rename",
+    "重新命名"
+  ],
+  "重命名文件夹": [
+    "Rename folder",
+    "重新命名資料夾"
+  ],
+  "重新连接": [
+    "Reconnect",
+    "重新連線"
+  ],
+  "重置令牌": [
+    "Reset token",
+    "重置令牌"
+  ],
+  "重置后，客户端需重新配置令牌。": [
+    "After a reset, update the token in each client.",
+    "重設後，用戶端需重新設定權杖。"
+  ],
+  "重试": [
+    "Retry",
+    "重試"
+  ],
+  "链接Markdown文件": [
+    "Link Markdown file",
+    "連結Markdown檔案"
+  ],
+  "链接Markdown文件夹": [
+    "Link Markdown folder",
+    "連結Markdown資料夾"
+  ],
+  "链接名称": [
+    "Link name",
+    "連結名稱"
+  ],
+  "锁定工作区": [
+    "Lock workspace",
+    "鎖定工作區"
+  ],
+  "键盘快捷键": [
+    "Keyboard shortcuts",
+    "鍵盤快捷鍵"
+  ],
+  "闪烁文本": [
+    "Blinking text",
+    "閃爍文字"
+  ],
+  "问答": [
+    "Chat",
+    "問答"
+  ],
+  "问题": [
+    "Question",
+    "問題"
+  ],
+  "问题过长": [
+    "The question is too long",
+    "問題過長"
+  ],
+  "附件超过大小上限": [
+    "Attachment exceeds size limit",
+    "附件超過大小上限"
+  ],
+  "附件过大或格式不支持": [
+    "Attachment is too large or unsupported",
+    "附件過大或格式不支援"
+  ],
+  "附加终端文本": [
+    "Attach terminal text",
+    "附加終端文本"
+  ],
+  "隐藏工具栏（%s切换）": [
+    "Hide toolbar (toggle with %s)",
+    "隱藏工具欄（%s切換）"
+  ],
+  "隐藏敏感信息": [
+    "Redact sensitive information",
+    "隱藏敏感資訊"
+  ],
+  "需要交互式认证": [
+    "Interactive authentication is required",
+    "需要互動式認證"
+  ],
+  "需要交互验证": [
+    "Interactive verification is required",
+    "需要互動驗證"
+  ],
+  "需要私钥口令": [
+    "The private key requires a passphrase",
+    "需要私鑰口令"
+  ],
+  "需解锁": [
+    "Unlock required",
+    "需解鎖"
+  ],
+  "顶级": [
+    "Top level",
+    "頂層"
+  ],
+  "预览": [
+    "Preview",
+    "預覽"
+  ],
+  "预览已隐藏令牌，复制的配置包含访问令牌。": [
+    "The preview hides the token. The copied configuration includes it.",
+    "預覽已隱藏權杖，複製的設定含有存取權杖。"
+  ],
+  "首次连接 %s %s\n\n服务器指纹\n%s\n\n确认信任并保存？": [
+    "First connection to %s %s\n\nServer fingerprint\n%s\n\nTrust and save this identity?",
+    "首次連線 %s %s\n\n伺服器指紋\n%s\n\n確認信任並儲存？"
+  ],
+  "高": [
+    "High",
+    "高"
+  ],
+  "高级设置": [
+    "Advanced settings",
+    "進階設定"
+  ],
+  "默认": [
+    "Default",
+    "預設"
+  ],
+  "默认优先": [
+    "Default first",
+    "預設優先"
+  ],
+  "默认服务商": [
+    "Default provider",
+    "預設服務商"
+  ],
+  "显示API密钥": [
+    "Show API key",
+    "顯示API密鑰"
+  ],
+  "隐藏API密钥": [
+    "Hide API key",
+    "隱藏API密鑰"
+  ],
+  "打开FTP": [
+    "Open FTP",
+    "開啟FTP"
+  ],
+  "留空使用匿名登录": [
+    "Leave empty for anonymous login",
+    "留空使用匿名登入"
+  ],
+  "请填写FTP密码以测试连接": [
+    "Enter an FTP password to test the connection",
+    "請填寫FTP密碼以測試連線"
+  ],
+  "%s连接失败：%s": [
+    "%s connection failed: %s",
+    "%s連線失敗：%s"
+  ],
+  "%s目录访问成功": [
+    "%s directory is accessible",
+    "%s目錄存取成功"
+  ],
+  "显示密码": [
+    "Show password",
+    "顯示密碼"
+  ],
+  "隐藏密码": [
+    "Hide password",
+    "隱藏密碼"
+  ],
+  "显示验证码种子": [
+    "Show verification code seed",
+    "顯示驗證碼種子"
+  ],
+  "隐藏验证码种子": [
+    "Hide verification code seed",
+    "隱藏驗證碼種子"
+  ],
+  "无法读取已保存的凭据": [
+    "Unable to read the saved credential",
+    "無法讀取已儲存的憑據"
+  ],
+  "私钥口令": [
+    "Private key passphrase",
+    "私鑰口令"
+  ],
+  "显示私钥口令": [
+    "Show private key passphrase",
+    "顯示私鑰口令"
+  ],
+  "隐藏私钥口令": [
+    "Hide private key passphrase",
+    "隱藏私鑰口令"
+  ],
+  "用时%s": [
+    "Time taken: %s",
+    "用時%s"
+  ],
+  "%d毫秒": [
+    "%d ms",
+    "%d毫秒"
+  ],
+  "%.1f秒": [
+    "%.1f s",
+    "%.1f秒"
+  ],
+  "%d分%d秒": [
+    "%d min %d s",
+    "%d分%d秒"
+  ],
+  "添加同步服务": [
+    "Add sync service",
+    "新增同步服務"
+  ],
+  "同步服务已更改，请重试": [
+    "Sync settings changed. Please try again.",
+    "同步服務已變更，請重試"
+  ],
+  "启用": [
+    "Enable",
+    "啟用"
+  ],
+  "测试": [
+    "Test",
+    "測試"
+  ],
+  "备份": [
+    "Back up",
+    "備份"
+  ],
+  "更多": [
+    "More",
+    "更多"
+  ],
+  "加密备份保存到已有的私密仓库，每次更新都会提交到默认分支。令牌需要write:repository权限。": [
+    "Encrypted backups are committed to the default branch of an existing private repository. The token needs write:repository permission.",
+    "加密備份儲存到已有的私密儲存庫，每次更新都會提交到預設分支。權杖需要write:repository權限。"
+  ],
+  "加密备份保存到已有的私密项目，每次更新都会提交到默认分支。使用具有api权限的项目访问令牌。": [
+    "Encrypted backups are committed to the default branch of an existing private project. Use a project access token with api permission.",
+    "加密備份儲存到已有的私密專案，每次更新都會提交到預設分支。使用具有api權限的專案存取權杖。"
+  ],
+  "云备份": [
+    "Cloud backup",
+    "雲端備份"
+  ],
+  "备份内容": [
+    "Backup contents",
+    "備份內容"
+  ],
+  "覆盖云端备份": [
+    "Overwrite cloud backup",
+    "覆寫雲端備份"
+  ],
+  "目标服务：%s": [
+    "Target service: %s",
+    "目標服務：%s"
+  ],
+  "将用本机勾选的备份内容替换整个云端备份。仅在云端存在的记录及未勾选的类别将从此备份中移除。": [
+    "The selected data on this device will replace the entire cloud backup. Cloud-only records and unchecked categories will be removed from this backup.",
+    "將用本機勾選的備份內容取代整個雲端備份。僅在雲端存在的記錄及未勾選的類別將從此備份中移除。"
+  ],
+  "覆盖": [
+    "Overwrite",
+    "覆寫"
+  ],
+  "云端备份已覆盖": [
+    "Cloud backup overwritten",
+    "雲端備份已覆寫"
+  ]
+}

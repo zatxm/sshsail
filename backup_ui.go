@@ -1,0 +1,544 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"time"
+	"unicode/utf8"
+
+	"github.com/zalando/go-keyring"
+	"github.com/zatxm/fego/v26/ui"
+)
+
+type syncConnectionTest struct {
+	target syncPrefs
+	done   bool
+	err    error
+}
+
+func testSyncTarget(ctx context.Context, p syncPrefs, entered string) error {
+	credential, err := p.credential(entered)
+	if err != nil {
+		return err
+	}
+	_, err = remoteObject(ctx, p, credential, "probe", nil, "")
+	return err
+}
+
+func (a *workspace) syncTestResult(err error) string {
+	if err != nil {
+		return a.trf("连接失败：%s", a.tr(err.Error()))
+	}
+	return a.tr("连接成功")
+}
+
+func (a *workspace) backupPage() {
+	p := a.cfg.activeSync()
+	auto := ui.Switch("", p.AutoRef != "").Disabled(p.Kind == "" || a.backupBusy).Label(a.tr("自动同步")).OnToggle(func(on bool) {
+		if on {
+			if p.PassRef != "" {
+				a.enableAutoSync("")
+			} else {
+				a.backupPage()
+				a.backupPassword("auto", p)
+			}
+			return
+		} else {
+			a.disableAutoSync()
+		}
+		a.backupPage()
+	})
+	hint := a.tr("工作区解锁且没有备份任务时，开启后首次检查即同步，随后每5分钟同步一次。")
+	autoRow := ui.Row(glyph("refresh"), ui.Column(ui.Text(a.tr("自动同步")),
+		ui.Text(hint).Muted().FontSize(13).FillWidth()).Gap(4).Grow(1), auto).
+		Gap(10).Padding(12, 18).FillWidth()
+	var categories []*ui.Element
+	for _, c := range backupSections {
+		sw := ui.Switch("", a.cfg.BackupScope.enabled(c.id)).Label(a.tr(c.title)).Disabled(a.backupBusy)
+		sw.OnToggle(func(on bool) {
+			cfg := a.cfg
+			cfg.BackupScope.set(c.id, on)
+			if !a.savePreferences(cfg) {
+				sw.SetChecked(!on)
+			}
+		})
+		categories = append(categories, settingsRow(c.icon, a.tr(c.title), sw))
+	}
+	action := func(icon, title string, enabled bool, fn func()) *ui.Element {
+		return iconButton(icon, a.tr(title), fn).Disabled(!enabled)
+	}
+	configured := p.Kind != ""
+	ready := configured && !a.backupBusy
+	local := settingsRow("save", a.tr("加密备份文件"),
+		action("export", "导出加密备份", !a.backupBusy, func() { a.backupPassword("export", syncPrefs{}) }).Busy(a.backupBusy && a.backupMode == "export"),
+		action("restore-backup", "恢复备份", !a.backupBusy, func() { a.backupPassword("restore", syncPrefs{}) }).Busy(a.backupBusy && a.backupMode == "restore"))
+	var rows []*ui.Element
+	for _, service := range a.cfg.SyncServices {
+		rows = append(rows, a.syncServiceRow(service))
+	}
+	if len(rows) == 0 {
+		rows = append(rows, ui.Box(ui.Text(a.tr("暂无记录")).Muted()).Height(56).Center().FillWidth())
+	}
+	list := settingsCard(rows...)
+	sync := settingsRow("sync", a.tr("同步操作"), ui.Text(a.syncStatus).Muted().Clip(),
+		action("sync", "立即同步", ready, func() { a.remoteBackupAction("sync", p) }).Busy(a.backupBusy && a.backupMode == "sync"),
+		action("cloud-upload", "覆盖云端备份", ready, func() { a.confirmCloudOverwrite(p) }).Busy(a.backupBusy && a.backupMode == "overwrite"),
+		action("cloud-download", "从云端恢复", ready, func() { a.remoteBackupAction("remote", p) }).Busy(a.backupBusy && a.backupMode == "remote"))
+	add := action("plus", "添加同步服务", !a.backupBusy, func() { a.syncForm(syncPrefs{}) })
+	a.featurePage("backup", "备份和同步", settingsSection(a.tr("本地备份"), settingsCard(local)),
+		settingsSection(a.tr("云备份"), ui.Column(list, settingsCard(autoRow, sync)).Gap(10).FillWidth(), add),
+		settingsSection(a.tr("备份内容"), settingsCard(categories...)))
+}
+
+func (a *workspace) syncServiceRow(p syncPrefs) *ui.Element {
+	title := ui.Row(ui.Text(p.Kind).Bold()).Gap(8)
+	active := p.ID == a.cfg.ActiveSyncID
+	if active {
+		title.Append(ui.Badge(a.tr("已启用")))
+	}
+	info := ui.Column(title, ui.WrappedText(p.targetLabel()).Muted()).Gap(4).Grow(1)
+	probe := a.syncTests[p.ID]
+	if probe != nil && probe.target != p {
+		delete(a.syncTests, p.ID)
+		probe = nil
+	}
+	testing := probe != nil && !probe.done
+	if probe != nil && probe.done {
+		result := ui.WrappedText(a.syncTestResult(probe.err))
+		if probe.err != nil {
+			result.TextColor(a.cfg.colorTheme().Danger)
+		}
+		info.Append(result)
+	}
+	edit := iconButton("edit", a.tr("修改"), func() { a.syncForm(p) }).Disabled(a.backupBusy)
+	var more *ui.Element
+	more = iconButton("more", a.tr("更多"), func() {
+		r := more.Bounds()
+		a.doc.ContextMenu(more, r.X, r.Y+r.H,
+			ui.MenuItem{Label: a.tr("测试"), Disabled: testing, Action: func() { a.testSync(p) }},
+			ui.MenuItem{Label: a.tr("备份"), Disabled: a.backupBusy, Action: func() { a.remoteBackupAction("upload", p) }},
+			ui.MenuItem{Label: a.tr("启用"), Disabled: active || a.backupBusy, Action: func() { a.enableSyncService(p) }},
+			ui.MenuItem{Label: a.tr("删除"), Disabled: a.backupBusy, Action: func() { a.removeSync(p) }},
+		)
+	})
+	more.Busy(testing || (a.backupBusy && a.backupMode == "upload" && a.backupTargetID == p.ID))
+	return ui.Row(info, edit, more).Padding(12, 18).Gap(8).FillWidth()
+}
+
+func (a *workspace) refreshBackupPage() {
+	if a.page == "backup" && !a.isLocked() {
+		a.backupPage()
+	}
+}
+
+func (a *workspace) confirmCloudOverwrite(target syncPrefs) {
+	if a.isLocked() || a.backupBusy || !a.backupTargetValid("overwrite", target) {
+		return
+	}
+	detail := ui.Column(
+		ui.WrappedText(a.trf("目标服务：%s", target.Kind)),
+		ui.WrappedText(target.targetLabel()).Muted(),
+		ui.WrappedText(a.tr("将用本机勾选的备份内容替换整个云端备份。仅在云端存在的记录及未勾选的类别将从此备份中移除。")),
+	).FillWidth().Gap(8)
+	confirm := ui.PrimaryButton(a.tr("覆盖"), func() {
+		a.doc.CloseDialog()
+		a.remoteBackupAction("overwrite", target)
+	}).Background(a.cfg.colorTheme().Danger)
+	a.showDialog(ui.Dialog(a.tr("覆盖云端备份"), detail, ui.Button(a.tr("取消"), a.doc.CloseDialog), confirm).Width(500), nil)
+}
+
+func (a *workspace) remoteBackupAction(mode string, target syncPrefs) {
+	if !a.backupTargetValid(mode, target) || a.backupBusy {
+		return
+	}
+	if target.PassRef != "" {
+		a.startBackup(mode, "", "", target)
+	} else {
+		a.backupPassword(mode, target)
+	}
+}
+
+func (a *workspace) backupPassword(mode string, target syncPrefs) {
+	if a.backupBusy {
+		return
+	}
+	title := map[string]string{"export": "导出加密备份", "restore": "恢复备份", "upload": "备份", "overwrite": "覆盖云端备份", "sync": "立即同步", "remote": "从云端恢复", "auto": "自动同步"}[mode]
+	p := ui.TextInput("").Password(true).FloatingLabel(a.tr("备份密码"))
+	passRow := p
+	if target.ID != "" {
+		passRow = a.secretEditor(p.Grow(1), "显示密码", "隐藏密码").row
+	}
+	confirm := ui.TextInput("").Password(true).FloatingLabel(a.tr("再次输入密码")).Hidden(mode != "export")
+	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
+	submit := func() {
+		pass := p.Text()
+		if utf8.RuneCountInString(pass) < 8 {
+			msg.SetText(a.tr("备份密码至少需要8个字符"))
+			return
+		}
+		if mode == "export" && confirm.Text() != pass {
+			msg.SetText(a.tr("两次输入的密码不同"))
+			return
+		}
+		a.doc.CloseDialog()
+		if mode == "auto" {
+			if target == a.cfg.activeSync() {
+				a.enableAutoSync(pass)
+			}
+			return
+		}
+		if target.ID != "" {
+			a.startBackup(mode, "", pass, target)
+			return
+		}
+		name := ""
+		if mode == "export" {
+			name = "sshsail-" + time.Now().Format("2006-01-02") + ".ssbak"
+		}
+		a.filePicker(a.tr(title), a.tr(title), name, mode == "export", func(f string) { a.startBackup(mode, f, pass, target) })
+	}
+	p.OnSubmit(submit)
+	confirm.OnSubmit(submit)
+	a.showDialog(ui.Dialog(a.tr(title), ui.Column(passRow, confirm, msg).Gap(10), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("继续"), submit)).Width(440), nil)
+}
+func (a *workspace) flushNotes() bool {
+	if a.guard != nil {
+		for w := range a.guard.windows {
+			if w.notes != nil && !w.notes.flush() {
+				return false
+			}
+		}
+	}
+	return true
+}
+func (a *workspace) backupTargetValid(mode string, p syncPrefs) bool {
+	if mode == "export" || mode == "restore" {
+		return p.ID == ""
+	}
+	return p.ID != "" && a.cfg.syncService(p.ID) == p && (mode == "upload" || a.cfg.ActiveSyncID == p.ID)
+}
+
+func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {
+	if a.isLocked() || a.backupBusy || !a.backupTargetValid(mode, settings) || !a.flushNotes() {
+		return
+	}
+	a.backupTargetID = settings.ID
+	if settings.isSnippet() && settings.URL == "" && (mode == "sync" || mode == "auto" || mode == "upload" || mode == "overwrite") {
+		a.createFirstSyncSnippet(settings, mode, pass)
+		return
+	}
+	dir, e := dataDirectory()
+	if e != nil {
+		a.notice(e.Error())
+		return
+	}
+	scope := a.cfg.BackupScope
+	device := true
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.backupCancel = cancel
+	a.backupBusy, a.backupMode = true, mode
+	a.refreshBackupPage()
+	go func() {
+		local, err := loadPortable(device, scope)
+		var imported portableRecords
+		var encrypted []byte
+		if err == nil {
+			switch mode {
+			case "export":
+				encrypted, err = sealBackup(scope.describe(scope.part(local, true)), pass)
+				if err == nil && ctx.Err() == nil {
+					err = writeAtomic(file, bytes.NewReader(encrypted))
+				}
+			case "restore":
+				var raw []byte
+				raw, err = readBackupFile(file)
+				if err == nil {
+					imported, err = unsealBackup(raw, pass)
+				}
+
+			case "sync", "auto", "remote", "upload", "overwrite":
+				var credential string
+				if settings.KeyRef != "" {
+					credential, err = keyring.Get(credentialsService, settings.KeyRef)
+				}
+				if err == nil {
+					if pass == "" {
+						pass, err = keyring.Get(credentialsService, settings.PassRef)
+					}
+					if err == nil {
+						if mode == "remote" {
+							var obj remoteBackup
+							obj, err = remoteObject(ctx, settings, credential, "GET", nil, "")
+							if err == nil && obj.version == "" {
+								err = errors.New("远程服务尚无备份")
+							}
+							if err == nil {
+								imported, err = unsealBackup(obj.data, pass)
+							}
+						} else if mode == "overwrite" {
+							encrypted, err = overwriteCloudBackup(ctx, settings, credential, pass, local, scope)
+						} else {
+							imported, encrypted, err = syncBackup(ctx, settings, credential, pass, dir, local, mode == "upload", scope)
+						}
+					}
+				}
+			}
+		}
+		a.post(func() {
+			a.backupBusy = false
+			defer a.refreshBackupPage()
+			a.backupCancel = nil
+			canceled := ctx.Err() != nil
+			cancel()
+			if canceled || a.isLocked() || !reflect.DeepEqual(scope, a.cfg.BackupScope) || !a.backupTargetValid(mode, settings) {
+				return
+			}
+			if err != nil {
+				if mode == "sync" || mode == "auto" {
+					a.syncStatus = a.tr("同步失败")
+				}
+				a.notice(err.Error())
+				return
+			}
+			switch mode {
+			case "restore", "remote":
+				restored, effective, count, e := restoreSelection(scope, imported, local)
+				if e != nil {
+					a.notice(e.Error())
+					return
+				}
+				imported = restored
+				a.showDialog(ui.Dialog(a.tr("恢复备份"), ui.Text(a.trf("将用备份中的%d条记录替换本机数据，当前数据会先保存为加密备份。", count)).FillWidth(),
+					ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("恢复"), func() {
+						a.doc.CloseDialog()
+						if a.backupTargetValid(mode, settings) {
+							a.confirmRestore(imported, local, dir, pass, scope, effective, settings)
+						}
+					})).Width(500), nil)
+			case "sync", "auto", "upload", "overwrite":
+				if mode == "upload" || mode == "overwrite" || reflect.DeepEqual(local, imported) || a.applyImport(imported, local, true, scope) {
+					if e := writeAtomic(syncBasePath(dir, settings), bytes.NewReader(encrypted)); e != nil {
+						a.notice(e.Error())
+						return
+					}
+					if mode == "overwrite" {
+						a.syncStatus = time.Now().Format("01-02 15:04") + " · " + a.tr("云端备份已覆盖")
+						a.notice("云端备份已覆盖")
+						return
+					}
+					if mode == "upload" {
+						a.notice("备份已保存")
+						return
+					}
+					a.syncStatus = time.Now().Format("01-02 15:04") + " · " + a.tr("同步完成")
+					if mode != "auto" {
+						a.notice("同步完成")
+					}
+				}
+			default:
+				a.notice("备份已保存")
+			}
+		})
+	}()
+}
+func (a *workspace) confirmRestore(imported, local portableRecords, dir, pass string, scope, effective backupScope, syncSettings syncPrefs) {
+	if a.backupBusy || a.isLocked() {
+		return
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.backupBusy, a.backupMode = true, "restore"
+	remote := syncSettings.ID != ""
+	if remote {
+		a.backupMode = "remote"
+	}
+	a.refreshBackupPage()
+	a.backupCancel = cancel
+	go func() {
+		var baseline []byte
+		basePath := syncBasePath(dir, syncSettings)
+		if remote {
+			prior := portableRecords{}
+			if raw, err := readBackupFile(basePath); err == nil {
+				if old, err := unsealBackup(raw, pass); err == nil {
+					prior = old
+				}
+			}
+			next := effective.overlay(prior, imported)
+			var e error
+			baseline, e = sealBackup(next, pass)
+			if e != nil {
+				a.post(func() {
+					a.backupBusy = false
+					a.backupCancel = nil
+					cancel()
+					a.refreshBackupPage()
+					a.notice(e.Error())
+				})
+				return
+			}
+		}
+		original, e := sealBackup(scope.describe(scope.part(local, true)), pass)
+		file := filepath.Join(dir, "before-restore-"+time.Now().Format("20060102-150405")+"-"+rand.Text()[:6]+".ssbak")
+		if e == nil && ctx.Err() == nil {
+			e = writeAtomic(file, bytes.NewReader(original))
+		}
+		a.post(func() {
+			a.backupBusy = false
+			defer a.refreshBackupPage()
+			a.backupCancel = nil
+			canceled := ctx.Err() != nil
+			cancel()
+			if canceled || a.isLocked() || remote && a.cfg.activeSync() != syncSettings {
+				return
+			}
+			if e != nil {
+				a.notice(e.Error())
+				return
+			}
+			if a.applyImport(imported, local, true, scope) {
+				if remote {
+					if e := writeAtomic(basePath, bytes.NewReader(baseline)); e != nil {
+						a.notice(e.Error())
+						return
+					}
+				}
+				a.notice(a.trf("恢复完成，原备份已保存到%s", file))
+			}
+		})
+	}()
+}
+func (a *workspace) applyImport(records, local portableRecords, device bool, scope backupScope) bool {
+	if !a.flushNotes() {
+		return false
+	}
+	cfg, e := applyPortable(records, local, device, scope)
+	if e != nil {
+		a.notice(e.Error())
+		return false
+	}
+	a.cfg = cfg
+	a.relabelNavigation()
+	a.updateTerminalFont()
+	a.applyTheme()
+	a.refreshControlRows()
+	for w := range a.guard.windows {
+		if w.notes != nil {
+			w.notes.reload()
+		}
+	}
+	a.refreshNav()
+	return true
+}
+
+func (a *workspace) disableAutoSync() {
+	cfg := a.cfg
+	p := cfg.activeSync()
+	if p.ID == "" {
+		return
+	}
+	p.AutoRef = ""
+	cfg.putSyncService(p)
+	a.savePreferences(cfg)
+}
+
+func (a *workspace) enableAutoSync(pass string) {
+	cfg := a.cfg
+	if cfg.activeSync().Kind == "" {
+		return
+	}
+	if err := a.persistSync(cfg.activeSync(), "", pass, true); err != nil {
+		a.notice(err.Error())
+	}
+	a.nextSync = time.Now()
+	a.backupPage()
+}
+
+func (a *workspace) createFirstSyncSnippet(p syncPrefs, mode, pass string) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.backupBusy, a.backupCancel, a.backupMode = true, cancel, mode
+	a.refreshBackupPage()
+	go func() {
+		token, err := p.credential("")
+		var id string
+		if err == nil {
+			id, err = createSnippet(ctx, p, token)
+		}
+		a.post(func() {
+			a.backupBusy, a.backupCancel = false, nil
+			defer cancel()
+			if ctx.Err() != nil || a.isLocked() || !a.backupTargetValid(mode, p) {
+				a.refreshBackupPage()
+				return
+			}
+			if err != nil {
+				a.notice(err.Error())
+				a.refreshBackupPage()
+				return
+			}
+			cfg := a.cfg
+			p.URL = id
+			cfg.putSyncService(p)
+			if !a.savePreferences(cfg) {
+				a.refreshBackupPage()
+				return
+			}
+			a.startBackup(mode, "", pass, p)
+		})
+	}()
+}
+
+func (a *workspace) tickAutoSync(now time.Time) {
+	p := a.cfg.activeSync()
+	if p.AutoRef == "" || a.isLocked() || a.backupBusy || now.Before(a.nextSync) {
+		return
+	}
+	a.nextSync = now.Add(5 * time.Minute)
+	a.startBackup("auto", "", "", p)
+}
+func (a *workspace) testSync(p syncPrefs) {
+	if p.ID == "" || a.cfg.syncService(p.ID) != p || a.isLocked() {
+		return
+	}
+	if prior := a.syncTests[p.ID]; prior != nil && prior.target == p && !prior.done {
+		return
+	}
+	if a.syncTests == nil {
+		a.syncTests = make(map[string]*syncConnectionTest)
+	}
+	probe := &syncConnectionTest{target: p}
+	a.syncTests[p.ID] = probe
+	a.refreshBackupPage()
+	go func() {
+		err := testSyncTarget(a.ctx, p, "")
+		a.post(func() {
+			if a.syncTests[p.ID] != probe {
+				return
+			}
+			if a.isLocked() || a.cfg.syncService(p.ID) != p {
+				delete(a.syncTests, p.ID)
+			} else {
+				probe.done, probe.err = true, err
+			}
+			a.refreshBackupPage()
+		})
+	}()
+}
+
+func (a *workspace) removeSync(p syncPrefs) {
+	a.showDialog(a.deleteDialog(a.trf("同步服务「%s」", p.Kind), ui.WrappedText(p.targetLabel()), a.deleteButton(func() {
+		if a.backupBusy || a.cfg.syncService(p.ID) != p {
+			a.notice("同步服务已更改，请重试")
+			return
+		}
+		if err := a.deleteSyncService(p); err != nil {
+			a.notice(err.Error())
+			return
+		}
+		a.doc.CloseDialog()
+		a.backupPage()
+	})), nil)
+}

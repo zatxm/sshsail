@@ -1,0 +1,436 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/zatxm/fego/v26"
+	"github.com/zatxm/fego/v26/ui"
+	"github.com/zatxm/sshsail/internal/filelock"
+)
+
+type savedChat struct {
+	ID, Title, Provider, Model string
+	Updated                    time.Time
+	Turns                      []chatTurn
+}
+
+func readChats(file string) ([]savedChat, error) {
+	f, e := os.Open(file)
+	if os.IsNotExist(e) {
+		return nil, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	b, e := backupBytes(f)
+	if e != nil {
+		return nil, e
+	}
+	var c []savedChat
+	e = json.Unmarshal(b, &c)
+	return c, e
+}
+func chatFile() string { dir, _ := dataDirectory(); return filepath.Join(dir, "assistant-chats.json") }
+func editChats(fn func([]savedChat) ([]savedChat, error)) error {
+	f := chatFile()
+	lock, e := filelock.Acquire(f+".lock", filelock.Write)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	c, e := readChats(f)
+	if e != nil {
+		return e
+	}
+	c, e = fn(c)
+	if e != nil {
+		return e
+	}
+	b, e := json.Marshal(c)
+	if e != nil {
+		return e
+	}
+	if len(b) > maxBackup {
+		return errors.New("对话记录已满")
+	}
+	return writeAtomic(f, bytes.NewReader(b))
+}
+func (a *workspace) nameChat(c savedChat, refresh func()) {
+	title := ui.TextInput(c.Title).FloatingLabel(a.tr("对话名称"))
+	msg := ui.Text("").Muted()
+	save := func() {
+		s := strings.TrimSpace(title.Text())
+		if s == "" {
+			msg.SetText(a.tr("请输入名称"))
+			return
+		}
+		next := c
+		next.Title = s
+		next.Updated = time.Now().UTC()
+		e := editChats(func(l []savedChat) ([]savedChat, error) {
+			i := slices.IndexFunc(l, func(v savedChat) bool { return v.ID == c.ID })
+			if i < 0 || !l[i].Updated.Equal(c.Updated) {
+				return l, errors.New("本机数据已更改，请重试")
+			}
+			l[i] = next
+			return l, nil
+		})
+		if e != nil {
+			msg.SetText(a.tr(e.Error()))
+			return
+		}
+		a.doc.CloseDialog()
+		refresh()
+	}
+	title.OnSubmit(save)
+	a.showDialog(ui.Dialog(a.tr("对话名称"), ui.Column(title, msg), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), save)).Width(430), nil)
+}
+func (a *workspace) savedChats() { a.chatHistory(1) }
+
+func (a *workspace) chatHistory(initial int) {
+	chats, e := readChats(chatFile())
+	if e != nil {
+		a.notice(e.Error())
+		return
+	}
+	slices.SortStableFunc(chats, func(x, y savedChat) int { return y.Updated.Compare(x.Updated) })
+	list := ui.Column().FillWidth().Gap(8)
+	const pageSize = 12
+	var render func(int)
+	render = func(page int) {
+		page = min(page, max(1, (len(chats)+pageSize-1)/pageSize))
+		if len(chats) == 0 {
+			list.Children(settingsCard(ui.Box(ui.Text(a.tr("暂无记录")).Muted()).Height(68).Center().FillWidth()))
+			return
+		}
+		var rows []*ui.Element
+		start := (page - 1) * pageSize
+		for _, c := range chats[start:min(start+pageSize, len(chats))] {
+			open := func() {
+				a.resumeChat(c)
+			}
+			del := func() {
+				a.showDialog(a.deleteDialog(a.trf("对话「%s」", c.Title), nil, a.deleteButton(func() {
+					e := editChats(func(l []savedChat) ([]savedChat, error) {
+						return slices.DeleteFunc(l, func(x savedChat) bool { return x.ID == c.ID && x.Updated.Equal(c.Updated) }), nil
+					})
+					a.doc.CloseDialog()
+					if e != nil {
+						a.notice(e.Error())
+						return
+					}
+					a.chatHistory(page)
+				})), nil)
+			}
+			rows = append(rows, ui.Row(ui.Text(c.Title).Grow(1).Clip().OnClick(open), iconButton("open", a.tr("打开"), open), iconButton("edit", a.tr("重命名"), func() { a.nameChat(c, func() { a.chatHistory(page) }) }), iconButton("trash", a.tr("删除对话"), del)).Height(44).Padding(0, 14).Gap(8).FillWidth())
+		}
+		list.Children(settingsCard(rows...), listPagination(page, (len(chats)+pageSize-1)/pageSize, len(chats), render))
+	}
+	render(initial)
+	a.settingsContent("assistant-saved", a.tr("对话历史"), a.settingsBackIcon(), list)
+}
+
+func (a *workspace) resumeChat(c savedChat) {
+	a.aiTarget = nil
+	a.aiAgent = false
+	a.aiRisk = nil
+	a.aiDraft = ""
+	a.aiImages = nil
+	a.aiChat = slices.Clone(c.Turns)
+	a.aiProviderID = c.Provider
+	a.aiModel = c.Model
+	a.chatID = c.ID
+	if !slices.ContainsFunc(availableModels(a.cfg.Providers), func(p aiProvider) bool { return p.ID == c.Provider && (c.Model == "" || c.Model == p.Model) }) {
+		blocks := []*ui.Element{ui.Text(a.tr("未找到对应的模型服务商")).Muted()}
+		for _, turn := range c.Turns {
+			if turn.Role == "user" {
+				blocks = append(blocks, ui.WrappedText(turn.Content).FillWidth())
+			} else {
+				blocks = append(blocks, a.chatReply(turn))
+			}
+		}
+		head := a.assistantHeader(c.Title, a.chatHistoryButton())
+		a.setAssistantPanel("detail", ui.Column(head, ui.Separator(), ui.ScrollView(ui.Column(blocks...).Gap(10).FillWidth()).Fill()).Padding(8).Gap(6).Fill())
+		return
+	}
+	a.showChat()
+}
+
+// Usage and elapsed time belong to this reply, including after reopening a chat.
+func (a *workspace) chatReply(turn chatTurn) *ui.Element {
+	reply := ui.WrappedMarkdown(turn.Content, nil).FillWidth()
+	var details []string
+	if u := turn.Usage; u != nil {
+		details = append(details, a.trf("Token用量 · 输入%d · 输出%d", u.Input, u.Output))
+	}
+	if ms := turn.ElapsedMS; ms > 0 {
+		var elapsed string
+		switch {
+		case ms < 1000:
+			elapsed = a.trf("%d毫秒", ms)
+		case ms < 60000:
+			elapsed = a.trf("%.1f秒", float64(ms)/1000)
+		default:
+			elapsed = a.trf("%d分%d秒", ms/60000, ms/1000%60)
+		}
+		details = append(details, a.trf("用时%s", elapsed))
+	}
+	if len(details) == 0 {
+		return reply
+	}
+	return ui.Column(reply, ui.WrappedText(strings.Join(details, " · ")).FontSize(12).Muted().FillWidth()).Gap(4).FillWidth()
+}
+
+type chatSummary struct {
+	ID, Title string
+	Updated   time.Time
+	search    string
+}
+
+// Read one JSON record at a time. History search keeps only titles and timestamps,
+// including when the saved turns contain large image attachments.
+func scanChats(ctx context.Context, file string, visit func(json.RawMessage) (bool, error)) error {
+	f, err := os.Open(file)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if st.Size() > maxBackup {
+		return errors.New("对话记录已满")
+	}
+	d := json.NewDecoder(io.LimitReader(f, maxBackup+1))
+	start, err := d.Token()
+	if err != nil {
+		return err
+	}
+	if start == nil {
+		return nil
+	}
+	if start != json.Delim('[') {
+		return errors.New("无效的对话记录")
+	}
+	var raw json.RawMessage
+	for d.More() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := d.Decode(&raw); err != nil {
+			return err
+		}
+		stop, err := visit(raw)
+		if err != nil || stop {
+			return err
+		}
+	}
+	_, err = d.Token()
+	return err
+}
+
+type chatHistoryPopup struct {
+	anchor, card *ui.Element
+	cancel       context.CancelFunc
+	geometry     ui.Rect
+}
+
+func (a *workspace) chatHistoryButton() *ui.Element {
+	button := iconButton("history", a.tr("聊天历史记录"), nil)
+	return button.OnClick(func() {
+		if a.aiHistory != nil {
+			a.closeChatHistory()
+			return
+		}
+		a.openChatHistory(button)
+	})
+}
+
+func (a *workspace) closeChatHistory() {
+	if a.aiHistory == nil {
+		return
+	}
+	a.aiHistory.cancel()
+	a.aiHistory = nil
+	a.aiHistorySlot.Children().Hidden(true)
+}
+
+func (a *workspace) layoutChatHistory() {
+	p := a.aiHistory
+	pane, anchor := a.aiPane.Bounds(), p.anchor.Bounds()
+	if anchor.H == 0 || pane.W == 0 {
+		return
+	}
+	// Right-align the card to the history button and leave room at the pane edges.
+	right := max(float32(8), pane.X+pane.W-anchor.X-anchor.W)
+	top := anchor.Y + anchor.H - pane.Y + 4
+	w := max(float32(0), min(360, pane.W-right-8))
+	h := max(float32(0), min(396, pane.H-top-8))
+	geometry := ui.Rect{X: right, Y: top, W: w, H: h}
+	if geometry != p.geometry {
+		p.geometry = geometry
+		a.aiHistorySlot.Size(w+right, h+top).Padding(top, right, 0, 0)
+		p.card.Size(w, h)
+	}
+}
+
+func (a *workspace) chatHistoryEvent(e fego.Event) bool {
+	switch e.Kind {
+	case fego.KeyDown:
+		if e.Key == "Escape" {
+			a.closeChatHistory()
+			return true
+		}
+	case fego.Focus:
+		if !e.Focused {
+			a.closeChatHistory()
+		}
+	case fego.PointerDown:
+		_, _, scale := a.w.Size()
+		x, y := e.X/scale, e.Y/scale
+		inside := func(r ui.Rect) bool { return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H }
+		if !inside(a.aiHistory.card.Bounds()) && !inside(a.aiHistory.anchor.Bounds()) {
+			a.closeChatHistory()
+		}
+	}
+	return false
+}
+
+func (a *workspace) openChatHistory(anchor *ui.Element) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	search := ui.TextInput("").Placeholder(a.tr("搜索最近聊天")).Label(a.tr("搜索最近聊天")).FillWidth()
+	var entries []chatSummary
+	var matches []int
+	loading := ui.Box().Size(26, 26).Busy(true)
+	message := ui.WrappedText("").Muted().Hidden(true)
+	opening := false
+	open := func(i int) {
+		if opening || i < 0 || i >= len(matches) {
+			return
+		}
+		opening = true
+		id := entries[matches[i]].ID
+		loading.Hidden(false).Busy(true)
+		go func() {
+			var chat savedChat
+			err := scanChats(ctx, chatFile(), func(raw json.RawMessage) (bool, error) {
+				var header struct{ ID string }
+				if err := json.Unmarshal(raw, &header); err != nil {
+					return false, err
+				}
+				if header.ID != id {
+					return false, nil
+				}
+				return true, json.Unmarshal(raw, &chat)
+			})
+			a.post(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				opening = false
+				loading.Busy(false).Hidden(true)
+				if err != nil || chat.ID == "" {
+					if err == nil {
+						err = errors.New("本机数据已更改，请重试")
+					}
+					message.SetText(a.tr(err.Error())).Hidden(false)
+					return
+				}
+				a.closeChatHistory()
+				a.resumeChat(chat)
+			})
+		}()
+	}
+	now := time.Now()
+	list := ui.VirtualList(ui.VirtualListOptions{}, func(i int) *ui.Element {
+		entry := entries[matches[i]]
+		age := now.Sub(entry.Updated)
+		stamp := entry.Updated.Local().Format("2006-01-02")
+		switch {
+		case age < time.Minute:
+			stamp = a.tr("刚刚")
+		case age < time.Hour:
+			stamp = a.trf("%d分钟前", int(age.Minutes()))
+		case age < 24*time.Hour:
+			stamp = a.trf("%d小时前", int(age.Hours()))
+		case age < 7*24*time.Hour:
+			stamp = a.trf("%d天前", int(age.Hours()/24))
+		}
+		row := ui.Row(ui.Text(entry.Title).Grow(1).Clip(), ui.Text(stamp).Muted().FontSize(12).Width(78).Clip()).Height(38).Gap(8).Padding(0, 10).FillWidth()
+		return row.OnClick(func() { open(i) })
+	})
+	list.OnSubmit(open)
+	update := func() {
+		query := strings.ToLower(strings.TrimSpace(search.Text()))
+		matches = matches[:0]
+		for i := range entries {
+			if strings.Contains(entries[i].search, query) {
+				matches = append(matches, i)
+			}
+		}
+		list.SetOptions(ui.VirtualListOptions{Count: len(matches), EstimatedHeight: 38, Key: func(i int) int { return matches[i] }, Name: func(i int) string { return entries[matches[i]].Title }})
+		if len(matches) > 0 {
+			list.ScrollTo(0)
+		}
+		empty := "暂无记录"
+		if query != "" {
+			empty = "未找到匹配项"
+		}
+		message.SetText(a.tr(empty)).Hidden(len(matches) > 0)
+	}
+	search.OnChange(func(string) { update() })
+	body := ui.Column(search, loading, message, list.Element.Grow(1).FillWidth()).Padding(10).Gap(8).Fill()
+	theme := a.cfg.colorTheme()
+	// The back of the card absorbs hits between rows, leaving the rest of the workspace interactive.
+	card := ui.Stack(ui.Box().Fill().Disabled(true), body).Radius(10).Background(theme.Surface).Border(theme.Border).Clip().Label(a.tr("聊天历史记录"))
+	a.aiHistory = &chatHistoryPopup{anchor: anchor, card: card, cancel: cancel}
+	a.aiHistorySlot.Children(card).Hidden(false)
+	a.layoutChatHistory()
+	pending := a.chatWriteDone
+	go func() {
+		if pending != nil {
+			select {
+			case <-pending:
+			case <-ctx.Done():
+				return
+			}
+		}
+		var records []chatSummary
+		err := scanChats(ctx, chatFile(), func(raw json.RawMessage) (bool, error) {
+			var h chatSummary
+			if err := json.Unmarshal(raw, &h); err != nil {
+				return false, err
+			}
+			h.search = strings.ToLower(h.Title)
+			records = append(records, h)
+			return false, nil
+		})
+		slices.SortStableFunc(records, func(x, y chatSummary) int { return y.Updated.Compare(x.Updated) })
+		a.post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			loading.Busy(false).Hidden(true)
+			if err != nil {
+				message.SetText(a.tr(err.Error())).Hidden(false)
+				return
+			}
+			entries = records
+			update()
+		})
+	}()
+}

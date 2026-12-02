@@ -1,0 +1,576 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zalando/go-keyring"
+	"github.com/zatxm/fego/v26"
+	"github.com/zatxm/fego/v26/ui"
+)
+
+func TestProviderFormScrollbar(t *testing.T) {
+	for _, scale := range []float32{1, 1.5} {
+		t.Run(fmt.Sprint(scale), func(t *testing.T) {
+			a := &workspace{w: &fego.Window{}}
+			a.cfg.Providers = []aiProvider{{Kind: "OpenAI", Name: "Example"}}
+			a.build()
+			h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: int(1080 * scale), Height: int(640 * scale), Scale: scale}}
+			view := a.doc.Mount(h)
+			defer view.Close()
+			paint := func() { view.Event(fego.Event{Kind: fego.Paint}) }
+			for _, index := range []int{-1, 0} {
+				a.modelForm(index)
+				paint()
+				save := h.node("保存").Bounds
+				checkField := func(label string) {
+					t.Helper()
+					field := h.node(label).Bounds
+					if field.Empty() || save.Max.X-field.Max.X < int(12*scale) {
+						t.Fatalf("%s needs clearance for the scrollbar: field %v, footer %v", label, field, save)
+					}
+				}
+				checkField("名称")
+				checkField("请求格式")
+				name := h.node("名称").Bounds
+				x := float32(save.Max.X) - 4*scale
+				top, bottom := float32(name.Min.Y+2), float32(save.Min.Y)-8*scale
+				view.Event(fego.Event{Kind: fego.PointerDown, X: x, Y: top, Button: 1})
+				view.Event(fego.Event{Kind: fego.PointerMove, X: x, Y: bottom})
+				view.Event(fego.Event{Kind: fego.PointerUp, X: x, Y: bottom, Button: 1})
+				paint()
+				checkField("API密钥")
+				if h.node("保存").Bounds != save {
+					t.Fatal("scrolling moved the dialog actions")
+				}
+				a.doc.CloseDialog()
+			}
+		})
+	}
+}
+
+func TestAssistantEntriesFollowSavedProviders(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := saveSettings(Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
+	a.build()
+	a.settings()
+	a.aiSettings()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1120, Height: 720, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() {
+		v.Event(fego.Event{Kind: fego.Paint})
+		a.layoutAssistant()
+		v.Event(fego.Event{Kind: fego.Paint})
+	}
+	frame()
+	act := func(label, action, value string) {
+		t.Helper()
+		n := h.node(label)
+		if n.ID == 0 {
+			t.Fatalf("missing %s", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: action, Text: value})
+		frame()
+	}
+	enter := func(disabled bool) {
+		t.Helper()
+		for _, label := range []string{"AI", "打开AI"} {
+			n := h.node(label)
+			if n.ID == 0 || n.Role == "text" || n.Disabled != disabled {
+				t.Fatalf("%s disabled=%v, want %v (%s)", label, n.Disabled, disabled, n.Role)
+			}
+			if disabled {
+				act(label, "press", "")
+				if a.aiPaneOpen {
+					t.Fatal("unconfigured entry opened chat")
+				}
+			}
+		}
+	}
+	// The icons are drawn on canvases. Disabling just the hit target does not dim the glyph.
+	ink := func(label string) uint8 {
+		box := h.node(label).Bounds.Inset(7)
+		frame := h.Snapshot()
+		darkest := uint8(255)
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				darkest = min(darkest, frame.RGBAAt(x, y).R)
+			}
+		}
+		return darkest
+	}
+	enter(true)
+	railGray, settingsGray := ink("AI"), ink("打开AI")
+	act("添加服务商", "press", "")
+	act("服务商", "select", "9")
+	if h.node("CLI可执行文件").ID == 0 || h.node("服务地址").ID != 0 {
+		t.Fatal("CLI fields")
+	}
+	act("保存", "press", "")
+	if len(a.cfg.Providers) != 1 || a.cfg.Providers[0].Kind != "Claude Code" {
+		t.Fatal("provider not saved")
+	}
+	enter(false)
+	if ink("AI") >= railGray || ink("打开AI") >= settingsGray {
+		t.Fatal("both icons must visibly darken when enabled in the light theme")
+	}
+	leftWidth := a.body.Bounds().W
+	act("打开AI", "press", "")
+	if !a.aiPaneOpen || a.page != "ai-settings" || a.aiPane.Bounds().X < a.body.Bounds().X+a.body.Bounds().W-1 || a.body.Bounds().W >= leftWidth {
+		t.Fatalf("side by side: workspace %v, chat %v", a.body.Bounds(), a.aiPane.Bounds())
+	}
+	act("问题", "setValue", "draft")
+	before := h.node("问题").ID
+	if h.node("保存").ID != 0 {
+		t.Fatal("manual save visible with automatic saving enabled")
+	}
+	cfg := a.cfg
+	off := false
+	cfg.AI.KeepHistory = &off
+	a.applyPreferences(cfg)
+	frame()
+	if n := h.node("保存"); n.ID == 0 || !n.Disabled {
+		t.Fatal("empty conversation must show a disabled save button in manual mode")
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	defer cancel()
+	a.aiCancel = cancel
+	cfg.AI.KeepHistory = nil
+	a.applyPreferences(cfg)
+	frame()
+	if h.node("保存").ID != 0 || ctx.Err() != nil || h.node("问题").ID != before || a.aiDraft != "draft" {
+		t.Fatal("changing save mode must preserve the active request and draft")
+	}
+	a.aiCancel = nil
+	act("AI", "press", "")
+	if h.node("问题").ID != before || a.aiDraft != "draft" {
+		t.Fatal("repeated entry rebuilt conversation")
+	}
+	act("关闭AI", "press", "")
+	if a.aiPaneOpen || a.body.Bounds().W != leftWidth {
+		t.Fatal("workspace width did not recover")
+	}
+	act("AI", "press", "")
+	if a.aiDraft != "draft" || !a.aiPaneOpen {
+		t.Fatal("rail lost conversation")
+	}
+	act("更多", "press", "")
+	act("删除", "press", "")
+	act("确定", "press", "")
+	if len(a.cfg.Providers) != 0 || a.aiPaneOpen {
+		t.Fatal("deleting last provider left the chat open")
+	}
+	enter(true)
+	if h.node("添加服务商").Disabled {
+		t.Fatal("provider setup must stay available")
+	}
+}
+
+func TestAssistantHistoryPaging(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := saveSettings(Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
+	a.build()
+	a.settings()
+	a.savedChats()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1100, Height: 1250, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	paint := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	paint()
+	if h.node("暂无记录").ID == 0 || h.node("Pagination").ID != 0 {
+		t.Fatal("empty conversation history")
+	}
+	if err := editChats(func([]savedChat) ([]savedChat, error) {
+		var chats []savedChat
+		for i := range 13 {
+			id := fmt.Sprintf("chat-%02d", i)
+			chats = append(chats, savedChat{ID: id, Title: id, Updated: time.Unix(int64(i), 0)})
+		}
+		return chats, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.savedChats()
+	paint()
+	if h.node("chat-12").ID == 0 || h.node("chat-00").ID != 0 || h.node("Pagination").ID == 0 {
+		t.Fatal("first page in descending order")
+	}
+	checkRight := func() {
+		t.Helper()
+		bar, counts := h.node("Pagination").Bounds, h.node("2 pages, 13 records").Bounds
+		if counts.Empty() || counts.Max.X < bar.Max.X-1 || counts.Max.X > bar.Max.X+1 {
+			t.Fatalf("pagination counts %v must end at the list edge %v", counts, bar)
+		}
+	}
+	checkRight()
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("Next page").ID, Action: "press"})
+	paint()
+	if h.node("chat-00").ID == 0 || h.node("chat-12").ID != 0 {
+		t.Fatal("last page of history")
+	}
+
+}
+
+func TestEditProviderRestoresProfile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	keyring.MockInit()
+	p := aiProvider{ID: "fixture", Name: "Office", Kind: "OpenAI", Endpoint: "https://api.openai.com/v1", Format: "Responses", AuthHeader: "x-api-key", Model: "saved-model", ModelsURL: "https://api.openai.com/v1/models", Proxy: "socks5://localhost:1090", KeyRef: "saved-reference"}
+	if err := keyring.Set(credentialsService, p.KeyRef, "fixture-key"); err != nil {
+		t.Fatal(err)
+	}
+	a := &workspace{w: &fego.Window{}, cfg: Settings{Providers: []aiProvider{p}}}
+	a.build()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1020, Height: 840, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	a.modelForm(0)
+	v.Event(fego.Event{Kind: fego.Paint})
+	for label, want := range map[string]string{"服务商": "OpenAI", "名称": p.Name, "服务地址": p.Endpoint, "请求格式": p.Format, "模型列表地址": p.ModelsURL} {
+		if n := h.node(label); n.ID == 0 || n.Value != want {
+			t.Fatalf("%s: got %q, want %q", label, n.Value, want)
+		}
+	}
+	if h.node("认证方式").ID != 0 || h.node("API密钥").Value != strings.Repeat("•", len("fixture-key")) {
+		t.Fatal("saved key must start masked")
+	}
+	toggle := func(label string) {
+		t.Helper()
+		n := h.node(label)
+		if n.ID == 0 {
+			t.Fatal("missing key visibility button", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "press"})
+		v.Event(fego.Event{Kind: fego.Paint})
+	}
+	toggle("显示API密钥")
+	if h.node("API密钥").Value != "fixture-key" {
+		t.Fatal("saved key not revealed")
+	}
+	toggle("隐藏API密钥")
+	if h.node("API密钥").Value == "fixture-key" {
+		t.Fatal("key not hidden")
+	}
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("保存").ID, Action: "press"})
+	got, err := loadSettings()
+	if err != nil || len(got.Providers) != 1 {
+		t.Fatal("provider save failed", err)
+	}
+	stored := got.Providers[0]
+	if stored.KeyRef != p.KeyRef || stored.Model != p.Model || stored.Proxy != p.Proxy || stored.ModelsURL != p.ModelsURL || stored.AuthHeader != "Bearer" || stored.Preset != "OpenAI" {
+		t.Fatal("unchanged preset fields or credential reference were lost")
+	}
+	a.modelForm(0)
+	act := func(label, action, value string) {
+		t.Helper()
+		v.Event(fego.Event{Kind: fego.Paint})
+		n := h.node(label)
+		if n.ID == 0 {
+			t.Fatalf("missing %s", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: action, Text: value})
+		v.Event(fego.Event{Kind: fego.Paint})
+	}
+	act("服务地址", "setValue", "https://gateway.example/v1")
+	if h.node("API密钥").Value != "" {
+		t.Fatal("saved key followed a changed endpoint")
+	}
+	act("服务地址", "setValue", p.Endpoint)
+	toggle("显示API密钥")
+	if h.node("API密钥").Value != "fixture-key" {
+		t.Fatal("original provider key not restored")
+	}
+	act("服务商", "select", "0")
+	if h.node("API密钥").Value != "" {
+		t.Fatal("saved key followed a changed provider")
+	}
+	act("API密钥", "setValue", "claude-fixture")
+	act("保存", "press", "")
+	changed := a.cfg.Providers[0]
+	actual, err := providerKey(changed)
+	if err != nil || actual != "claude-fixture" || changed.KeyRef == p.KeyRef || changed.Kind != "Anthropic" || changed.AuthHeader == "Bearer" {
+		t.Fatal("provider credential or authentication method not updated")
+	}
+	a.modelForm(0)
+	act("API密钥", "setValue", "")
+	act("保存", "press", "")
+	if a.cfg.Providers[0].KeyRef != "" {
+		t.Fatal("clearing the stored key failed")
+	}
+}
+
+func TestAIProviderListDefaultsPagingAndSteps(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := &workspace{w: &fego.Window{}}
+	a.build()
+	a.aiSettings()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1060, Height: 1150, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	find := func(label, role string) fego.AccessNode {
+		for _, n := range h.nodes {
+			if n.Label == label && (role == "" || role == n.Role) {
+				return n
+			}
+		}
+		return fego.AccessNode{}
+	}
+	act := func(label, role, action, val string) {
+		t.Helper()
+		n := find(label, role)
+		if n.ID == 0 {
+			t.Fatalf("missing %s (%s)", label, role)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: action, Text: val})
+		frame()
+	}
+	frame()
+	if h.node("暂无记录").ID == 0 || h.node("Pagination").ID != 0 {
+		t.Fatal("empty provider list")
+	}
+	steps := find("最大步数", "input")
+	if steps.Value != "30" || find("高", "button").Bounds.Max.X-find("低", "button").Bounds.Min.X+2 != steps.Bounds.Dx() || find("终端上下文行数", "button").Bounds.Dx() != steps.Bounds.Dx() {
+		t.Fatalf("step or control geometry: %v, low %v, high %v, select %v", steps, find("低", "button").Bounds, find("高", "button").Bounds, find("终端上下文行数", "button").Bounds)
+	}
+	act("最大步数", steps.Role, "setValue", "42")
+	act("最大步数", steps.Role, "setValue", "501")
+	if a.cfg.AI.MaxSteps != 42 || h.node("请输入1到500的整数").ID == 0 {
+		t.Fatal("step validation")
+	}
+	for i := 1; i <= 9; i++ {
+		id := fmt.Sprintf("p%d", i)
+		a.cfg.Providers = append(a.cfg.Providers, aiProvider{ID: id, Name: id, Kind: "OpenAI", Endpoint: "https://example.test/v1", Model: "model-" + id, Models: []string{"another-model", "model-" + id}})
+	}
+	a.aiSettings()
+	frame()
+	if h.node("默认").ID == 0 || h.node("p9").ID != 0 {
+		t.Fatal("initial default and pagination")
+	}
+	act("更多", "group", "press", "")
+	if !h.node("设置默认").Disabled {
+		t.Fatal("default provider can be selected again")
+	}
+	v.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+	frame()
+	act("Next page", "button", "press", "")
+	if h.node("p9").ID == 0 || h.node("默认模型：model-p9").ID == 0 {
+		t.Fatal("missing provider details")
+	}
+	act("更多", "group", "press", "")
+	act("设置默认", "button", "press", "")
+	if a.cfg.AI.DefaultProvider != "p9" || h.node("默认").ID == 0 {
+		t.Fatal("new default or page lost")
+	}
+	act("更多", "group", "press", "")
+	act("删除", "button", "press", "")
+	act("确定", "button", "press", "")
+	if a.aiProviderPage != 1 || len(a.cfg.Providers) != 8 || a.cfg.AI.DefaultProvider != "p1" {
+		t.Fatal("deletion did not update default and page")
+	}
+	copied := a.cfg
+	copied.Providers = slices.Clone(copied.Providers)
+	for i := range copied.Providers {
+		copied.Providers[i].Disabled = true
+	}
+	a.applyPreferences(copied)
+	frame()
+	if !h.node("AI").Disabled || !h.node("打开AI").Disabled {
+		t.Fatal("all providers disabled")
+	}
+}
+
+func TestAIModelCatalogControls(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	p := aiProvider{ID: "fixture", Name: "Fixture", Kind: "OpenAI", Model: "alpha", Models: []string{"alpha", "beta"}}
+	a := &workspace{w: &fego.Window{}, ctx: context.Background(), cfg: Settings{Providers: []aiProvider{p}}}
+	a.build()
+	a.modelCatalog(p.ID)
+	defer func() { a.modelCancel() }()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1020, Height: 840, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	paint := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	action := func(label, verb, text string) {
+		t.Helper()
+		n := h.node(label)
+		if n.ID == 0 {
+			t.Fatalf("missing %q", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: verb, Text: text})
+		paint()
+	}
+	press := func(label string) { action(label, "press", "") }
+	paint()
+	search, sort, enabled := h.node("搜索模型").Bounds, h.node("排序").Bounds, h.node("只显示已启用").Bounds
+	if search.Empty() || search.Min.Y != sort.Min.Y || search.Max.Y != sort.Max.Y || search.Min.Y+search.Max.Y != enabled.Min.Y+enabled.Max.Y {
+		t.Fatalf("misaligned filters: %v, %v, %v", search, sort, enabled)
+	}
+	add, batch := h.node("添加模型").Bounds, h.node("测试全部模型").Bounds
+	if add.Empty() || add.Min.X <= batch.Max.X || add.Min.Y != batch.Min.Y || h.node("模型ID").ID != 0 || h.node("推理强度").ID != 0 {
+		t.Fatal("model actions outside the toolbar or more menu")
+	}
+	press("添加模型")
+	action("模型ID", "setValue", "alpha")
+	press("保存")
+	if h.node("模型已存在").ID == 0 {
+		t.Fatal("duplicate model accepted")
+	}
+	action("模型ID", "setValue", "gamma")
+	press("保存")
+	if a.currentDialog() != nil || !slices.Contains(a.cfg.Providers[0].Models, "gamma") {
+		t.Fatal("model creation failed")
+	}
+	action("搜索模型", "setValue", "gamma")
+	press("更多")
+	if h.node("测试模型").ID == 0 || h.node("删除").ID == 0 {
+		t.Fatal("missing model menu action")
+	}
+	press("设置默认")
+	if a.cfg.Providers[0].Model != "gamma" {
+		t.Fatal("default not saved")
+	}
+	press("更多")
+	press("推理强度")
+	// The dialog heading has the same label as the select.
+	for _, n := range h.nodes {
+		if n.Label == "推理强度" && n.Role == "button" {
+			v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "select", Text: "2"})
+			break
+		}
+	}
+	press("保存")
+	if a.cfg.Providers[0].Efforts["gamma"] != "medium" {
+		t.Fatal("effort not saved")
+	}
+	press("更多")
+	press("删除")
+	press("确定")
+	if slices.Contains(a.cfg.Providers[0].names(), "gamma") || a.cfg.Providers[0].Efforts["gamma"] != "" || h.node("Pagination").ID != 0 {
+		t.Fatal("model deletion, settings cleanup or empty pagination failed")
+	}
+	a.cfg.Providers[0].Kind = "Codex CLI"
+	a.modelCatalog(p.ID)
+	paint()
+	if h.node("添加模型").ID == 0 || h.node("CLI认证").ID == 0 {
+		t.Fatal("CLI model controls missing")
+	}
+}
+
+func TestConversationPersistenceAndHistoryScan(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(chatFile()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		data string
+		save bool
+	}{{"{}", true}, {`{"KeepHistory":false}`, false}, {`{"KeepHistory":true}`, true}} {
+		var p aiPrefs
+		if err := json.Unmarshal([]byte(fixture.data), &p); err != nil || p.savesChats() != fixture.save {
+			t.Fatalf("history preference %s: %v", fixture.data, err)
+		}
+	}
+	a := &workspace{aiModel: "alpha", aiProviderID: "one"}
+	a.aiChat = []chatTurn{{Role: "user", Content: "First question"}}
+	for i := 0; i < 32; i++ {
+		a.aiChat = append(a.aiChat, chatTurn{Role: "assistant", Content: fmt.Sprint(i)}, chatTurn{Role: "user", Content: "Next question"})
+		a.persistConversation(nil)
+	}
+	<-a.chatWriteDone
+	if len(chatContext(a.aiChat)) > 24 {
+		t.Fatal("oversize model context")
+	}
+	var got []chatSummary
+	err := scanChats(context.Background(), chatFile(), func(raw json.RawMessage) (bool, error) {
+		var h chatSummary
+		err := json.Unmarshal(raw, &h)
+		got = append(got, h)
+		return false, err
+	})
+	if err != nil || len(got) != 1 || got[0].Title != "First question" || got[0].ID != a.chatID {
+		t.Fatalf("index: %+v %v", got, err)
+	}
+	chats, err := readChats(chatFile())
+	if err != nil || len(chats) != 1 || len(chats[0].Turns) != len(a.aiChat) || chats[0].Model != "alpha" {
+		t.Fatalf("saved conversation lost updates: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := scanChats(ctx, chatFile(), func(json.RawMessage) (bool, error) { t.Fatal("visited after cancel"); return false, nil }); err != context.Canceled {
+		t.Fatalf("cancellation: %v", err)
+	}
+}
+
+func TestChatHistoryAnchoredInPane(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: context.Background(), chatWriteDone: make(chan struct{})}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1280, Height: 800, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() {
+		for range 2 {
+			v.Event(fego.Event{Kind: fego.Paint})
+			a.layoutAssistant()
+		}
+		v.Event(fego.Event{Kind: fego.Paint})
+	}
+	frame()
+	button := h.node("聊天历史记录")
+	v.Event(fego.Event{Kind: fego.AccessAction, Action: "press", AccessID: button.ID})
+	defer a.closeChatHistory()
+	for _, width := range []int{1280, 1036, 1500} {
+		h.Width = width
+		v.Event(fego.Event{Kind: fego.Resize})
+		frame()
+		if a.aiHistory == nil || a.doc.OverlayOpen() || a.currentDialog() != nil {
+			t.Fatal("history must be an inline popup")
+		}
+		card, anchor := a.aiHistory.card.Bounds(), a.aiHistory.anchor.Bounds()
+		pane := a.aiPane.Bounds()
+		if card.Y != anchor.Y+anchor.H+4 || card.X+card.W != anchor.X+anchor.W || card.X < pane.X || card.W <= 0 || card.H <= 0 || card.Y+card.H > pane.Y+pane.H {
+			t.Fatalf("card %v anchor %v pane %v", card, anchor, pane)
+		}
+		if h.node("搜索最近聊天").ID == 0 {
+			t.Fatal("missing search")
+		}
+	}
+	if !a.chatHistoryEvent(fego.Event{Kind: fego.KeyDown, Key: "Escape"}) || a.aiHistory != nil {
+		t.Fatal("escape did not dismiss history")
+	}
+}
+
+func TestReplyDetailsSurviveHistory(t *testing.T) {
+	turn := chatTurn{Role: "assistant", Content: strings.Repeat("长消息", 40), Usage: &tokenUsage{Input: 11, Output: 7}, ElapsedMS: 1350}
+	raw, err := json.Marshal(savedChat{Turns: []chatTurn{turn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var history savedChat
+	if err = json.Unmarshal(raw, &history); err != nil {
+		t.Fatal(err)
+	}
+	a := &workspace{}
+	doc := ui.View(a.chatReply(history.Turns[0]))
+	h := &historyTestHost{Tester: &ui.Tester{Document: doc, Width: 218, Height: 900, Scale: 1}}
+	v := doc.Mount(h)
+	defer v.Close()
+	v.Event(fego.Event{Kind: fego.Paint})
+	if h.node("Token用量 · 输入11 · 输出7 · 用时1.4秒").ID == 0 {
+		t.Fatalf("missing reply metadata")
+	}
+}

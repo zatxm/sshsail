@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>SshSail</vendor>
+  <icon_name>io.github.zatxm.SshSail</icon_name>
+  <action id="io.github.zatxm.sshsail.unlock">
+    <description>Unlock the SshSail workspace</description>
+    <description xml:lang="zh_CN">解锁SshSail工作区</description>
+    <description xml:lang="zh_TW">解鎖SshSail工作區</description>
+    <message>Verify your identity to unlock SshSail</message>
+    <message xml:lang="zh_CN">请验证你的身份以解锁SshSail</message>
+    <message xml:lang="zh_TW">請驗證你的身分以解鎖SshSail</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

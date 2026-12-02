@@ -1,0 +1,37 @@
+name: sshsail
+arch: ${ARCH}
+version: ${SSHSAIL_VERSION}
+version_schema: none
+release: "1"
+description: Terminal, remote desktop and file transfer client
+homepage: https://github.com/zatxm/sshsail
+maintainer: zatxm <zatxm120@gmail.com>
+license: custom
+overrides:
+  rpm:
+    depends:
+      - glibc
+      - libX11.so.6()(64bit)
+      - libXrender.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - /usr/bin/ssh
+      - /usr/bin/xdg-open
+      - /usr/bin/zenity
+  archlinux:
+    depends: [glibc, libx11, libxrender, fontconfig, openssh, xdg-utils, zenity]
+contents:
+  - src: usr/bin/sshsail
+    dst: /usr/bin/sshsail
+    file_info:
+      mode: 0755
+  - src: usr/share/doc/sshsail
+    dst: /usr/share/doc/sshsail
+    type: tree
+  - src: usr/share/applications/io.github.zatxm.SshSail.desktop
+    dst: /usr/share/applications/io.github.zatxm.SshSail.desktop
+  - src: usr/share/polkit-1/actions/io.github.zatxm.sshsail.unlock.policy
+    dst: /usr/share/polkit-1/actions/io.github.zatxm.sshsail.unlock.policy
+  - src: usr/share/icons/hicolor/scalable/apps/io.github.zatxm.SshSail.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.zatxm.SshSail.svg
+  - src: usr/share/icons/hicolor/128x128/apps/io.github.zatxm.SshSail.png
+    dst: /usr/share/icons/hicolor/128x128/apps/io.github.zatxm.SshSail.png

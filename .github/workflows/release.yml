@@ -1,0 +1,205 @@
+name: Release desktop installers
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+      verify_only:
+        description: Build and test installers without publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: 'off'
+  CGO_ENABLED: '0'
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: tag
+        name: Read the release version
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test application
+        run: go test -mod=readonly ./...
+
+  linux:
+    needs: verify
+    name: Package and test Linux/${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04, nfpm: x86_64, sha: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7}
+          - {arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64, sha: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c}
+    runs-on: ${{ matrix.runner }}
+    env:
+      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
+      SSHSAIL_DIST_DIR: ${{ github.workspace }}/build/installers
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install packaging tools
+        env:
+          NFPM_ARCH: ${{ matrix.nfpm }}
+          NFPM_SHA: ${{ matrix.sha }}
+        run: |
+          bash scripts/ci-upx.sh "$ARCH"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_$NFPM_ARCH.tar.gz" -o nfpm.tar.gz
+          echo "$NFPM_SHA  nfpm.tar.gz" | sha256sum -c -
+          tar -xzf nfpm.tar.gz nfpm
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build Linux installers
+        run: |
+          bash scripts/build-deb.sh
+          bash scripts/package-linux.sh "$SSHSAIL_VERSION" "$ARCH" "$SSHSAIL_DIST_DIR"
+      - name: Test Linux installers
+        run: bash scripts/test-linux-installers.sh "$ARCH" "$SSHSAIL_VERSION" "$SSHSAIL_DIST_DIR"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installers-linux-${{ matrix.arch }}
+          path: build/installers/
+          if-no-files-found: error
+
+  desktop-build:
+    name: Build ${{ matrix.os }}/${{ matrix.arch }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, darwin]
+        arch: [amd64, arm64]
+    env:
+      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
+      SSHSAIL_DIST_DIR: ${{ github.workspace }}/build/desktop
+      OS: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install Windows packaging tools
+        if: matrix.os == 'windows'
+        run: |
+          bash scripts/ci-upx.sh amd64
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis
+      - name: Build desktop payload
+        run: bash scripts/build-desktop.sh --release "$OS" "$ARCH" "$SSHSAIL_VERSION"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          path: build/desktop/
+          if-no-files-found: error
+
+  desktop-test:
+    name: Test ${{ matrix.os }}/${{ matrix.arch }} installer
+    needs: [verify, desktop-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows, arch: amd64, runner: windows-2025}
+          - {os: windows, arch: arm64, runner: windows-11-arm}
+          - {os: darwin, arch: amd64, runner: macos-15-intel}
+          - {os: darwin, arch: arm64, runner: macos-26}
+    runs-on: ${{ matrix.runner }}
+    env:
+      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          path: build/desktop/
+      - name: Test Windows setup
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-setup.exe"
+          $setup = (Resolve-Path "build/desktop/$name").Path
+          ./scripts/test-windows-installer.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $setup
+          New-Item build/installers -ItemType Directory -Force | Out-Null
+          Copy-Item $setup build/installers/
+      - name: Build and test macOS installer
+        if: matrix.os == 'darwin'
+        run: bash scripts/package-macos.sh "$ARCH" "$SSHSAIL_VERSION" build/desktop/app.tar.gz build/installers
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installers-${{ matrix.os }}-${{ matrix.arch }}
+          path: build/installers/
+          if-no-files-found: error
+
+  publish:
+    needs: [verify, linux, desktop-test]
+    if: ${{ !inputs.verify_only }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the tested packages and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        working-directory: dist
+        run: |
+          assets=()
+          for arch in amd64 arm64; do
+            if [[ $arch == amd64 ]]; then machine=x86_64; else machine=aarch64; fi
+            assets+=(
+              "sshsail_${VERSION}_$arch.deb"
+              "sshsail-$VERSION-1.$machine.rpm"
+              "sshsail-$VERSION-1-$machine.pkg.tar.zst"
+              "sshsail-$VERSION-linux-$arch.tar.gz"
+              "SshSail-$VERSION-windows-$arch-setup.exe"
+              "SshSail-$VERSION-macos-$arch.pkg"
+            )
+          done
+          for file in "${assets[@]}"; do test -s "$file"; done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; then
+              echo "Tag already exists. Publish its Release or choose a new version." >&2
+              exit 1
+            fi
+            gh release create "$RELEASE_TAG" "${assets[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$RELEASE_TAG" --generate-notes
+          else
+            gh release upload "$RELEASE_TAG" "${assets[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          fi
