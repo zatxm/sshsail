@@ -36,6 +36,7 @@ type terminalTab struct {
 	recordingPath                                        string
 	cancelLines                                          func()
 	firstColumn                                          int // horizontal offset when viewing a wide recording
+	cellText                                             map[rune]string
 	decoder                                              *charset.Decoder
 	decoded                                              []byte
 	a                                                    *workspace
@@ -539,6 +540,31 @@ func paintTerminalBlock(p *ui.Painter, ch rune, cell ui.Rect, ink ui.Color) bool
 	return true
 }
 
+// Single-character cell labels, so repainting a screen does not allocate.
+var asciiCellText = func() (text [utf8.RuneSelf]string) {
+	for i := range text {
+		text[i] = string(rune(i))
+	}
+	return
+}()
+
+const maxCellText = 4096
+
+func (t *terminalTab) runeText(r rune) string {
+	if r >= 0 && r < utf8.RuneSelf {
+		return asciiCellText[r]
+	}
+	if s, ok := t.cellText[r]; ok {
+		return s
+	}
+	if t.cellText == nil || len(t.cellText) >= maxCellText {
+		t.cellText = make(map[rune]string)
+	}
+	s := string(r)
+	t.cellText[r] = s
+	return s
+}
+
 func (t *terminalTab) drawRow(p *ui.Painter, y int) {
 	_, rows := t.screen.Size()
 	if y >= rows {
@@ -613,7 +639,7 @@ func (t *terminalTab) drawRow(p *ui.Painter, y int) {
 			hasMarks := mark < len(row.Marks) && int(row.Marks[mark].Col) == x
 			cell := ui.Rect{X: left, W: width, H: cellH}
 			if hasMarks || !paintTerminalBlock(p, c.R, cell, fg) {
-				glyph := string(c.R)
+				glyph := t.runeText(c.R)
 				if hasMarks {
 					var s strings.Builder
 					s.WriteRune(c.R)

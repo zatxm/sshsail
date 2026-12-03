@@ -1,8 +1,13 @@
 package main
 
 import (
+	"math"
+	"sync"
+
 	"github.com/zatxm/fego/v26/ui"
 )
+
+var iconPaths = sync.Pool{New: func() any { return new(ui.Path) }}
 
 func glyph(name string) *ui.Element {
 	return sizedGlyph(name, 20)
@@ -18,15 +23,68 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			return c
 		}
 		ink := tone(p.Theme().Muted)
-		line := func(x, y, X, Y float32) { p.Line(x*scale, y*scale, X*scale, Y*scale, 1.6*scale, ink) }
+		// Strokes share one path so joins and arcs are rasterized as a whole.
+		stroke := iconPaths.Get().(*ui.Path)
+		stroke.Reset()
+		defer func() {
+			p.StrokePath(stroke, 1.6*scale, ink)
+			iconPaths.Put(stroke)
+		}()
+		line := func(x, y, X, Y float32) {
+			stroke.MoveTo(x*scale, y*scale)
+			stroke.LineTo(X*scale, Y*scale)
+		}
+		to := func(x, y float32) { stroke.LineTo(x*scale, y*scale) }
 		circle := func(x, y, r float32, c ui.Color) { p.Circle(x*scale, y*scale, r*scale, c) }
 		roundRect := func(x, y, w, h, r float32, c ui.Color) {
 			p.RoundRect(ui.Rect{X: x * scale, Y: y * scale, W: w * scale, H: h * scale}, r*scale, c)
 		}
 		path := func(pts ...float32) {
-			for i := 2; i < len(pts); i += 2 {
-				line(pts[i-2], pts[i-1], pts[i], pts[i+1])
+			n := len(pts)
+			closed := n >= 6 && pts[0] == pts[n-2] && pts[1] == pts[n-1]
+			if closed {
+				n -= 2
 			}
+			stroke.MoveTo(pts[0]*scale, pts[1]*scale)
+			for i := 2; i+1 < n; i += 2 {
+				stroke.LineTo(pts[i]*scale, pts[i+1]*scale)
+			}
+			if closed {
+				stroke.Close()
+			}
+		}
+		// arcTo continues the current contour with a line to the arc start;
+		// arc starts a new one. Angles are degrees clockwise from +X, as on screen.
+		arcPath := func(cx, cy, r, from, until float32, join bool) {
+			a := float64(from) * math.Pi / 180
+			end := float64(until) * math.Pi / 180
+			at := func(t float64) (float32, float32) {
+				return (cx + r*float32(math.Cos(t))) * scale, (cy + r*float32(math.Sin(t))) * scale
+			}
+			x, y := at(a)
+			if join {
+				stroke.LineTo(x, y)
+			} else {
+				stroke.MoveTo(x, y)
+			}
+			steps := int(math.Ceil(math.Abs(end-a) / (math.Pi / 2)))
+			step := (end - a) / float64(max(steps, 1))
+			k := float32(4.0/3*math.Tan(step/4)) * r * scale
+			for range steps {
+				b := a + step
+				x0, y0 := at(a)
+				x1, y1 := at(b)
+				sa, ca := math.Sincos(a)
+				sb, cb := math.Sincos(b)
+				stroke.CubicTo(x0-k*float32(sa), y0+k*float32(ca), x1+k*float32(sb), y1-k*float32(cb), x1, y1)
+				a = b
+			}
+		}
+		arc := func(cx, cy, r, from, to float32) { arcPath(cx, cy, r, from, to, false) }
+		arcTo := func(cx, cy, r, from, to float32) { arcPath(cx, cy, r, from, to, true) }
+		ring := func(cx, cy, r float32) {
+			arc(cx, cy, r, 0, 360)
+			stroke.Close()
 		}
 		switch name {
 		case "format-heading":
@@ -98,8 +156,8 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(6.5, 8.5, 10, 12, 13.5, 8.5)
 		case "restore-backup", "history":
 			path(2.5, 3.5, 2.5, 8.5, 7.3, 8.5)
-			path(2.8, 8, 4.8, 4.9, 7.4, 3, 11, 2.6, 14.6, 3.7, 17, 6.4, 17.8, 10, 17, 13.7, 14.6, 16.5, 11, 17.6, 7.3, 17.1, 4.5, 15.1)
-			path(10.4, 6.2, 10.4, 10.4, 13.5, 12.1)
+			arc(10.2, 10.1, 7.5, 195, 495)
+			path(10.2, 6.2, 10.2, 10.1, 13.3, 12)
 		case "connection-test":
 			path(1.5, 10, 5.5, 10, 8, 4, 11.5, 16, 14, 10, 18.5, 10)
 		case "mcp":
@@ -168,8 +226,8 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(2, 3, 18, 3, 18, 17, 2, 17, 2, 3)
 			line(10, 3, 10, 17)
 		case "search":
-			path(4, 5, 6, 3, 10, 3, 13, 6, 13, 10, 10, 13, 6, 13, 3, 10, 3, 6, 4, 5)
-			line(12, 12, 17, 17)
+			ring(8.5, 8.5, 5.5)
+			line(12.6, 12.6, 17, 17)
 		case "pin":
 			path(8, 2, 16, 6, 13, 8, 12, 13, 5, 10, 8, 7, 8, 2)
 			line(8, 12, 5, 18)
@@ -256,17 +314,23 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(12, 8, 14, 6, 16, 6, 18, 8, 18, 10, 14, 14, 12, 14)
 			line(7, 13, 13, 7)
 		case "refresh":
-			path(16, 7, 13, 4, 8, 3, 4, 6, 3, 11, 6, 15, 10, 17, 15, 15, 17, 12)
-			path(17, 3, 17, 8, 12, 8)
+			arc(10, 10, 7, 25, 315)
+			to(17, 8)
+			path(17, 3.5, 17, 8, 12.5, 8)
 		case "follow-dir":
-			path(10, 4, 14, 5, 16, 9, 15, 13, 11, 16, 7, 15, 4, 12, 4, 8, 7, 5, 10, 4)
+			ring(10, 10, 6)
 			circle(10, 10, 2, ink)
-			line(10, 1, 10, 5)
-			line(10, 15, 10, 19)
-			line(1, 10, 5, 10)
-			line(15, 10, 19, 10)
+			line(10, 1.5, 10, 4)
+			line(10, 16, 10, 18.5)
+			line(1.5, 10, 4, 10)
+			line(16, 10, 18.5, 10)
 		case "eye":
-			path(1, 10, 5, 6, 10, 4, 15, 6, 19, 10, 15, 14, 10, 16, 5, 14, 1, 10)
+			stroke.MoveTo(1.5*scale, 10*scale)
+			stroke.CubicTo(4*scale, 5.6*scale, 7*scale, 4*scale, 10*scale, 4*scale)
+			stroke.CubicTo(13*scale, 4*scale, 16*scale, 5.6*scale, 18.5*scale, 10*scale)
+			stroke.CubicTo(16*scale, 14.4*scale, 13*scale, 16*scale, 10*scale, 16*scale)
+			stroke.CubicTo(7*scale, 16*scale, 4*scale, 14.4*scale, 1.5*scale, 10*scale)
+			stroke.Close()
 			circle(10, 10, 2.6, ink)
 		case "more":
 			for _, x := range []float32{4, 10, 16} {
@@ -290,14 +354,14 @@ func sizedGlyph(name string, size float32) *ui.Element {
 				16.5, 12, 19, 13.5, 17, 17, 14.5, 16, 12.5, 17, 12, 19, 8, 19,
 				7.5, 17, 5.5, 16, 3, 17, 1, 13.5, 3.5, 12, 3.5, 10, 1, 8.5,
 				3, 5, 5.5, 6, 7.5, 5, 8, 2)
-			path(10, 7, 13, 8.5, 13, 12, 10, 14, 7, 12, 7, 8.5, 10, 7)
+			ring(10, 10.5, 3)
 		case "language":
 			path(2, 3, 13, 3, 13, 12, 7, 12, 3, 15, 3, 12, 2, 12, 2, 3)
 			path(14, 7, 18, 7, 18, 18, 14, 15, 8, 15)
 			path(5, 10, 7.5, 5, 10, 10)
 			line(6, 8.5, 9, 8.5)
 		case "theme":
-			path(10, 2, 15.5, 4.5, 18, 10, 15.5, 15.5, 10, 18, 4.5, 15.5, 2, 10, 4.5, 4.5, 10, 2)
+			ring(10, 10, 8)
 			line(10, 3, 10, 17)
 			line(7, 5, 7, 15)
 			line(5, 7, 5, 13)
@@ -353,7 +417,7 @@ func sizedGlyph(name string, size float32) *ui.Element {
 				line(15, at, 18, at)
 			}
 		case "info":
-			path(10, 2, 15.5, 4.5, 18, 10, 15.5, 15.5, 10, 18, 4.5, 15.5, 2, 10, 4.5, 4.5, 10, 2)
+			ring(10, 10, 8)
 			circle(10, 6.5, 1, ink)
 			line(10, 9, 10, 14)
 		case "back":
@@ -403,7 +467,9 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(13, 17, 4, 17, 4, 8)
 		case "lock", "copy-private":
 			path(4, 9, 16, 9, 16, 17, 4, 17, 4, 9)
-			path(7, 9, 7, 6, 8, 4, 10, 3.5, 12, 4, 13, 6, 13, 9)
+			path(7, 9, 7, 6.5)
+			arcTo(10, 6.5, 3, 180, 360)
+			to(13, 9)
 			line(10, 12, 10, 14.5)
 		case "collapse-all":
 			path(4, 3, 14, 3, 15, 4, 15, 14, 14, 15, 4, 15, 3, 14, 3, 4, 4, 3)

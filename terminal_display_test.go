@@ -461,3 +461,24 @@ func TestSettingsChildReturnPaths(t *testing.T) {
 		t.Fatal("about dialog did not close")
 	}
 }
+
+func TestTerminalRepaintDoesNotAllocate(t *testing.T) {
+	a := &workspace{}
+	a.build()
+	panel := ui.Column().Gap(0).Padding(termPad).Fill()
+	tm := &terminalTab{a: a, panel: panel, screen: term.New(80, 24, 100), link: &displaySizeLink{}}
+	tm.setTheme(a.cfg.colorTheme())
+	tester := ui.NewTester(panel, 640, 240)
+	defer tester.Close()
+	tm.layout(1)
+	tm.screen.Write([]byte("\x1b[32mls -la\x1b[0m drwxr-xr-x 目录 ✓\r\n\x1b[1;31merror\x1b[0m: 失败"))
+	tester.Step()
+	if allocs := testing.AllocsPerRun(5, func() {
+		for i := range tm.rows {
+			tm.rows[i].element.Refresh()
+		}
+		tester.Step()
+	}); allocs != 0 {
+		t.Fatalf("repainting the screen allocated %.0f times", allocs)
+	}
+}

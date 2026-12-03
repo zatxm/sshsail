@@ -57,8 +57,6 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 	autoRow := settingsRow("refresh", label, auto)
 
 	current := ui.Column(ui.Text(a.tr("当前版本")).Muted().FontSize(13), ui.Text(version).Bold()).Gap(4).Grow(1)
-	latestValue := ui.Text("—").Bold()
-	latest := ui.Column(ui.Text(a.tr("最新版本")).Muted().FontSize(13), latestValue).Gap(4).Grow(1)
 	check := ui.Button(a.tr("检查更新"), func() {
 		if a.update.phase == updateInstalled {
 			a.restartAfterUpdate()
@@ -82,14 +80,10 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		a.showDialog(ui.Dialog(statusLabel, ui.WrappedText(message),
 			folder, ui.Button(a.tr("关闭"), a.doc.CloseDialog)).Width(500), nil)
 	})
-	versions := ui.Row(glyph("info"), current, latest, status, check).Gap(10).Padding(12, 18).FillWidth()
+	versions := ui.Row(glyph("info"), current, status, check).Gap(10).Padding(12, 18).FillWidth()
 	refresh := func() {
 		u := &a.update
 		auto.SetChecked(a.cfg.AutoCheckUpdates)
-		latestValue.SetText("—")
-		if u.release.Version != "" {
-			latestValue.SetText(u.release.Version)
-		}
 		working := u.phase == updateDownloading || u.phase == updateInstalling
 		check.Busy(u.checking || working).Disabled(u.checking || working).SetText(a.tr("检查更新"))
 		if u.phase == updateInstalled {

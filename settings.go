@@ -302,8 +302,8 @@ func (a *workspace) about() {
 	rows := []*ui.Element{
 		row("名称", ui.Text(appName)),
 		row("版本号", ui.Text(version)),
-		row("Go版本", ui.Text(runtime.Version())),
-		row("Fego版本", ui.Text(fegoVersion)),
+		row("Golang", ui.Text(runtime.Version())),
+		row("Fego", ui.Text(fegoVersion)),
 	}
 	if data, err := os.ReadFile("/proc/self/statm"); err == nil {
 		if fields := strings.Fields(string(data)); len(fields) > 1 {

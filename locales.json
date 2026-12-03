@@ -127,10 +127,6 @@
     "Could not open the link: %s",
     "無法開啟連結：%s"
   ],
-  "最新版本": [
-    "Latest version",
-    "最新版本"
-  ],
   "未找到正式版本": [
     "No stable release found",
     "找不到正式版本"
@@ -591,10 +587,6 @@
     "CLI authentication",
     "CLI認證"
   ],
-  "Fego版本": [
-    "Fego version",
-    "Fego版本"
-  ],
   "GPU呈现": [
     "GPU rendering",
     "GPU呈現"
@@ -602,10 +594,6 @@
   "GitHub API地址（可选）": [
     "GitHub API URL (optional)",
     "GitHub API位址（選填）"
-  ],
-  "Go版本": [
-    "Go version",
-    "Go版本"
   ],
   "HTTP会明文传输登录凭据，仅在可信网络中启用。": [
     "HTTP sends login credentials in plain text. Enable it only on a trusted network.",
