@@ -20,6 +20,8 @@ const (
 	updateInstalled
 )
 
+const appUpdateCheckHours = 6
+
 type appUpdateState struct {
 	release      appUpdate
 	phase        appUpdatePhase
@@ -39,8 +41,9 @@ func (u *appUpdateState) canCheck() bool {
 
 func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 	label := a.tr("自动更新")
-	hint := a.tr("开启后在启动时及运行期间每24小时检查。你确认更新后，SshSail会自动下载、安装并重启。")
+	hint := a.trf("开启时和每次启动时检查，运行期间每%d小时检查一次。确认更新后自动下载、安装并重启。", appUpdateCheckHours)
 	auto := ui.Switch("", a.cfg.AutoCheckUpdates).Label(label).Tooltip(hint)
+	timing := ui.WrappedText(hint).Muted().FontSize(13)
 	auto.OnToggle(func(on bool) {
 		next := a.cfg
 		next.AutoCheckUpdates = on
@@ -48,13 +51,15 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 			auto.SetChecked(a.cfg.AutoCheckUpdates)
 			return
 		}
+		timing.Hidden(!on)
 		if on {
 			a.checkAppUpdate(true)
 		} else {
 			a.update.prompt = false
 		}
 	})
-	autoRow := settingsRow("refresh", label, auto)
+	autoRow := ui.Row(glyph("refresh"), ui.Column(ui.Text(label), timing).Gap(4).Grow(1), auto).
+		Gap(12).Padding(8, 18).MinHeight(52).FillWidth()
 
 	current := ui.Column(ui.Text(a.tr("当前版本")).Muted().FontSize(13), ui.Text(version).Bold()).Gap(4).Grow(1)
 	check := ui.Button(a.tr("检查更新"), func() {
@@ -84,6 +89,7 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 	refresh := func() {
 		u := &a.update
 		auto.SetChecked(a.cfg.AutoCheckUpdates)
+		timing.Hidden(!a.cfg.AutoCheckUpdates)
 		working := u.phase == updateDownloading || u.phase == updateInstalling
 		check.Busy(u.checking || working).Disabled(u.checking || working).SetText(a.tr("检查更新"))
 		if u.phase == updateInstalled {
@@ -142,7 +148,7 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 	}
 	u := &a.update
 	u.checking, u.checkErr, u.installErr = true, nil, nil
-	u.nextCheck = time.Now().Add(24 * time.Hour)
+	u.nextCheck = time.Now().Add(appUpdateCheckHours * time.Hour)
 	a.refreshAppUpdate()
 	go func() {
 		var format string

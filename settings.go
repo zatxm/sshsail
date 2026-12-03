@@ -256,11 +256,40 @@ func (a *workspace) generalSettings() {
 	})
 	window, fitWindow := settingsPair(settingControl("window", startupLabel, startup),
 		settingControl("chip", gpuLabel, gpu), 54, 18)
+	windowRows := []*ui.Element{window}
+	if runtime.GOOS == "linux" {
+		windowRows = append(windowRows, a.displayBackendRow())
+	}
 
 	updates, refreshUpdate := a.appUpdateSection()
-	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(window)), updates)
+	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(windowRows...)), updates)
 	a.preferences.pairLayouts = []func(){layout, fitWindow}
 	a.preferences.refreshUpdate = refreshUpdate
+}
+
+// displayBackendRow chooses the Linux window system, applied at the next start.
+func (a *workspace) displayBackendRow() *ui.Element {
+	backends := []string{"", "wayland", "x11"}
+	label := a.tr("显示后端")
+	selected := func() int { return max(0, slices.Index(backends, a.cfg.Display)) }
+	display := ui.Select(a.trOptions([]string{"自动", "Wayland", "X11"}), selected()).Width(150).Label(label)
+	display.OnSelect(func(i int) {
+		if backends[i] == a.cfg.Display {
+			return
+		}
+		next := a.cfg
+		next.Display = backends[i]
+		if !a.savePreferences(next) {
+			display.SetSelected(selected())
+			return
+		}
+		a.confirmRestart()
+	})
+	current := "X11"
+	if a.nativeWayland() {
+		current = "Wayland"
+	}
+	return settingsRow("window", label, ui.Text(a.trf("当前：%s", current)).Muted().FontSize(13), display)
 }
 
 func (a *workspace) settings() {

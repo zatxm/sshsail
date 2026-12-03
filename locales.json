@@ -3,9 +3,9 @@
     "Automatic updates",
     "自動更新"
   ],
-  "开启后在启动时及运行期间每24小时检查。你确认更新后，SshSail会自动下载、安装并重启。": [
-    "Check at startup and every 24 hours while running. After you confirm, SshSail automatically downloads, installs and restarts.",
-    "開啟後會在啟動時及執行期間每24小時檢查。確認更新後，SshSail會自動下載、安裝並重新啟動。"
+  "开启时和每次启动时检查，运行期间每%d小时检查一次。确认更新后自动下载、安装并重启。": [
+    "Checks when enabled, at startup, and every %d hours while running. Confirm to download, install, and restart.",
+    "開啟時及每次啟動時檢查，執行期間每%d小時檢查一次。確認更新後會自動下載、安裝並重新啟動。"
   ],
   "更新状态": [
     "Update status",
@@ -590,6 +590,14 @@
   "GPU呈现": [
     "GPU rendering",
     "GPU呈現"
+  ],
+  "显示后端": [
+    "Display backend",
+    "顯示後端"
+  ],
+  "当前：%s": [
+    "Current: %s",
+    "目前：%s"
   ],
   "GitHub API地址（可选）": [
     "GitHub API URL (optional)",

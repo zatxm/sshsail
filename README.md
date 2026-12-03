@@ -17,7 +17,7 @@ SshSail是一款非常轻量的原生桌面终端，Ubuntu的amd64安装包约8M
 | Windows | `-windows-…-setup.exe` | 双击安装，按向导选择程序目录和用户数据目录 |
 | macOS | `-macos-….pkg` | 双击安装，再从“应用程序”打开SshSail |
 
-Linux桌面需要X11或XWayland。若使用通用压缩包，请通过系统的软件管理器安装X11、XRender、Fontconfig、OpenSSH客户端、xdg-utils和Zenity。用`install.sh`安装的版本可在解压目录运行`./uninstall.sh`卸载。
+Linux桌面支持原生Wayland和X11。默认在Wayland会话中使用原生Wayland，分数缩放下文字更清晰；可在**设置→通用→显示后端**改为X11，重启后生效。原生Wayland需要libwayland-client和libxkbcommon，缺少时自动改用X11或XWayland。若使用通用压缩包，请通过系统的软件管理器安装X11、XRender、Fontconfig、OpenSSH客户端、xdg-utils和Zenity。用`install.sh`安装的版本可在解压目录运行`./uninstall.sh`卸载。
 
 当前的Windows安装程序没有代码签名，macOS安装包尚未经过Apple公证。发行页面的`SHA256SUMS`可用于核对下载文件。
 

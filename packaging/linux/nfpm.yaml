@@ -13,12 +13,14 @@ overrides:
       - glibc
       - libX11.so.6()(64bit)
       - libXrender.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libxkbcommon.so.0()(64bit)
       - libfontconfig.so.1()(64bit)
       - /usr/bin/ssh
       - /usr/bin/xdg-open
       - /usr/bin/zenity
   archlinux:
-    depends: [glibc, libx11, libxrender, fontconfig, openssh, xdg-utils, zenity]
+    depends: [glibc, libx11, libxrender, wayland, libxkbcommon, fontconfig, openssh, xdg-utils, zenity]
 contents:
   - src: usr/bin/sshsail
     dst: /usr/bin/sshsail

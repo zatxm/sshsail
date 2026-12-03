@@ -17,7 +17,7 @@ Choose a package for your system and processor from [GitHub Releases](https://gi
 | Windows | `-windows-…-setup.exe` | Run the installer and choose where to store the program and your data |
 | macOS | `-macos-….pkg` | Open the installer and launch SshSail from Applications |
 
-Linux requires X11 or XWayland. For the portable archive, install the X11 and XRender libraries, Fontconfig, the OpenSSH client, xdg-utils and Zenity using your system's package manager. To remove a per-user installation made with `install.sh`, run `./uninstall.sh` from the extracted folder.
+Linux supports native Wayland and X11. In a Wayland session SshSail uses native Wayland by default, which keeps text sharp at fractional scaling. To use X11 instead, choose **Settings → General → Display backend**; the change applies after a restart. Native Wayland needs libwayland-client and libxkbcommon; without them SshSail falls back to X11 or XWayland. For the portable archive, install the X11 and XRender libraries, Fontconfig, the OpenSSH client, xdg-utils and Zenity using your system's package manager. To remove a per-user installation made with `install.sh`, run `./uninstall.sh` from the extracted folder.
 
 The Windows installer is unsigned and the macOS package is not notarized by Apple. The release includes `SHA256SUMS` if you want to verify your download.
 

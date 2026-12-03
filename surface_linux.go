@@ -8,9 +8,12 @@ import (
 	"math"
 )
 
-// The protocol decoder owns the local framebuffer. Keep the display copy on
-// the X server and upload damage in bounded bands, including on XWayland.
+// The protocol decoder owns the local framebuffer. On X11, keep the display
+// copy on the X server and upload damage in bounded bands, including on
+// XWayland. Native Wayland has no child windows; the workspace canvas paints
+// the frame instead.
 type surface struct {
+	canvasFrame
 	visible           bool
 	overlayClip       image.Rectangle
 	overlayClipSize   image.Point
@@ -80,6 +83,10 @@ func (s *surface) freeSource() {
 	}
 }
 func (s *surface) close() {
+	if s.canvas != nil {
+		s.frame = nil
+		return
+	}
 	s.freeSource()
 	xr.FreePicture(s.d.c, s.dst)
 	x.FreeGC(s.d.c, s.gc)
@@ -87,6 +94,12 @@ func (s *surface) close() {
 }
 func (s *surface) Resize(w, h int) {
 	if s.size == image.Pt(w, h) {
+		return
+	}
+	if s.canvas != nil {
+		s.size = image.Pt(w, h)
+		s.resizeFrame(s.size)
+		s.fitView()
 		return
 	}
 	s.freeSource()
@@ -103,6 +116,10 @@ func (s *surface) Resize(w, h int) {
 	s.fitView()
 }
 func (s *surface) Update(left, top, w, h int, p []byte, stride int) {
+	if s.canvas != nil {
+		s.updateFrame(left, top, w, h, p, stride)
+		return
+	}
 	if s.pix == 0 || w < 1 || h < 1 {
 		return
 	}
@@ -128,6 +145,11 @@ func (s *surface) Update(left, top, w, h int, p []byte, stride int) {
 	}
 }
 func (s *surface) fitView() {
+	if s.canvas != nil {
+		s.fit = fitRemote(s.size, s.view)
+		s.canvas.Refresh()
+		return
+	}
 	if s.src == 0 || s.view.Empty() {
 		return
 	}
@@ -159,6 +181,10 @@ func scaledDamage(damage image.Rectangle, size image.Point, fit image.Rectangle)
 	return dest.Add(fit.Min).Intersect(fit)
 }
 func (s *surface) drawDamage() {
+	if s.canvas != nil {
+		s.canvas.Refresh()
+		return
+	}
 	s.draw(scaledDamage(s.damage, s.size, s.fit))
 	s.damage = image.Rectangle{}
 }

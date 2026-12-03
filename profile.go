@@ -226,6 +226,7 @@ type Settings struct {
 	Hosts          []Profile
 	HostGroups     []string `json:",omitempty"`
 	GPU            bool
+	Display        string                 `json:",omitempty"` // Linux window system: "", "wayland" or "x11"
 	Theme          string                 `json:",omitempty"`
 	Language       string                 `json:",omitempty"`
 	Shortcuts      map[string]shortcutKey `json:",omitempty"`

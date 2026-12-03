@@ -325,3 +325,26 @@ func TestSFTPTreeOperationsKeepLinkTarget(t *testing.T) {
 		t.Fatal("link target", string(data), err)
 	}
 }
+
+func TestDisplayBackendSelection(t *testing.T) {
+	for _, tc := range []struct{ choice, session, display, explicit, want string }{
+		{"", "wayland", "wayland-0", "", "wayland"},
+		{"", "x11", "", "", ""},
+		{"x11", "wayland", "wayland-0", "", "x11"},
+		{"wayland", "x11", "", "", "wayland"},
+		{"wayland", "wayland", "wayland-0", "x11", "x11"},
+	} {
+		t.Setenv("XDG_SESSION_TYPE", tc.session)
+		t.Setenv("WAYLAND_DISPLAY", tc.display)
+		t.Setenv("FEGO_BACKEND", tc.explicit)
+		restore := selectDisplayBackend(tc.choice)
+		if got := os.Getenv("FEGO_BACKEND"); got != tc.want {
+			t.Errorf("%+v: FEGO_BACKEND %q, want %q", tc, got, tc.want)
+		}
+		restore()
+		// Only the backend chosen here is removed, so shells and restarts reapply the setting.
+		if got := os.Getenv("FEGO_BACKEND"); got != tc.explicit {
+			t.Errorf("%+v: restore left %q, want %q", tc, got, tc.explicit)
+		}
+	}
+}

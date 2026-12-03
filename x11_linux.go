@@ -127,6 +127,10 @@ func (a *workspace) expose(id x.Window) {
 type platformTab struct{ parent x.Window }
 
 func (a *workspace) initDesktop(title string, previous *os.File) (err error) {
+	if a.nativeWayland() {
+		a.restartHandoff = previous
+		return nil
+	}
 	a.d, err = openDesktop(title)
 	if err != nil {
 		return err
@@ -151,7 +155,33 @@ func (a *workspace) fileDialogParent() any {
 	}
 	return nil
 }
+
+// deferStart runs launch after a restarted workspace has handed over. Native
+// Wayland cannot query map state, so the handover waits for the first frame.
+func (a *workspace) deferStart(launch func()) bool {
+	parent := a.restartHandoff
+	if parent == nil {
+		return false
+	}
+	a.restartHandoff = nil
+	a.w.OnReady(func() {
+		go func() {
+			if err := handOff(parent); err != nil {
+				zap.L().Warn("等待旧窗口退出失败", zap.Error(err))
+			}
+			a.post(func() {
+				a.w.Activate()
+				launch()
+			})
+		}()
+	})
+	return true
+}
+
 func (a *workspace) newDisplay(t *tab) (*surface, error) {
+	if a.d == nil {
+		return &surface{canvasFrame: canvasFrame{canvas: a.canvas}}, nil
+	}
 	w, err := a.d.container()
 	if err != nil {
 		return nil, err
@@ -164,11 +194,18 @@ func (a *workspace) newDisplay(t *tab) (*surface, error) {
 	t.parent = w
 	return s, nil
 }
-func (s *surface) paint(*ui.Painter) {}
+func (s *surface) paint(p *ui.Painter) {
+	if s.canvas != nil {
+		s.paintFrame(p, s.view, s.fit)
+	}
+}
 
 // The remote desktop is a child window. Leave the parent visible where the
 // progress card overlaps it without resizing the remote framebuffer.
 func (s *surface) clipAppOverlay(overlay image.Rectangle) {
+	if s.canvas != nil {
+		return
+	}
 	hole := overlay.Intersect(s.geometry).Sub(s.geometry.Min)
 	size := s.geometry.Size()
 	if hole == s.overlayClip && (hole.Empty() || size == s.overlayClipSize) {
@@ -204,6 +241,9 @@ func (s *surface) clipAppOverlay(overlay image.Rectangle) {
 }
 
 func (s *surface) layout(rect image.Rectangle, show bool) {
+	if s.canvas != nil {
+		return
+	}
 	if show && s.geometry != rect {
 		s.d.geometry(s.window, rect)
 		s.geometry = rect

@@ -39,6 +39,7 @@ type backupDevice struct {
 	StartupWindow   string `json:",omitempty"`
 	Maximized       *bool
 	GPU             bool
+	Display         string `json:",omitempty"`
 }
 
 func sealBackup(records portableRecords, pass string) ([]byte, error) {
@@ -134,7 +135,7 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 	}
 	put("ai", "preferences", s.AI)
 	if device {
-		put("device", "preferences", backupDevice{Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow, Maximized: s.Maximized, GPU: s.GPU, Terminal: s.Terminal})
+		put("device", "preferences", backupDevice{Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow, Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal})
 	}
 	return r
 }
@@ -264,6 +265,7 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			s.Terminal = d.Terminal
 			s.StartupWindow = d.StartupWindow
 			s.Theme, s.Language, s.GPU, s.Maximized, s.Shortcuts = d.Theme, d.Language, d.GPU, d.Maximized, d.Shortcuts
+			s.Display = d.Display
 		default:
 			return s, l, bad
 		}

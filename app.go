@@ -25,7 +25,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1203.111200"
+var version = "26.1203.133422"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
@@ -97,6 +97,7 @@ type workspace struct {
 	noteDrag                                       bool
 	restartPath                                    string
 	restartPipe                                    *os.File
+	restartHandoff                                 *os.File
 	restartNav                                     *ui.Element
 	notesNav                                       *ui.Element
 	promptGate                                     chan struct{}
@@ -265,9 +266,12 @@ func main() {
 	a.guard.windows[a] = struct{}{}
 	a.build()
 	var startErr error
+	restoreBackend := selectDisplayBackend(s.Display)
 	a.app.WhenReady(func() {
+		// Fego has chosen its backend; keep the choice out of child shells and restarts.
+		restoreBackend()
 		title := appName
-		if runtime.GOOS == "linux" {
+		if runtime.GOOS == "linux" && !a.nativeWayland() {
 			// The X11 surface connection identifies this window before the UI starts.
 			title = fmt.Sprintf("%s · %d", appName, os.Getpid())
 		}
@@ -312,11 +316,16 @@ func main() {
 				a.checkAppUpdate(true)
 			}
 		}
-		if a.isLocked() {
-			a.guardReady = start
-			a.blockWorkspace()
-		} else {
-			start()
+		launch := func() {
+			if a.isLocked() {
+				a.guardReady = start
+				a.blockWorkspace()
+			} else {
+				start()
+			}
+		}
+		if !a.deferStart(launch) {
+			launch()
 		}
 		a.guardTick()
 		logger.Info("桌面已启动", zap.String("version", version))
@@ -630,6 +639,32 @@ func (a *workspace) build() {
 	a.updateTerminalFont()
 	a.applyTheme()
 }
+
+// nativeWayland reports whether Fego drives this window through native Wayland
+// rather than X11 or XWayland.
+func (a *workspace) nativeWayland() bool { return a.app != nil && a.app.Platform() == "wayland" }
+
+// selectDisplayBackend picks the Linux window system for Fego from the
+// setting. Automatic uses native Wayland in Wayland sessions; Fego falls back
+// to X11 when Wayland is unavailable. An explicit FEGO_BACKEND always wins.
+func selectDisplayBackend(choice string) (restore func()) {
+	restore = func() {}
+	if runtime.GOOS != "linux" || os.Getenv("FEGO_BACKEND") != "" {
+		return
+	}
+	backend := choice
+	if backend != "wayland" && backend != "x11" {
+		if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("XDG_SESSION_TYPE") != "wayland" {
+			return
+		}
+		backend = "wayland"
+	}
+	if os.Setenv("FEGO_BACKEND", backend) != nil {
+		return
+	}
+	return func() { os.Unsetenv("FEGO_BACKEND") }
+}
+
 func (s Settings) colorTheme() ui.Theme {
 	theme := ui.Light
 	if s.Theme == "dark" {

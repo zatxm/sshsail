@@ -69,7 +69,14 @@ func previousWorkspace() *os.File {
 // Wait for the old workspace to release sessions and services before opening
 // a shell or binding the MCP listener in the replacement.
 func (d *desktop) finishRestart(parent *os.File) error {
-	defer parent.Close()
+	if err := d.awaitViewable(); err != nil {
+		parent.Close()
+		return err
+	}
+	return handOff(parent)
+}
+
+func (d *desktop) awaitViewable() error {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		attr, err := x.GetWindowAttributes(d.c, d.window).Reply()
@@ -77,13 +84,19 @@ func (d *desktop) finishRestart(parent *os.File) error {
 			return err
 		}
 		if attr.MapState == x.MapStateViewable {
-			break
+			return nil
 		}
 		if time.Now().After(deadline) {
 			return errors.New("新窗口未显示")
 		}
 		time.Sleep(16 * time.Millisecond)
 	}
+}
+
+// handOff reports that this window is visible, then waits for the previous
+// workspace to release its sessions and exit.
+func handOff(parent *os.File) error {
+	defer parent.Close()
 	if _, err := parent.Write([]byte{1}); err != nil {
 		return err
 	}
