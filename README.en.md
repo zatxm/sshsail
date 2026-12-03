@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-SshSail is a very lightweight native desktop terminal. The Ubuntu amd64 installer is about 8 MiB. It brings local terminals, remote hosts and file transfers into one window. Switch between SSH sessions in tabs, browse server files or read notes alongside the terminal, and connect to remote desktops over RDP or VNC.
+SshSail is a very lightweight native desktop terminal. The Ubuntu amd64 installer is about 7 MiB. It brings local terminals, remote hosts and file transfers into one window. Switch between SSH sessions in tabs, browse server files or read notes alongside the terminal, and connect to remote desktops over RDP or VNC.
 
 ## Download and install
 

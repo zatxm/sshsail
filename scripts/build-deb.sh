@@ -15,9 +15,10 @@ if [[ -n ${SSHSAIL_VERSION:-} ]]; then
  [[ $SSHSAIL_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
  flags+=" -X main.version=$SSHSAIL_VERSION"
 fi
+# Leave the binary uncompressed: the kernel maps it on demand and shares its
+# pages, whereas a packed binary unpacks into private memory at every start.
+# The package compresses it better than UPX would.
 go build -buildmode=pie -mod=readonly -trimpath -buildvcs=false -ldflags="$flags" -o "$pkg/usr/bin/sshsail" .
-upx --best "$pkg/usr/bin/sshsail"
-upx -t "$pkg/usr/bin/sshsail"
 version=$("$pkg/usr/bin/sshsail" --version | cut -d' ' -f2)
 [[ $version == "${SSHSAIL_VERSION:-$version}" ]]
 install -m644 packaging/*.desktop "$pkg/usr/share/applications/"

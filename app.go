@@ -25,7 +25,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1203.133422"
+var version = "26.1203.141740"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"

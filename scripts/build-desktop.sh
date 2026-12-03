@@ -54,8 +54,6 @@ for GOOS in "${platforms[@]}"; do
     setup="SshSail-$version-windows-$GOARCH-setup.exe"
     # The default Unicode x86 installer runs on both Windows architectures.
     target=()
-    upx --best "$exe"
-    upx -t "$exe"
    fi
    notices="$stage/notices-$GOARCH.zip"
    (cd "$doc" && zip -qr -9 "$notices" .)

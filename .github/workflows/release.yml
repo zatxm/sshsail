@@ -87,7 +87,6 @@ jobs:
           NFPM_ARCH: ${{ matrix.nfpm }}
           NFPM_SHA: ${{ matrix.sha }}
         run: |
-          bash scripts/ci-upx.sh "$ARCH"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 "https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_$NFPM_ARCH.tar.gz" -o nfpm.tar.gz
           echo "$NFPM_SHA  nfpm.tar.gz" | sha256sum -c -

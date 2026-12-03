@@ -7,6 +7,8 @@ description: Terminal, remote desktop and file transfer client
 homepage: https://github.com/zatxm/sshsail
 maintainer: zatxm <zatxm120@gmail.com>
 license: custom
+rpm:
+  compression: xz
 overrides:
   rpm:
     depends:
