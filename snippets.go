@@ -212,7 +212,7 @@ func (a *workspace) pickSnippet(t *terminalTab) {
 		}
 		a.showDialog(ui.Dialog(a.tr("命令变量"), ui.Column(ui.ScrollView(fields).Height(220), problem), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), confirm)).Width(480), nil)
 	}
-	a.showDialog(ui.Dialog(a.tr("发送快捷命令"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), send)).Width(540), nil)
+	a.showDialog(ui.Dialog(a.tr("快捷命令"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), send)).Width(540), nil)
 }
 
 func (t *terminalTab) sendSnippet(command string, run, byLine bool) {

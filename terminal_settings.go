@@ -166,7 +166,7 @@ func (a *workspace) paletteSettings() *ui.Element {
 		var cards []*ui.Element
 		card := func(name string) {
 			c := displayColors(name, theme)
-			title := a.tr(name)
+			title := localize("en", name)
 			if title == "" {
 				title = "SshSail"
 			}

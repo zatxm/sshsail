@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"runtime"
 	"strconv"
@@ -30,13 +31,20 @@ type shortcutRecorder struct {
 
 var lockBinding = binding{"lock", "锁定工作区", shortcutKey{Key: "l", Control: true, Shift: true}}
 
-var bindings = []binding{
+var bindings = append([]binding{
 	{"new", "新建本地终端", shortcutKey{Key: "t", Control: true, Shift: true}},
 	{"close", "关闭当前标签页", shortcutKey{Key: "w", Control: true, Shift: true}},
-	{"next", "下一个标签页", shortcutKey{Key: "pagedown", Control: true}},
-	{"previous", "上一个标签页", shortcutKey{Key: "pageup", Control: true}},
+	{"next", "下一个标签页", shortcutKey{Key: "tab", Control: true}},
+	{"previous", "上一个标签页", shortcutKey{Key: "tab", Control: true, Shift: true}},
 	{"hosts", "打开主机", shortcutKey{Key: "h", Control: true, Shift: true}},
-	{"files", "浏览当前SSH会话的文件", shortcutKey{Key: "s", Control: true, Shift: true}},
+	{"restart", "重启应用", shortcutKey{Key: "r", Control: true, Shift: true}},
+	{"assistant", "打开AI", shortcutKey{Key: "i", Control: true, Shift: true}},
+	{"settings", "设置", shortcutKey{Key: "g", Control: true, Shift: true}},
+	{"send-snippet", "快捷命令", shortcutKey{Key: "k", Control: true, Shift: true}},
+	{"record", "录制", shortcutKey{Key: "d", Control: true, Shift: true}},
+	{"stop-recording", "停止录制", shortcutKey{Key: "x", Control: true, Shift: true}},
+	{"session-notes", "笔记", shortcutKey{Key: "n", Control: true, Shift: true}},
+	{"files", "SFTP", shortcutKey{Key: "s", Control: true, Shift: true}},
 	{"copy", "复制选区", shortcutKey{Key: "c", Control: true, Shift: true}},
 	{"paste", "粘贴到终端", shortcutKey{Key: "v", Control: true, Shift: true}},
 	{"scroll-up", "向上滚动终端历史", shortcutKey{Key: "pageup", Shift: true}},
@@ -45,11 +53,29 @@ var bindings = []binding{
 	{"maximize", "最大化或还原", shortcutKey{Key: "f11"}},
 	lockBinding,
 	{"select-all", "全选会话文本", shortcutKey{Key: "a", Control: true, Shift: true}},
+}, numberedTabBindings()...)
+
+func numberedTabBindings() []binding {
+	items := make([]binding, 0, 9)
+	for n := 1; n <= 9; n++ {
+		digit := strconv.Itoa(n)
+		items = append(items, binding{"tab-" + digit, "切换到第%s个标签页", shortcutKey{Key: digit, Control: true}})
+	}
+	return items
+}
+
+func (b binding) nameIn(language string) string {
+	name := localize(language, b.name)
+	if digit, ok := strings.CutPrefix(b.action, "tab-"); ok {
+		return fmt.Sprintf(name, digit)
+	}
+	return name
 }
 
 func (b binding) defaultKey() shortcutKey {
 	key := b.fallback
-	if runtime.GOOS == "darwin" && key.Control && b.action != "select-all" {
+	// macOS reserves Command+Tab for switching apps.
+	if runtime.GOOS == "darwin" && key.Control && key.Key != "tab" && b.action != "select-all" {
 		key.Control, key.Super = false, true
 		if b.action == "copy" || b.action == "paste" {
 			key.Shift = false
@@ -69,13 +95,22 @@ func (s Settings) matchesShortcut(b binding, key shortcutKey) bool {
 	if custom, ok := s.Shortcuts[b.action]; ok {
 		return custom == key
 	}
-	return key == b.defaultKey() || runtime.GOOS == "darwin" && key == b.fallback
+	if key != b.defaultKey() && key != b.fallback {
+		return false
+	}
+	// New defaults must yield to shortcuts already saved by the user.
+	for _, custom := range s.Shortcuts {
+		if custom == key {
+			return false
+		}
+	}
+	return true
 }
 
 func (s Settings) shortcutConflict(action string, key shortcutKey) string {
 	for _, b := range bindings {
 		if b.action != action && s.matchesShortcut(b, key) {
-			return b.name
+			return b.nameIn(s.Language)
 		}
 	}
 	return ""
@@ -123,6 +158,8 @@ func (k shortcutKey) label() string {
 	}
 	key := strings.ToUpper(k.Key)
 	switch k.Key {
+	case "tab":
+		key = "Tab"
 	case "pageup":
 		key = "Page Up"
 	case "pagedown":
@@ -152,10 +189,19 @@ func (a *workspace) handleShortcut(e fego.Event) bool {
 		switch b.action {
 		case "lock":
 			return false // guardEvent handles locking even when a dialog is open.
-		case "files":
-			if !a.activeFileSession() {
+		case "assistant":
+			if !a.cfg.assistantAvailable() {
 				return false
 			}
+		case "send-snippet", "record", "stop-recording", "session-notes", "files":
+			run := a.sessionAction(b.action)
+			if run == nil {
+				return false
+			}
+			if e.Kind == fego.KeyDown {
+				run()
+			}
+			return true
 		case "select-all", "copy", "paste", "scroll-up", "scroll-down":
 			if a.page != "" || a.uiTyping || (a.noteOwner != nil && a.noteLayer.ContainsFocus()) || (a.aiPaneOpen && a.aiPane.ContainsFocus()) || a.active == nil || a.active.term == nil {
 				return false
@@ -191,7 +237,7 @@ func (a *workspace) shortcutSettings() {
 	header := ui.Row(back, ui.Text(title).FontSize(19).Bold().Grow(1)).Gap(22)
 	rows := make([]*ui.Element, 0, len(bindings))
 	for _, b := range bindings {
-		label := a.tr(b.name)
+		label := b.nameIn(a.cfg.Language)
 		change := ui.Button(a.cfg.shortcutKey(b).label(), func() { a.editShortcut(b) }).Width(188).Clip()
 		change.Label(a.trf("修改「%s」的快捷键", label))
 		rows = append(rows, ui.Row(ui.Text(label).Grow(1), change).Height(52).Padding(0, 18).Gap(10).FillWidth())
@@ -212,7 +258,7 @@ func (a *workspace) editShortcut(b binding) {
 			other = a.cfg.shortcutConflict(b.action, b.fallback)
 		}
 		if other != "" {
-			showError(a.trf("此快捷键已用于「%s」", a.tr(other)))
+			showError(a.trf("此快捷键已用于「%s」", other))
 			return
 		}
 		next := a.cfg
@@ -249,14 +295,14 @@ func (a *workspace) editShortcut(b binding) {
 			return
 		}
 		if other := a.cfg.shortcutConflict(b.action, key); other != "" {
-			showError(a.trf("此快捷键已用于「%s」", a.tr(other)))
+			showError(a.trf("此快捷键已用于「%s」", other))
 			return
 		}
 		showError("")
 		selection = key
 		confirm.Disabled(selection == a.cfg.shortcutKey(b))
 	}
-	body := ui.Column(ui.Text(a.tr(b.name)).Bold(), ui.Text(a.tr("请按下新的快捷键")).Muted(), preview, status).Gap(10)
+	body := ui.Column(ui.Text(b.nameIn(a.cfg.Language)).Bold(), ui.Text(a.tr("请按下新的快捷键")).Muted(), preview, status).Gap(10)
 	panel := ui.Dialog(a.tr("修改快捷键"), body,
 		ui.Button(a.tr("恢复默认"), func() { save(b.defaultKey()) }).Disabled(selection == b.defaultKey()),
 		ui.Button(a.tr("取消"), a.doc.CloseDialog), confirm).Width(460)

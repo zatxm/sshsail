@@ -315,8 +315,8 @@ func (a *workspace) settings() {
 }
 
 func (a *workspace) about() {
-	row := func(label string, values ...*ui.Element) *ui.Element {
-		return ui.Row(append([]*ui.Element{ui.Text(a.tr(label)).Muted().Width(126)}, values...)...).
+	row := func(label, value string) *ui.Element {
+		return ui.Row(ui.Text(a.tr(label)).Muted().Width(126), ui.Text(value).Grow(1)).
 			Height(34).Gap(12).FillWidth()
 	}
 	fegoVersion := ""
@@ -329,15 +329,15 @@ func (a *workspace) about() {
 		}
 	}
 	rows := []*ui.Element{
-		row("名称", ui.Text(appName)),
-		row("版本号", ui.Text(version)),
-		row("Golang", ui.Text(runtime.Version())),
-		row("Fego", ui.Text(fegoVersion)),
+		row("名称", appName),
+		row("版本号", version),
+		row("Golang", runtime.Version()),
+		row("Fego", fegoVersion),
 	}
 	if data, err := os.ReadFile("/proc/self/statm"); err == nil {
 		if fields := strings.Fields(string(data)); len(fields) > 1 {
 			if pages, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
-				rows = append(rows, row("本进程内存", ui.Text(fmt.Sprintf("%.1f MiB", float64(pages)*float64(os.Getpagesize())/(1<<20)))))
+				rows = append(rows, row("本进程内存", fmt.Sprintf("%.1f MiB", float64(pages)*float64(os.Getpagesize())/(1<<20))))
 			}
 		}
 	}

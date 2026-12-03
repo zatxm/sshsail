@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +27,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1203.141740"
+var version = "26.1203.155228"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
@@ -1064,9 +1066,21 @@ func (a *workspace) shortcut(action string) {
 		a.maximize(2)
 	case "hosts":
 		a.toggleControlSection(hostSection)
+	case "restart":
+		a.confirmRestart()
+	case "assistant":
+		a.assistant()
+	case "settings":
+		a.openSettings()
 	case "files":
 		if a.activeFileSession() {
 			a.openFiles(*a.active.profile)
+		}
+	default:
+		if digit, ok := strings.CutPrefix(action, "tab-"); ok {
+			if n, err := strconv.Atoi(digit); err == nil && n > 0 && n <= len(a.tabs) {
+				a.selectTab(a.tabs[n-1])
+			}
 		}
 	}
 }

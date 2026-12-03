@@ -65,9 +65,28 @@ func (a *workspace) openSessionNotes() {
 	}
 	// A tab switch can hide a draft after a failed save. Let its owner reopen and correct it.
 	n := a.notes
-	resumeDraft := n != nil && n.dirty && n.draft.forSession(a.noteSession())
-	if !resumeDraft && a.loadNotes() == nil {
-		return
+	session := a.noteSession()
+	linked := func(note libraryNote) bool { return note.forSession(session) }
+	if n == nil || !n.dirty || !linked(n.draft) {
+		n = a.loadNotes()
+		if n == nil {
+			return
+		}
+		if !slices.ContainsFunc(n.lib.Notes, linked) && !n.change(func(book *noteLibrary) error {
+			// Another window may have created a note before we acquired the library lock.
+			if slices.ContainsFunc(book.Notes, linked) {
+				return nil
+			}
+			now := time.Now()
+			note := libraryNote{ID: rand.Text(), Title: now.Format(time.DateTime), Updated: now.UTC(), LocalTerminal: session.profile == nil}
+			if session.profile != nil {
+				note.Hosts = []string{session.profile.Name}
+			}
+			book.Notes = append(book.Notes, note)
+			return nil
+		}) {
+			return
+		}
 	}
 	a.noteOwner = a.active
 	a.renderSessionNotes()
@@ -171,8 +190,8 @@ func (a *workspace) showSessionNotePanel(content *ui.Element) {
 			}
 		}).Size(26, 26))
 	}
-	header.Append(ui.Text(a.tr("会话笔记")).Bold().Grow(1),
-		iconButton("close", a.tr("关闭会话笔记"), a.closeSessionNotes).Size(26, 26))
+	header.Append(ui.Text(a.tr("笔记")).Bold().Grow(1),
+		iconButton("close", a.tr("关闭笔记"), a.closeSessionNotes).Size(26, 26))
 	if w := a.body.Bounds().W; w > 0 {
 		a.noteLayer.Width(sessionNoteWidth(w))
 	}

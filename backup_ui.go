@@ -120,7 +120,7 @@ func (a *workspace) syncServiceRow(p syncPrefs) *ui.Element {
 		r := more.Bounds()
 		a.doc.ContextMenu(more, r.X, r.Y+r.H,
 			ui.MenuItem{Label: a.tr("测试"), Disabled: testing, Action: func() { a.testSync(p) }},
-			ui.MenuItem{Label: a.tr("备份"), Disabled: a.backupBusy, Action: func() { a.remoteBackupAction("upload", p) }},
+			ui.MenuItem{Label: a.tr("备份"), Disabled: active || a.backupBusy, Action: func() { a.remoteBackupAction("upload", p) }},
 			ui.MenuItem{Label: a.tr("启用"), Disabled: active || a.backupBusy, Action: func() { a.enableSyncService(p) }},
 			ui.MenuItem{Label: a.tr("删除"), Disabled: a.backupBusy, Action: func() { a.removeSync(p) }},
 		)
@@ -219,7 +219,13 @@ func (a *workspace) backupTargetValid(mode string, p syncPrefs) bool {
 	if mode == "export" || mode == "restore" {
 		return p.ID == ""
 	}
-	return p.ID != "" && a.cfg.syncService(p.ID) == p && (mode == "upload" || a.cfg.ActiveSyncID == p.ID)
+	if p.ID == "" || a.cfg.syncService(p.ID) != p {
+		return false
+	}
+	if mode == "upload" {
+		return a.cfg.ActiveSyncID != p.ID
+	}
+	return a.cfg.ActiveSyncID == p.ID
 }
 
 func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {

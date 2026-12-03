@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/ncruces/zenity"
@@ -14,6 +13,34 @@ import (
 	"github.com/zatxm/sshsail/internal/term"
 	"go.uber.org/zap"
 )
+
+func (a *workspace) sessionAction(action string) func() {
+	if a.page != "" || a.active == nil || a.active.term == nil {
+		return nil
+	}
+	t := a.active.term
+	switch action {
+	case "send-snippet":
+		if t.canSendSnippet() {
+			return func() { a.pickSnippet(t) }
+		}
+	case "record":
+		if t.recording == nil && t.link != nil && !t.ended {
+			return func() { a.startRecording(t) }
+		}
+	case "stop-recording":
+		if t.recording != nil {
+			return t.stopRecording
+		}
+	case "files":
+		if a.activeFileSession() {
+			return func() { a.shortcut("files") }
+		}
+	case "session-notes":
+		return a.openSessionNotes
+	}
+	return nil
+}
 
 func (a *workspace) refreshActions() {
 	if a.page != "" || a.active == nil || a.active.term == nil {
@@ -25,13 +52,13 @@ func (a *workspace) refreshActions() {
 		return iconButton(id, a.tr(label), action).Size(30, 28)
 	}
 	var actions []*ui.Element
-	if t.canSendSnippet() {
-		actions = append(actions, button("snippets", "发送快捷命令", func() { a.pickSnippet(t) }))
+	if run := a.sessionAction("send-snippet"); run != nil {
+		actions = append(actions, button("snippets", "快捷命令", run))
 	}
-	if t.recording != nil {
-		actions = append(actions, button("stop-recording", "停止录制", t.stopRecording).Background(a.cfg.colorTheme().Raised))
-	} else if t.link != nil && !t.ended {
-		actions = append(actions, button("record", "录制终端", func() { a.startRecording(t) }))
+	if run := a.sessionAction("stop-recording"); run != nil {
+		actions = append(actions, button("stop-recording", "停止录制", run).Background(a.cfg.colorTheme().Raised))
+	} else if run := a.sessionAction("record"); run != nil {
+		actions = append(actions, button("record", "录制", run))
 	}
 	if a.mcp != nil && t.tab.mcpID != "" {
 		a.mcp.pruneJobs()
@@ -39,18 +66,11 @@ func (a *workspace) refreshActions() {
 			actions = append(actions, button("terminal", "后台任务", func() { a.showJob(j) }))
 		}
 	}
-	if a.activeFileSession() {
-		actions = append(actions, button("open-sftp", "打开SFTP", func() { a.shortcut("files") }))
+	if run := a.sessionAction("files"); run != nil {
+		actions = append(actions, button("open-sftp", "SFTP", run))
 	}
-	if a.notes == nil {
-		a.loadNotes()
-	}
-	session := a.noteSession()
-	linked := a.notes != nil && slices.ContainsFunc(a.notes.lib.Notes, func(n libraryNote) bool { return n.forSession(session) })
-	if linked {
-		actions = append(actions, button("notes", "会话笔记", a.openSessionNotes))
-	}
-	a.actions.Children(actions...).Hidden(len(actions) == 0)
+	actions = append(actions, button("notes", "笔记", a.openSessionNotes))
+	a.actions.Children(actions...).Hidden(false)
 }
 
 func (a *workspace) startRecording(t *terminalTab) {

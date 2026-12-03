@@ -71,22 +71,35 @@ func TestBackupActions(t *testing.T) {
 	if a.backupTargetValid("overwrite", inactive) {
 		t.Fatal("inactive overwrite target accepted")
 	}
-	a.cfg.SyncServices = a.cfg.SyncServices[:1]
+	a.refreshBackupPage()
+	paint()
 	hintVisible()
-	openMenu := func() {
-		n := h.node("更多")
-		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "press"})
-		paint()
-	}
-	openMenu()
-	for _, label := range []string{"测试", "备份", "启用", "删除"} {
-		n := h.node(label)
-		if n.ID == 0 || n.Disabled != (label == "启用") {
-			t.Fatalf("unexpected menu item %q: %+v", label, n)
+	var menus []uint64
+	for _, node := range h.nodes {
+		if node.Label == "更多" {
+			menus = append(menus, node.ID)
 		}
 	}
-	v.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
-	paint()
+	if len(menus) != 2 {
+		t.Fatal("missing sync service menus")
+	}
+	for i, menu := range menus {
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: menu, Action: "press"})
+		paint()
+		for _, label := range []string{"测试", "备份", "启用", "删除"} {
+			n := h.node(label)
+			if n.ID == 0 || n.Disabled != (i == 0 && (label == "备份" || label == "启用")) {
+				t.Fatalf("service %d: unexpected menu item %q: %+v", i, label, n)
+			}
+		}
+		v.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+		paint()
+	}
+	a.remoteBackupAction("upload", service)
+	if a.currentDialog() != nil || a.backupBusy {
+		t.Fatal("active service accepted a separate backup")
+	}
+	a.cfg.SyncServices = a.cfg.SyncServices[:1]
 	probe := &syncConnectionTest{target: service, done: true}
 	a.syncTests = map[string]*syncConnectionTest{service.ID: probe}
 	a.backupPage()

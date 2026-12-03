@@ -490,7 +490,7 @@ func (a *workspace) showChat() {
 	}
 	paint()
 	edit := ui.TextArea(a.aiDraft).Label(a.tr("问题")).Placeholder(a.tr("输入问题，@添加上下文")).FillWidth().Height(78)
-	style := ui.Select(a.trOptions([]string{"问答", "代理"}), 0).Label(a.tr("回答方式")).Width(78).Height(32)
+	style := ui.Select(a.trOptions([]string{"问答", "托管"}), 0).Label(a.tr("回答方式")).Width(110).Height(32)
 	if a.aiAgent {
 		style.SetSelected(1)
 	}

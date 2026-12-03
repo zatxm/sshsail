@@ -391,9 +391,9 @@
     "Jacaranda",
     "藍花楹"
   ],
-  "代理": [
-    "Agent",
-    "代理"
+  "托管": [
+    "Managed",
+    "託管"
   ],
   "上传文件到SSH主机": [
     "Upload to SSH host",
@@ -807,6 +807,10 @@
     "Next tab",
     "下一個標籤頁"
   ],
+  "切换到第%s个标签页": [
+    "Switch to tab %s",
+    "切換到第%s個標籤頁"
+  ],
   "下一步": [
     "Next",
     "下一步"
@@ -1062,10 +1066,6 @@
   "会话或工作目录已变更": [
     "The session or working directory has changed",
     "工作階段或工作目錄已變更"
-  ],
-  "会话笔记": [
-    "Session notes",
-    "會話筆記"
   ],
   "会话类型": [
     "Session type",
@@ -1359,9 +1359,9 @@
     "Close AI",
     "關閉AI"
   ],
-  "关闭会话笔记": [
-    "Close session notes",
-    "關閉工作階段筆記"
+  "关闭笔记": [
+    "Close notes",
+    "關閉筆記"
   ],
   "关闭应用锁": [
     "Disable application lock",
@@ -1610,10 +1610,6 @@
   "发送到": [
     "Send to",
     "傳送至"
-  ],
-  "发送快捷命令": [
-    "Send quick command",
-    "傳送快捷命令"
   ],
   "取消": [
     "Cancel",
@@ -2303,9 +2299,9 @@
     "Recording truncated",
     "錄製內容已截斷"
   ],
-  "录制终端": [
-    "Record terminal",
-    "錄製終端"
+  "录制": [
+    "Record",
+    "錄製"
   ],
   "待保存": [
     "Unsaved changes",
@@ -3290,10 +3286,6 @@
   "浏览器授权": [
     "Authorize in browser",
     "瀏覽器授權"
-  ],
-  "浏览当前SSH会话的文件": [
-    "Browse files for the current SSH session",
-    "瀏覽當前SSH會話的檔案"
   ],
   "深色": [
     "Dark",

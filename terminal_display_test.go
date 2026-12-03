@@ -115,7 +115,7 @@ func TestTerminalSettingsControls(t *testing.T) {
 	if a.page != "terminal-settings" {
 		t.Fatal(a.page)
 	}
-	press("潮汐")
+	press("Tidal Pool")
 	press("增大行间距")
 	press("增大列间距")
 	press("使用系统字体")
@@ -177,11 +177,11 @@ func TestTerminalSettingsControls(t *testing.T) {
 		frame()
 	}
 	scroll(740)
-	press("子夜航线")
+	press("Midnight Passage")
 	scroll(-740)
 	press("显示较少调色板")
 	cfg, err = loadSettings()
-	if err != nil || cfg.Terminal.Palette != "子夜航线" || host.node("子夜航线").ID == 0 {
+	if err != nil || cfg.Terminal.Palette != "子夜航线" || host.node("Midnight Passage").ID == 0 {
 		t.Fatalf("expanded palette selection not retained: %v", err)
 	}
 	colors := displayColors(cfg.Terminal.Palette, ui.Light)

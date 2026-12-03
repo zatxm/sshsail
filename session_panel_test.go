@@ -5,11 +5,22 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
 	"github.com/zatxm/sshsail/internal/term"
 )
+
+func sessionButton(host *historyTestHost, label string) fego.AccessNode {
+	footer := host.node("操作栏").Bounds
+	for _, node := range host.nodes {
+		if node.Label == label && !node.Bounds.Empty() && node.Bounds.In(footer) {
+			return node
+		}
+	}
+	return fego.AccessNode{}
+}
 
 func TestTerminalFileMenuTargets(t *testing.T) {
 	a := &workspace{hostPanelOpen: true}
@@ -251,32 +262,46 @@ func TestControlPanelNoteEditing(t *testing.T) {
 	a.active = &tab{term: &terminalTab{}}
 	a.refreshActions()
 	frame()
-	if host.node("会话笔记").ID != 0 || host.node("录制终端").ID != 0 || host.node("发送快捷命令").ID != 0 {
-		t.Fatal("unavailable session actions occupied the toolbar")
+	noteButton := sessionButton(host, "笔记")
+	if noteButton.ID == 0 || noteButton.Disabled || sessionButton(host, "录制").ID != 0 || sessionButton(host, "快捷命令").ID != 0 {
+		t.Fatal("notes must be available in a session without linked notes")
 	}
-	a.openSessionNotes()
-	if a.doc.OverlayOpen() {
-		t.Fatal("empty session opened a sheet")
+	view.Event(fego.Event{Kind: fego.AccessAction, AccessID: noteButton.ID, Action: "press"})
+	frame()
+	lib, err = readNoteLibrary(file)
+	i := slices.IndexFunc(lib.Notes, func(note libraryNote) bool { return note.LocalTerminal })
+	if err != nil || i < 0 {
+		t.Fatal("empty session did not create a linked note", err)
 	}
+	local := lib.Notes[i]
+	if _, err := time.Parse(time.DateTime, local.Title); err != nil || local.Body != "" || !local.forSession(&tab{}) {
+		t.Fatalf("unexpected initial session note: %+v", local)
+	}
+	if a.doc.OverlayOpen() || host.node("打开笔记："+local.Title).ID == 0 || host.node("笔记内容").ID != 0 {
+		t.Fatal("new note did not appear in the existing session list")
+	}
+	press("关闭笔记")
 	if !a.notes.change(func(l *noteLibrary) error {
-		l.Notes = append(l.Notes, libraryNote{ID: "local", Title: "Local log", Body: "Local body", LocalTerminal: true})
+		note := &l.Notes[l.index(local.ID)]
+		note.Title, note.Body = "Local log", "Local body"
 		return nil
 	}) {
 		t.Fatal("fixture")
 	}
 	frame()
-	if note := host.node("会话笔记"); note.ID == 0 || note.Disabled {
+	if note := sessionButton(host, "笔记"); note.ID == 0 || note.Disabled {
 		t.Fatal("association did not enable action")
 	}
 	for _, tc := range []struct {
 		profile         *Profile
 		id, title, body string
-	}{{nil, "local", "Local log", "Local body"}, {&Profile{Name: "fixture"}, "1", "Runbook v2", "updated"}} {
+	}{{nil, local.ID, "Local log", "Local body"}, {&Profile{Name: "fixture"}, "1", "Runbook v2", "updated"}} {
 		a.active.profile = tc.profile
 		a.refreshActions()
 		frame()
 		before := a.body.Bounds()
-		press("会话笔记")
+		view.Event(fego.Event{Kind: fego.AccessAction, AccessID: sessionButton(host, "笔记").ID, Action: "press"})
+		frame()
 		if host.node("标题").ID != 0 || host.node("笔记内容").ID != 0 {
 			t.Fatal("session notes should open on the linked list even for one note")
 		}
@@ -363,7 +388,7 @@ func TestControlPanelNoteEditing(t *testing.T) {
 		}
 		press("修改正文")
 		set("笔记内容", "第一行\n第二行！")
-		press("关闭会话笔记")
+		press("关闭笔记")
 		if a.body.Bounds() != before || host.node("笔记内容").ID != 0 {
 			t.Fatal("closing notes changed session")
 		}
@@ -384,7 +409,10 @@ func TestControlPanelNoteEditing(t *testing.T) {
 		t.Fatal("fixture")
 	}
 	frame()
-	press("会话笔记")
+	if !a.handleShortcut(fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "n"}) {
+		t.Fatal("notes shortcut did not open the session notes")
+	}
+	frame()
 	first := "打开笔记：Runbook v2修订"
 	second := "打开笔记：Second"
 	if n := slices.IndexFunc(host.nodes, func(node fego.AccessNode) bool { return node.Label == first }); n < 0 ||
@@ -420,14 +448,14 @@ func TestControlPanelNoteEditing(t *testing.T) {
 	if host.node("打开笔记：Renamed").ID == 0 || host.node(first).ID == 0 || host.node(second).ID != 0 {
 		t.Fatal("back did not restore the list with updated titles")
 	}
-	press("关闭会话笔记")
+	press("关闭笔记")
 	lib, err = readNoteLibrary(file)
 	if err != nil || len(lib.Notes) != 4 {
 		t.Fatal("session navigation lost notes", err)
 	}
 	for _, want := range []struct{ id, title, body string }{
 		{"1", "Runbook v2修订", "first edited"}, {"two", "Renamed", "another"},
-		{"other", "Unrelated", "untouched"}, {"local", "Local log修订", "第一行\n第二行！"},
+		{"other", "Unrelated", "untouched"}, {local.ID, "Local log修订", "第一行\n第二行！"},
 	} {
 		idx := lib.index(want.id)
 		if idx < 0 || lib.Notes[idx].Title != want.title || lib.Notes[idx].Body != want.body {
@@ -440,6 +468,29 @@ func TestControlPanelNoteEditing(t *testing.T) {
 	press("更多操作")
 	if host.node("导入Markdown").ID == 0 || host.node("导出ZIP").ID == 0 {
 		t.Fatal("missing library operations in control panel")
+	}
+}
+
+func TestNewSessionNoteLinksToHost(t *testing.T) {
+	a := &workspace{}
+	a.build()
+	a.notes = &notesView{a: a, file: filepath.Join(t.TempDir(), "notes.json")}
+	host := Profile{Name: "server", Group: "ops", Protocol: "SSH"}
+	key := fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "n"}
+	for range 2 {
+		a.active = &tab{profile: &host, term: &terminalTab{}}
+		if !a.handleShortcut(key) || a.noteOwner != a.active || a.notes.sessionDetail != nil {
+			t.Fatal("notes shortcut should open the existing list for the current connection")
+		}
+		a.closeSessionNotes()
+	}
+	book, err := readNoteLibrary(a.notes.file)
+	if err != nil || len(book.Notes) != 1 {
+		t.Fatalf("reconnecting should reuse the linked note: %+v, %v", book.Notes, err)
+	}
+	note := book.Notes[0]
+	if !slices.Equal(note.Hosts, []string{host.Name}) || note.LocalTerminal || len(note.Groups) != 0 || note.Body != "" {
+		t.Fatalf("note should be blank and linked only to the host: %+v", note)
 	}
 }
 
@@ -574,7 +625,7 @@ func TestControlPanelStaysOpenAcrossNavigation(t *testing.T) {
 }
 
 func TestBusyTerminalCompactActions(t *testing.T) {
-	a := &workspace{}
+	a := &workspace{app: fego.NewApp(), w: &fego.Window{}}
 	a.build()
 	a.notes = &notesView{a: a}
 	shell := &terminalTab{a: a, screen: term.New(80, 24, 0), link: &displaySizeLink{}}
@@ -585,19 +636,41 @@ func TestBusyTerminalCompactActions(t *testing.T) {
 	defer v.Close()
 	draw := func() { a.refreshActions(); v.Event(fego.Event{Kind: fego.Paint}) }
 	draw()
-	send := h.node("发送快捷命令")
+	send := sessionButton(h, "快捷命令")
 	if send.ID == 0 {
 		t.Fatal("idle shell missing command action")
 	}
 	shell.shellBusy = true
 	draw()
-	record, files := h.node("录制终端"), h.node("打开SFTP")
-	if h.node("发送快捷命令").ID != 0 || h.node("会话笔记").ID != 0 || record.ID == 0 || files.ID == 0 || record.Bounds.Min.X != send.Bounds.Min.X || files.Bounds.Min.X-record.Bounds.Max.X != 3 {
+	record, files := sessionButton(h, "录制"), sessionButton(h, "SFTP")
+	if sessionButton(h, "快捷命令").ID != 0 || sessionButton(h, "笔记").ID == 0 || record.ID == 0 || files.ID == 0 || record.Bounds.Min.X != send.Bounds.Min.X || files.Bounds.Min.X-record.Bounds.Max.X != 3 {
 		t.Fatalf("unexpected action layout: command %v, record %v, files %v", send.Bounds, record.Bounds, files.Bounds)
+	}
+	key := fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "k"}
+	if a.handleShortcut(key) {
+		t.Fatal("busy shell accepted the quick command shortcut")
 	}
 	shell.shellBusy = false
 	draw()
-	if h.node("发送快捷命令").ID == 0 {
+	if sessionButton(h, "快捷命令").ID == 0 {
 		t.Fatal("command action did not return after busy shell became idle")
+	}
+	if !a.handleShortcut(key) || a.currentDialog() == nil {
+		t.Fatal("idle shell did not open the quick command dialog")
+	}
+	a.doc.CloseDialog()
+	shell.recording = &terminalRecording{}
+	path := filepath.Join(t.TempDir(), "terminal.cast")
+	shell.recordingPath = path
+	draw()
+	if sessionButton(h, "录制").ID != 0 || sessionButton(h, "停止录制").ID == 0 || a.handleShortcut(fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "d"}) {
+		t.Fatal("active recording still exposes the start action")
+	}
+	if !a.handleShortcut(fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "x"}) || shell.recording != nil {
+		t.Fatal("stop shortcut did not finish the recording")
+	}
+	a.recordingWrites.Wait()
+	if _, err := readRecording(path); err != nil {
+		t.Fatal("recording not saved", err)
 	}
 }
