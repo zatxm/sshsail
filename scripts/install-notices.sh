@@ -14,6 +14,7 @@ section() {
 # only the modules linked by the target platform's application build.
 {
  section SshSail LICENSE
+ section 'Classic terminal palettes' assets/classic-palettes-LICENSES.txt
  section 'Go runtime' "$(go env GOROOT)/LICENSE"
  go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | LC_ALL=C sort -u |
  while read -r mod location; do

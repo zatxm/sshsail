@@ -574,3 +574,32 @@ func TestReplyDetailsSurviveHistory(t *testing.T) {
 		t.Fatalf("missing reply metadata")
 	}
 }
+
+func TestChatMessagesCanBeSelectedAndCopied(t *testing.T) {
+	const prompt = "怎么查看日志？"
+	const rendered = "请查看 日志"
+	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
+	a.cfg.Providers = []aiProvider{{ID: "example", Name: "Example", Kind: "OpenAI", Models: []string{"model"}}}
+	a.aiChat = []chatTurn{{Role: "user", Content: prompt}, {Role: "assistant", Content: "请查看 **日志**"}}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1100, Height: 720, Scale: 1}}
+	v := a.doc.Mount(h)
+	a.view = v
+	defer v.Close()
+	v.Event(fego.Event{Kind: fego.Paint})
+	a.layoutAssistant()
+	v.Event(fego.Event{Kind: fego.Paint})
+	for _, text := range []string{prompt, rendered} {
+		node := h.node(text)
+		if node.Bounds.Empty() {
+			t.Fatalf("chat message %q is missing", text)
+		}
+		h.Click(float32(node.Bounds.Min.X+4), float32(node.Bounds.Min.Y+4))
+		a.Event(fego.Event{Kind: fego.KeyDown, Key: "a", Control: true})
+		a.Event(fego.Event{Kind: fego.KeyDown, Key: "c", Control: true})
+		if got := h.Clipboard(); got != text {
+			t.Fatalf("copying %q produced %q", text, got)
+		}
+	}
+}

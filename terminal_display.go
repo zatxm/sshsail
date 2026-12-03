@@ -80,6 +80,7 @@ type terminalColors struct {
 type terminalPalette struct {
 	name        string
 	light, dark terminalColors
+	classic     bool
 }
 
 // Each variant stores foreground, background, cursor, ANSI0–15, then the selection background.
@@ -87,6 +88,9 @@ type terminalPalette struct {
 //
 //go:embed assets/sshsail-palettes.txt
 var paletteData string
+
+//go:embed assets/classic-palettes.txt
+var classicPaletteData string
 
 var terminalPalettes = sync.OnceValue(func() []terminalPalette {
 	parse := func(s string) terminalColors {
@@ -108,9 +112,11 @@ var terminalPalettes = sync.OnceValue(func() []terminalPalette {
 		return v
 	}
 	var items []terminalPalette
-	for line := range strings.SplitSeq(strings.TrimSpace(paletteData), "\n") {
-		fields := strings.Split(line, "\t")
-		items = append(items, terminalPalette{name: fields[0], light: parse(fields[1]), dark: parse(fields[2])})
+	for i, data := range []string{paletteData, classicPaletteData} {
+		for line := range strings.SplitSeq(strings.TrimSpace(data), "\n") {
+			fields := strings.Split(line, "\t")
+			items = append(items, terminalPalette{name: fields[0], light: parse(fields[1]), dark: parse(fields[2]), classic: i == 1})
+		}
 	}
 	return items
 })

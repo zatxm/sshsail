@@ -152,21 +152,34 @@ func (a *workspace) displayStepper(label string, low, high int, read func() int,
 }
 
 func (a *workspace) paletteSettings() *ui.Element {
+	var names [2][]string
+	names[0] = append(names[0], "") // The SshSail default belongs to the original palettes.
+	for _, p := range terminalPalettes() {
+		if p.classic {
+			names[1] = append(names[1], p.name)
+		} else {
+			names[0] = append(names[0], p.name)
+		}
+	}
+	initialGroup := 0
+	if slices.Contains(names[1], a.cfg.Terminal.Palette) {
+		initialGroup = 1
+	}
+	group := ui.Select(a.trOptions([]string{"原创", "经典"}), initialGroup).Label(a.tr("调色板类别")).Width(128)
 	expanded := false
 	grid := ui.Grid(3).Gap(10).FillWidth()
 	toggle := ui.Button("", nil)
 	theme := a.cfg.colorTheme()
 	var refresh func()
 	refresh = func() {
-		palettes := terminalPalettes()
 		active := a.cfg.Terminal.Palette
-		if !slices.ContainsFunc(palettes, func(p terminalPalette) bool { return p.name == active }) {
+		if !slices.Contains(names[0], active) && !slices.Contains(names[1], active) {
 			active = ""
 		}
 		var cards []*ui.Element
 		card := func(name string) {
 			c := displayColors(name, theme)
-			title := localize("en", name)
+			title := a.tr(name)
 			if title == "" {
 				title = "SshSail"
 			}
@@ -196,23 +209,16 @@ func (a *workspace) paletteSettings() *ui.Element {
 			})
 			cards = append(cards, e)
 		}
-		card("")
-		if expanded {
-			for _, p := range palettes {
-				card(p.name)
+		shown := names[group.Selected()]
+		if !expanded && len(shown) > 6 {
+			first := shown[:6]
+			if slices.Contains(shown[6:], active) {
+				first = append(slices.Clone(first[:5]), active)
 			}
-		} else {
-			first := palettes[:5]
-			extra := active != "" && !slices.ContainsFunc(first, func(p terminalPalette) bool { return p.name == active })
-			if extra {
-				first = first[:4]
-			}
-			for _, p := range first {
-				card(p.name)
-			}
-			if extra {
-				card(active)
-			}
+			shown = first
+		}
+		for _, name := range shown {
+			card(name)
 		}
 		grid.Children(cards...)
 		caption := "显示更多调色板"
@@ -221,9 +227,10 @@ func (a *workspace) paletteSettings() *ui.Element {
 		}
 		toggle.SetText(a.tr(caption))
 	}
+	group.OnSelect(func(int) { expanded = false; refresh() })
 	toggle.OnClick(func() { expanded = !expanded; refresh() })
 	refresh()
-	return ui.Column(ui.Row(ui.Text(a.tr("调色板")).Bold().Grow(1), toggle), grid).Gap(10).FillWidth()
+	return ui.Column(ui.Row(ui.Text(a.tr("调色板")).Bold().Grow(1), group, toggle).Gap(8), grid).Gap(10).FillWidth()
 }
 
 func (a *workspace) terminalFontDialog(saved func()) {

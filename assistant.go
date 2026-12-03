@@ -468,7 +468,7 @@ func (a *workspace) showChat() {
 		var blocks []*ui.Element
 		for _, m := range a.aiChat {
 			if m.Role == "user" {
-				card := ui.Card(ui.WrappedText(m.Content).FillWidth()).Padding(10).FillWidth()
+				card := ui.Card(ui.WrappedText(m.Content).SelectableText().FillWidth()).Padding(10).FillWidth()
 				for _, im := range m.Images {
 					card.Append(ui.WrappedText(im.Name).Muted())
 				}
@@ -561,8 +561,8 @@ func (a *workspace) showChat() {
 		a.aiPaneContext()
 		feedback("")
 		started := time.Now()
-		partial := ui.WrappedText("").FillWidth()
-		view.Append(ui.WrappedText(prompt).Muted().FillWidth(), partial)
+		partial := ui.WrappedText("").SelectableText().FillWidth()
+		view.Append(ui.WrappedText(prompt).SelectableText().Muted().FillWidth(), partial)
 		go func() {
 			if diagnostics {
 				stopSession := context.AfterFunc(target.term.ctx, cancel)

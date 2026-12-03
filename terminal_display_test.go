@@ -15,24 +15,38 @@ import (
 
 func TestDisplayPaletteAndBlinkPixels(t *testing.T) {
 	catalog := terminalPalettes()
-	if len(catalog) != 45 {
+	const originalPaletteCount = 45
+	if len(catalog) != originalPaletteCount+45 {
 		t.Fatal("palette count", len(catalog))
 	}
 	seen := make(map[string]bool)
+	originals := 0
 	for _, p := range catalog {
 		if p.name == "" || seen[p.name] || p.light.ink == p.light.paper || p.dark.ink == p.dark.paper {
 			t.Fatal("invalid palette", p.name)
 		}
-		for _, variant := range []terminalColors{p.light, p.dark} {
-			colors := make(map[[3]uint8]bool)
-			for index, rgb := range variant.ansi {
-				if colors[rgb] {
-					t.Fatalf("%s repeats ANSI color %d", p.name, index)
+		// Some classic palettes intentionally reuse an ANSI color for bright text.
+		if !p.classic {
+			originals++
+			for _, variant := range []terminalColors{p.light, p.dark} {
+				colors := make(map[[3]uint8]bool)
+				for index, rgb := range variant.ansi {
+					if colors[rgb] {
+						t.Fatalf("%s repeats ANSI color %d", p.name, index)
+					}
+					colors[rgb] = true
 				}
-				colors[rgb] = true
 			}
 		}
 		seen[p.name] = true
+	}
+	if originals != originalPaletteCount {
+		t.Fatal("original palette count", originals)
+	}
+	for _, name := range []string{"3024", "Ubuntu", "Windows Terminal", "MacOS Terminal", "Rosé Pine Dawn", "XTerm"} {
+		if !seen[name] || displayColors(name, ui.Dark) == displayColors("", ui.Dark) {
+			t.Fatal("missing classic palette", name)
+		}
 	}
 	p := displayColors("潮汐", ui.Light)
 	if p == displayColors("", ui.Light) || displayColors("潮汐", ui.Dark).paper == p.paper || displayColors("retired-palette", ui.Light) != displayColors("", ui.Light) {
@@ -115,7 +129,30 @@ func TestTerminalSettingsControls(t *testing.T) {
 	if a.page != "terminal-settings" {
 		t.Fatal(a.page)
 	}
-	press("Tidal Pool")
+	selectPaletteGroup := func(index string) {
+		t.Helper()
+		group := host.node("调色板类别")
+		if group.ID == 0 {
+			t.Fatal("palette collection selector is missing")
+		}
+		view.Event(fego.Event{Kind: fego.AccessAction, AccessID: group.ID, Action: "select", Text: index})
+		frame()
+	}
+	selectPaletteGroup("1")
+	press("Ubuntu")
+	if a.cfg.Terminal.Palette != "Ubuntu" {
+		t.Fatal("featured classic palette could not be selected")
+	}
+	a.terminalSettings()
+	frame()
+	if host.node("调色板类别").Value != "经典" {
+		t.Fatal("settings did not open to the selected palette's collection")
+	}
+	selectPaletteGroup("0")
+	if a.cfg.Terminal.Palette != "Ubuntu" {
+		t.Fatal("browsing original palettes changed the applied palette")
+	}
+	press("潮汐")
 	press("增大行间距")
 	press("增大列间距")
 	press("使用系统字体")
@@ -177,11 +214,11 @@ func TestTerminalSettingsControls(t *testing.T) {
 		frame()
 	}
 	scroll(740)
-	press("Midnight Passage")
+	press("子夜航线")
 	scroll(-740)
 	press("显示较少调色板")
 	cfg, err = loadSettings()
-	if err != nil || cfg.Terminal.Palette != "子夜航线" || host.node("Midnight Passage").ID == 0 {
+	if err != nil || cfg.Terminal.Palette != "子夜航线" || host.node("子夜航线").ID == 0 {
 		t.Fatalf("expanded palette selection not retained: %v", err)
 	}
 	colors := displayColors(cfg.Terminal.Palette, ui.Light)
@@ -203,6 +240,35 @@ func TestTerminalSettingsControls(t *testing.T) {
 	}
 	if !host.node("减小行间距").Disabled || a.cfg.Terminal.LineSpacing != 10 {
 		t.Fatal("spacing minimum")
+	}
+}
+
+func TestFeaturedPaletteNames(t *testing.T) {
+	for _, test := range []struct{ language, original string }{
+		{"zh-CN", "潮汐"}, {"zh-TW", "潮汐"}, {"en", "Tidal Pool"},
+	} {
+		t.Run(test.language, func(t *testing.T) {
+			a := &workspace{cfg: Settings{Language: test.language}}
+			doc := ui.View(a.paletteSettings())
+			host := &historyTestHost{Tester: &ui.Tester{Document: doc, Width: 860, Height: 530, Scale: 1}}
+			view := doc.Mount(host)
+			defer view.Close()
+			view.Event(fego.Event{Kind: fego.Paint})
+			if host.node(test.original).Bounds.Empty() || host.node("Ubuntu").ID != 0 {
+				t.Fatal("opening the default group should show localized original palettes")
+			}
+			group := host.node(a.tr("调色板类别"))
+			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: group.ID, Action: "select", Text: "1"})
+			view.Event(fego.Event{Kind: fego.Paint})
+			for _, name := range []string{"3024", "Ubuntu", "Windows Terminal", "MacOS Terminal"} {
+				if host.node(name).Bounds.Empty() {
+					t.Fatalf("classic group is missing %q", name)
+				}
+			}
+			if host.node(test.original).ID != 0 {
+				t.Fatal("classic group still shows original palettes")
+			}
+		})
 	}
 }
 

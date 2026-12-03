@@ -154,7 +154,7 @@ func (a *workspace) resumeChat(c savedChat) {
 		blocks := []*ui.Element{ui.Text(a.tr("未找到对应的模型服务商")).Muted()}
 		for _, turn := range c.Turns {
 			if turn.Role == "user" {
-				blocks = append(blocks, ui.WrappedText(turn.Content).FillWidth())
+				blocks = append(blocks, ui.WrappedText(turn.Content).SelectableText().FillWidth())
 			} else {
 				blocks = append(blocks, a.chatReply(turn))
 			}
@@ -168,7 +168,7 @@ func (a *workspace) resumeChat(c savedChat) {
 
 // Usage and elapsed time belong to this reply, including after reopening a chat.
 func (a *workspace) chatReply(turn chatTurn) *ui.Element {
-	reply := ui.WrappedMarkdown(turn.Content, nil).FillWidth()
+	reply := ui.WrappedMarkdown(turn.Content, nil).SelectableText().FillWidth()
 	var details []string
 	if u := turn.Usage; u != nil {
 		details = append(details, a.trf("Token用量 · 输入%d · 输出%d", u.Input, u.Output))
