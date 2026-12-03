@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/shape"
 	x "github.com/jezek/xgb/xproto"
 	"github.com/zatxm/fego/v26/ui"
 	"go.uber.org/zap"
@@ -13,9 +14,10 @@ import (
 
 // Fego owns the top-level window. Remote desktop surfaces use X11 children.
 type desktop struct {
-	c            *xgb.Conn
-	root, window x.Window
-	stateAtom    x.Atom
+	c                            *xgb.Conn
+	root, window                 x.Window
+	stateAtom                    x.Atom
+	shapeChecked, shapeSupported bool
 }
 
 func openDesktop(title string) (*desktop, error) {
@@ -163,6 +165,44 @@ func (a *workspace) newDisplay(t *tab) (*surface, error) {
 	return s, nil
 }
 func (s *surface) paint(*ui.Painter) {}
+
+// The remote desktop is a child window. Leave the parent visible where the
+// progress card overlaps it without resizing the remote framebuffer.
+func (s *surface) clipAppOverlay(overlay image.Rectangle) {
+	hole := overlay.Intersect(s.geometry).Sub(s.geometry.Min)
+	size := s.geometry.Size()
+	if hole == s.overlayClip && (hole.Empty() || size == s.overlayClipSize) {
+		return
+	}
+	s.overlayClip, s.overlayClipSize = hole, size
+	if !s.d.shapeChecked {
+		s.d.shapeChecked = true
+		s.d.shapeSupported = shape.Init(s.d.c) == nil
+	}
+	if !s.d.shapeSupported {
+		return
+	}
+	if hole.Empty() {
+		shape.Mask(s.d.c, shape.SoSet, shape.SkBounding, s.window, 0, 0, 0)
+		return
+	}
+	parts := [4]image.Rectangle{
+		image.Rect(0, 0, size.X, hole.Min.Y),
+		image.Rect(0, hole.Max.Y, size.X, size.Y),
+		image.Rect(0, hole.Min.Y, hole.Min.X, hole.Max.Y),
+		image.Rect(hole.Max.X, hole.Min.Y, size.X, hole.Max.Y),
+	}
+	var clips [4]x.Rectangle
+	n := 0
+	for _, r := range parts {
+		if !r.Empty() {
+			clips[n] = x.Rectangle{X: int16(r.Min.X), Y: int16(r.Min.Y), Width: uint16(r.Dx()), Height: uint16(r.Dy())}
+			n++
+		}
+	}
+	shape.Rectangles(s.d.c, shape.SoSet, shape.SkBounding, x.ClipOrderingUnsorted, s.window, 0, 0, clips[:n])
+}
+
 func (s *surface) layout(rect image.Rectangle, show bool) {
 	if show && s.geometry != rect {
 		s.d.geometry(s.window, rect)

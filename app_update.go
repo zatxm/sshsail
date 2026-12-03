@@ -193,7 +193,7 @@ func fetchAppUpdate(ctx context.Context, client *http.Client, endpoint, current,
 	return update, nil
 }
 
-func downloadAppUpdate(ctx context.Context, client *http.Client, asset updateAsset, path string) error {
+func downloadAppUpdate(ctx context.Context, client *http.Client, asset updateAsset, path string, report func(int)) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.URL, nil)
@@ -218,7 +218,11 @@ func downloadAppUpdate(ctx context.Context, client *http.Client, asset updateAss
 	}
 	defer os.Remove(file.Name())
 	checksum := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(file, checksum), io.LimitReader(res.Body, asset.Size+1))
+	output := io.MultiWriter(file, checksum)
+	if report != nil && asset.Size > 0 {
+		output = io.MultiWriter(output, &updateDownloadProgress{total: asset.Size, report: report})
+	}
+	n, copyErr := io.Copy(output, io.LimitReader(res.Body, asset.Size+1))
 	closeErr := file.Close()
 	if err := errors.Join(copyErr, closeErr, ctx.Err()); err != nil {
 		return err
@@ -229,5 +233,28 @@ func downloadAppUpdate(ctx context.Context, client *http.Client, asset updateAss
 	if hex.EncodeToString(checksum.Sum(nil)) != asset.SHA256 {
 		return errors.New("安装包SHA-256校验失败")
 	}
-	return os.Rename(file.Name(), path)
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	if report != nil {
+		report(100)
+	}
+	return nil
+}
+
+type updateDownloadProgress struct {
+	total, received int64
+	percent         int
+	last            time.Time
+	report          func(int)
+}
+
+func (p *updateDownloadProgress) Write(data []byte) (int, error) {
+	p.received += int64(len(data))
+	percent := min(99, int(p.received*100/p.total))
+	if percent > p.percent && time.Since(p.last) >= 100*time.Millisecond {
+		p.percent, p.last = percent, time.Now()
+		p.report(percent)
+	}
+	return len(data), nil
 }

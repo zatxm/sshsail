@@ -12,6 +12,8 @@ import (
 // the X server and upload damage in bounded bands, including on XWayland.
 type surface struct {
 	visible           bool
+	overlayClip       image.Rectangle
+	overlayClipSize   image.Point
 	geometry          image.Rectangle
 	maxPayload        int
 	d                 *desktop

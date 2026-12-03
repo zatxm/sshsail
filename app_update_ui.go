@@ -30,6 +30,7 @@ type appUpdateState struct {
 	installErr   error
 	savedPath    string
 	installedExe string
+	progress     appUpdateProgress
 }
 
 func (u *appUpdateState) canCheck() bool {
@@ -224,7 +225,7 @@ func (a *workspace) startAppUpdate() {
 	u.phase, u.installErr, u.checkErr = updateDownloading, nil, nil
 	a.doc.CloseDialog()
 	a.refreshAppUpdate()
-	a.doc.ShowToast(a.tr("正在下载并校验安装包"))
+	a.update.progress.show(a.tr("正在下载并校验安装包"), a.tr("关闭"))
 	go func() {
 		dir, err := os.MkdirTemp("", "sshsail-update-*")
 		if err != nil {
@@ -232,7 +233,14 @@ func (a *workspace) startAppUpdate() {
 			return
 		}
 		path := filepath.Join(dir, target.Asset.Name)
-		if err := downloadAppUpdate(a.ctx, githubUpdateClient, target.Asset, path); err != nil {
+		report := func(percent int) {
+			a.post(func() {
+				if a.update.phase == updateDownloading {
+					a.update.progress.set(percent)
+				}
+			})
+		}
+		if err := downloadAppUpdate(a.ctx, githubUpdateClient, target.Asset, path, report); err != nil {
 			removeAppInstaller(path)
 			a.post(func() { a.appUpdateFailed(err) })
 			return
@@ -250,6 +258,8 @@ func (a *workspace) installAppUpdate(path, executable, latest string) {
 		return
 	}
 	u.phase = updateInstalling
+	u.progress.title.SetText(a.tr("正在安装更新"))
+	u.progress.set(100)
 	a.refreshAppUpdate()
 	message := a.tr("安装更新失败，可使用已下载的安装包重试。")
 	go func() {
@@ -258,6 +268,7 @@ func (a *workspace) installAppUpdate(path, executable, latest string) {
 			removeAppInstaller(path)
 		}
 		a.post(func() {
+			u.progress.hide()
 			if err != nil {
 				a.appUpdateFailed(err)
 			} else if quit {
@@ -285,6 +296,7 @@ func (a *workspace) restartAfterUpdate() {
 
 func (a *workspace) appUpdateFailed(err error) {
 	u := &a.update
+	u.progress.hide()
 	u.phase, u.installErr = updateIdle, err
 	zap.L().Warn("应用更新失败", zap.Error(err))
 	a.refreshAppUpdate()

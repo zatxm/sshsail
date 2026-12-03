@@ -25,7 +25,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1202.195952"
+var version = "26.1203.095755"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
@@ -480,6 +480,9 @@ func (a *workspace) Event(e fego.Event) {
 		a.view.Event(e)
 		return
 	}
+	if a.handleAppUpdateProgressPointer(e) {
+		return
+	}
 	// A repeated sidebar click must also leave keyboard focus in the current control.
 	if e.Kind == fego.PointerDown && e.Button == 1 && a.rail.Bounds().W > 0 {
 		_, _, scale := a.w.Size()
@@ -509,7 +512,8 @@ func (a *workspace) Event(e fego.Event) {
 		return
 	}
 	uiPointer := false
-	if a.uiTyping || a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() {
+	if a.uiTyping || a.update.progress.shown && a.update.progress.card.ContainsFocus() ||
+		a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() {
 		switch e.Kind {
 		case fego.KeyDown, fego.KeyUp, fego.Text, fego.TextEdit, fego.TextSelection:
 			if e.Kind == fego.KeyDown && (e.Control || e.Super) &&
@@ -621,7 +625,8 @@ func (a *workspace) build() {
 	a.aiRow = ui.Row(sessions, a.aiPane).Gap(0).Grow(1).FillWidth().Clip()
 	right := ui.Column(a.bar, ui.Separator(), a.aiRow, a.footer).Gap(0).Grow(1).FillHeight()
 	a.hostPanel = ui.Box().Width(0).FillHeight().Clip().Hidden(true)
-	a.doc = ui.View(ui.Row(a.rail, rule(), a.hostPanel, right).Gap(0).Fill())
+	content := ui.Row(a.rail, rule(), a.hostPanel, right).Gap(0).Fill()
+	a.doc = ui.View(ui.Stack(content, a.buildAppUpdateProgress()).AlignItems(ui.End).Justify(ui.End).Fill())
 	a.updateTerminalFont()
 	a.applyTheme()
 }
@@ -995,6 +1000,7 @@ func (a *workspace) layoutTerminal() {
 		next.remote.resizeView()
 	}
 	next.remote.surface.layout(rect, true)
+	next.remote.surface.clipAppOverlay(a.update.progress.bounds(scale))
 	next.visible = true
 	a.visibleRemote = next
 }

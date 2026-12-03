@@ -34,6 +34,7 @@ type surface struct {
 
 func (s *surface) close()                           { s.frame = nil }
 func (s *surface) layout(_ image.Rectangle, _ bool) {}
+func (s *surface) clipAppOverlay(image.Rectangle)   {}
 func (s *surface) Resize(w, h int) {
 	size := image.Pt(w, h)
 	if size == s.size {

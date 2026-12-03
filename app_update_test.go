@@ -79,8 +79,13 @@ func TestAppUpdateDownloadVerifiesBeforeReplacing(t *testing.T) {
 		t.Fatal(err)
 	}
 	asset := updateAsset{URL: server.URL, Size: int64(len(payload)), SHA256: strings.Repeat("0", 64)}
-	if err := downloadAppUpdate(t.Context(), server.Client(), asset, path); err == nil {
+	var progress []int
+	report := func(percent int) { progress = append(progress, percent) }
+	if err := downloadAppUpdate(t.Context(), server.Client(), asset, path, report); err == nil {
 		t.Fatal("checksum mismatch was accepted")
+	}
+	if len(progress) == 0 || progress[len(progress)-1] >= 100 {
+		t.Fatalf("failed download reported invalid progress: %v", progress)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "existing installer" {
 		t.Fatalf("download replaced the old file on failure: %q, %v", got, err)
@@ -90,8 +95,17 @@ func TestAppUpdateDownloadVerifiesBeforeReplacing(t *testing.T) {
 		t.Fatalf("download left temporary files: %v, %v", entries, err)
 	}
 	asset.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
-	if err := downloadAppUpdate(t.Context(), server.Client(), asset, path); err != nil {
+	progress = nil
+	if err := downloadAppUpdate(t.Context(), server.Client(), asset, path, report); err != nil {
 		t.Fatal(err)
+	}
+	if len(progress) < 2 || progress[len(progress)-1] != 100 {
+		t.Fatalf("verified download progress: %v", progress)
+	}
+	for i := 1; i < len(progress); i++ {
+		if progress[i] <= progress[i-1] {
+			t.Fatalf("download progress regressed: %v", progress)
+		}
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != payload {
 		t.Fatalf("verified download contents %q, %v", got, err)
@@ -123,5 +137,30 @@ func TestAppUpdatePromptShowsAfterAnotherDialog(t *testing.T) {
 	a.doc.CloseDialog()
 	if a.currentDialog() != nil || a.update.phase != updateIdle || a.update.release.Asset.Name == "" {
 		t.Fatal("dismissing the update lost the offer or started installation")
+	}
+}
+
+func TestAppUpdateProgressCanBeDismissedDuringDownload(t *testing.T) {
+	a := &workspace{update: appUpdateState{phase: updateDownloading}}
+	layer := a.buildAppUpdateProgress()
+	host := ui.NewTester(ui.Stack(ui.Box().Fill(), layer).AlignItems(ui.End).Justify(ui.End).Fill(), 1120, 675)
+	defer host.Close()
+
+	progress := &a.update.progress
+	progress.show("正在下载并校验安装包", "关闭")
+	progress.set(62)
+	host.Step()
+	if progress.bar.Value() != .62 || progress.percent.Text() != "62%" {
+		t.Fatal("progress bar and percentage do not reflect the download")
+	}
+	card := progress.card.Bounds()
+	if card.W <= 0 || card.W >= 300 || card.X+card.W != 1120-14 || card.Y+card.H != 675-14 {
+		t.Fatalf("download popup has unexpected bounds: %+v", card)
+	}
+	closeButton := progress.close.Bounds()
+	host.Click(closeButton.X+closeButton.W/2, closeButton.Y+closeButton.H/2)
+	progress.set(84)
+	if progress.shown || a.update.phase != updateDownloading {
+		t.Fatal("closing the progress popup altered the download")
 	}
 }
