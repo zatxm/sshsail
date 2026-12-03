@@ -273,6 +273,9 @@ func (c *Client) startTLS(version uint16) error {
 }
 
 func (c *Client) authenticate(version int, wireVersion uint16) error {
+	if err := c.credentials(); err != nil {
+		return err
+	}
 	run := func() error {
 		c.setState(StateCredSSPAuth)
 		authenticate := nla.Authenticate
@@ -305,5 +308,21 @@ func (c *Client) authenticate(version int, wireVersion uint16) error {
 
 func canRetryCredSSP(err error) bool {
 	return err != nil && !errors.Is(err, nla.ErrCredentialsFatal) &&
-		!errors.Is(err, nla.ErrCredentialsSent) && !errors.Is(err, ErrCertificateRejected)
+		!errors.Is(err, nla.ErrCredentialsSent) && !errors.Is(err, ErrCertificateRejected) &&
+		!errors.Is(err, errPasswordUnavailable)
+}
+
+var errPasswordUnavailable = errors.New("RDP password unavailable")
+
+// credentials fills an empty password from AskPassword on first use.
+func (c *Client) credentials() error {
+	if c.opts.Password != "" || c.opts.AskPassword == nil {
+		return nil
+	}
+	password, err := c.opts.AskPassword()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errPasswordUnavailable, err)
+	}
+	c.opts.Password, c.opts.AskPassword = password, nil
+	return nil
 }

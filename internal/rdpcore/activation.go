@@ -50,6 +50,9 @@ func (c *Client) securityExchange() (err error) {
 }
 
 func (c *Client) sendClientInfo() error {
+	if err := c.credentials(); err != nil {
+		return err
+	}
 	o := c.opts
 	info := sec.ClientInfo{Domain: o.Domain, Username: o.Username, Password: o.Password,
 		NoAudioPlayback: o.Sound == nil, AutoReconnectCookie: c.arcCookie}

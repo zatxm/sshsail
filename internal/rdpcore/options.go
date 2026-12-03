@@ -39,6 +39,10 @@ type Options struct {
 	// VerifyCertificate runs before the authenticated login. SshSail supplies
 	// the endpoint's trust policy here because RDP commonly uses private CAs.
 	VerifyCertificate func([]byte) error
+	// AskPassword supplies the password when Password is empty. The client
+	// calls it once, after the server certificate is accepted and before the
+	// password is first sent, and keeps the result for reconnects.
+	AskPassword func() (string, error)
 
 	Width, Height, Depth                  uint16
 	DesktopScaleFactor, DeviceScaleFactor uint32

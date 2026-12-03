@@ -164,18 +164,19 @@ func Open(ctx context.Context, dial desktop.Dialer, address string, o desktop.Op
 	}
 	link := &handshake{deadline: time.Now().Add(handshakeTimeout)}
 	c.Dial = link.dialer(ctx, address, dial)
-	ask := func() error {
-		if c.Password != "" {
-			return nil
-		}
-		var err error
-		c.Password, err = o.AskPassword()
-		return err
-	}
 	if o.StandardSecurity {
 		c.Security = rdpcore.SecurityStandard
-		if err := ask(); err != nil {
-			return nil, err
+	}
+	// The client keeps its own copy of these options; it asks for the password
+	// itself, after the certificate is trusted, so the answer reaches the login.
+	if o.AskPassword != nil {
+		c.AskPassword = func() (string, error) {
+			link.timeout(time.Time{})
+			defer func() { link.timeout(time.Now().Add(handshakeTimeout)) }()
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			return o.AskPassword()
 		}
 	}
 	c.VerifyCertificate = func(der []byte) error {
@@ -186,10 +187,7 @@ func Open(ctx context.Context, dial desktop.Dialer, address string, o desktop.Op
 				return err
 			}
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return ask()
+		return ctx.Err()
 	}
 	client, err := rdpcore.NewClient(c)
 	if err != nil {
