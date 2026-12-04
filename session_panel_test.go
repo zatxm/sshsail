@@ -571,6 +571,9 @@ func TestControlPanelStaysOpenAcrossNavigation(t *testing.T) {
 		v.Event(fego.Event{Kind: fego.Paint})
 	}
 	a.toggleControlSection(snippetSection)
+	if !a.snippetsExpanded || !a.hostsCollapsed {
+		t.Fatal("selecting quick commands should fold the hosts section")
+	}
 	a.controlQueries[snippetSection] = "needle"
 	a.toggleControlSection(snippetSection)
 	if !a.hostPanelOpen || a.controlQueries[snippetSection] != "needle" || !a.snippetsExpanded {
@@ -587,9 +590,13 @@ func TestControlPanelStaysOpenAcrossNavigation(t *testing.T) {
 	if !a.notesExpanded || a.controlQueries[snippetSection] != "needle" {
 		t.Fatal("same notes item reset the notes search")
 	}
+	a.keysExpanded, a.snippetsExpanded = true, true
 	a.toggleControlSection(hostSection)
 	if a.panelSection != hostSection || a.controlQueries[hostSection] != "" || a.controlQueries[snippetSection] != "needle" || !a.hostPanelOpen {
 		t.Fatal("different sidebar item did not switch sections")
+	}
+	if a.hostsCollapsed || a.keysExpanded || a.snippetsExpanded || a.notesExpanded {
+		t.Fatal("selecting hosts should leave only the hosts section expanded")
 	}
 	a.openSettings()
 	frame()

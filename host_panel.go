@@ -49,20 +49,20 @@ func (a *workspace) toggleControlSection(section controlKind) {
 	if a.hostPanelOpen && a.panelSection == section {
 		return
 	}
-	a.setFilesExpanded(false)
-	a.panelSection = section
-	switch section {
-	case notesSection:
+	if section == notesSection {
 		if a.openPanelNotes() == nil {
 			return
 		}
-	case hostSection:
-		a.hostsCollapsed = false
-	case keySection:
-		a.keysExpanded = true
+	} else {
+		a.setFilesExpanded(false)
+	}
+	a.panelSection = section
+	a.hostsCollapsed = section != hostSection
+	a.keysExpanded = section == keySection
+	a.snippetsExpanded = section == snippetSection
+	a.notesExpanded = section == notesSection
+	if a.keysExpanded {
 		a.reloadControlKeys()
-	case snippetSection:
-		a.snippetsExpanded = true
 	}
 	if a.hostPanelOpen {
 		a.refreshRail()
