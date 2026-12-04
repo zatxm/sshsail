@@ -34,7 +34,7 @@ func TestLocalTitleOverride(t *testing.T) {
 	}
 	edit("")
 	a.endTitleEdit(true)
-	if local.displayTitle() != "sleep 1 — /tmp" {
+	if local.displayTitle() != "/tmp — sleep 1" {
 		t.Fatal("lost latest automatic title", local.displayTitle())
 	}
 	edit(local.displayTitle())

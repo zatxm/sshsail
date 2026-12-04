@@ -5,11 +5,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/zatxm/fego/v26/ui"
 )
@@ -27,15 +27,27 @@ func displayDirectory(path string) string {
 }
 
 func commandTitle(args []string) string {
+	const limit = 128
 	var b strings.Builder
-	for i, arg := range args {
-		if i > 0 {
+	for _, arg := range args {
+		// Process names rewritten in place can leave NUL padding in argv.
+		arg = strings.TrimSpace(arg)
+		if arg == "" {
+			continue
+		}
+		if b.Len() != 0 {
 			b.WriteByte(' ')
 		}
-		if arg == "" || strings.IndexFunc(arg, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '"' }) >= 0 {
-			arg = strconv.Quote(arg)
+		for _, r := range arg {
+			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+				r = ' '
+			}
+			if b.Len()+utf8.RuneLen(r) > limit {
+				b.WriteRune('…')
+				return b.String()
+			}
+			b.WriteRune(r)
 		}
-		b.WriteString(arg)
 	}
 	return b.String()
 }
@@ -91,7 +103,11 @@ func (t *terminalTab) updateLocalTitle(dir, command string) {
 		return r
 	}, displayDirectory(t.localDir))
 	if command != "" {
-		title = command + " — " + title
+		if title == "" {
+			title = command
+		} else {
+			title += " — " + command
+		}
 	}
 	if title == "" || title == t.tab.title {
 		return

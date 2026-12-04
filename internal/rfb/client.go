@@ -239,8 +239,8 @@ func (c *Client) Run(sink Sink) error {
 		c.mu.Lock()
 		c.running, c.requested = false, false
 		c.stopRetry()
-		c.mu.Unlock()
 		c.decoder.close()
+		c.mu.Unlock()
 	}()
 	if err != nil {
 		return err

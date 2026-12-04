@@ -75,10 +75,12 @@ func Open(ctx context.Context, dial desktop.Dialer, address string, opts desktop
 func (s *Session) listen() {
 	err := s.connection.Run(s)
 	s.connection.Close()
+	s.Frame.Release()
 	s.mu.Lock()
 	if !s.stopping {
 		s.result = err
 	}
+	s.text = nil
 	s.mu.Unlock()
 	close(s.done)
 	s.changed()

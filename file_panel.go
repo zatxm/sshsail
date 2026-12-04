@@ -143,6 +143,10 @@ func (a *workspace) closeFiles(b *browser) {
 			a.updateFileSlot()
 		}
 	}
+	if b.list != nil {
+		b.list.SetOptions(ui.VirtualListOptions{})
+	}
+	b.entries, b.shown, b.drawn = nil, nil, nil
 }
 
 func (a *workspace) setFilesExpanded(open bool) {
@@ -193,7 +197,17 @@ func (a *workspace) updateFileSlot() {
 }
 
 func (b *browser) receive() {
-	for r := range b.worker.Results() {
+	for {
+		var r sftpclient.Result
+		select {
+		case <-b.ctx.Done():
+			return
+		case result, ok := <-b.worker.Results():
+			if !ok {
+				return
+			}
+			r = result
+		}
 		done := make(chan struct{})
 		if !b.app.app.Post(func() {
 			defer close(done)

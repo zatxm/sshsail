@@ -65,6 +65,8 @@ type terminalTab struct {
 	command                                              string
 	shellBusy, shellMarkers, editingLine, promptAdvanced bool
 	lastPrompt                                           string
+	completion                                           *terminalCompletion
+	redactCompletionOutput                               bool
 	clicks                                               int
 	lastPaint                                            time.Time
 	timer                                                *time.Timer
@@ -171,7 +173,12 @@ func (t *terminalTab) feedRemote(b []byte) {
 	t.feed(b)
 }
 func (t *terminalTab) feed(b []byte) {
-	t.capture(terminalRecordingOutput, b)
+	if !t.redactCompletionOutput {
+		t.capture(terminalRecordingOutput, b)
+	} else if i := bytes.IndexByte(b, '\n'); i >= 0 {
+		t.redactCompletionOutput = false
+		t.capture(terminalRecordingOutput, b[i:])
+	}
 	wasReady, pasteBefore := t.canSendSnippet(), t.screen.Modes().BracketedPaste
 	generation := t.screen.BufferGeneration()
 	t.screen.Write(b)
@@ -180,6 +187,7 @@ func (t *terminalTab) feed(b []byte) {
 		t.selected = false
 	}
 	t.noteOutput(b, pasteBefore)
+	t.completionOutput()
 	t.syncSendAction(wasReady)
 	t.repaint(false)
 }
@@ -255,6 +263,7 @@ func (t *terminalTab) connectNetwork(p Profile) {
 	}
 }
 func (t *terminalTab) finish(err error) {
+	t.hideCompletion()
 	if err == nil {
 		t.a.removeTab(t.tab)
 		return
@@ -286,6 +295,8 @@ func (t *terminalTab) finish(err error) {
 	t.feed([]byte("\r\n" + t.a.tr(message) + "\r\n" + t.a.tr("按回车关闭标签页。") + "\r\n"))
 }
 func (t *terminalTab) close() {
+	t.hideCompletion()
+	t.completion = nil
 	t.endSelectionDrag()
 	if t.cancelLines != nil {
 		t.cancelLines()
@@ -297,33 +308,50 @@ func (t *terminalTab) close() {
 	}
 	if t.link != nil {
 		t.link.close()
+		t.link = nil
+	}
+	if t.panel != nil {
+		t.panel.Children()
+	}
+	t.rows, t.decoded, t.cellText = nil, nil, nil
+	if t.screen != nil {
+		reclaimReleasedMemory(t.screen.ClearScrollback())
 	}
 }
 func (t *terminalTab) active() bool       { return t.a.active == t.tab && t.a.page == "" && !t.a.closed }
 func (t *terminalTab) send(b []byte) bool { return t.writeInput(b, true) }
 func (t *terminalTab) writeInput(b []byte, userInput bool) bool {
+	if !t.queueInput(b) {
+		return false
+	}
+	if userInput {
+		ready := t.canSendSnippet()
+		if t.a != nil && t.a.cfg.Terminal.Completion {
+			t.completionInput(b)
+		}
+		t.noteInput(b)
+		t.syncSendAction(ready)
+	}
+	t.capture(terminalRecordingInput, b)
+	if t.titleWake != nil && (bytes.ContainsAny(b, "\r\n\x03\x1a") || t.ended) {
+		select {
+		case t.titleWake <- struct{}{}:
+		default:
+		}
+	}
+	return true
+}
+
+func (t *terminalTab) queueInput(b []byte) bool {
 	if len(b) == 0 || t.link == nil {
 		return false
 	}
-	input := b
 	if t.decoder != nil {
 		b = charset.EncodeInput(b, t.decoder.Name())
 	}
 	if !t.link.send(b) {
 		t.a.notice("输入缓冲区已满")
 		return false
-	}
-	if userInput {
-		ready := t.canSendSnippet()
-		t.noteInput(input)
-		t.syncSendAction(ready)
-	}
-	t.capture(terminalRecordingInput, input)
-	if t.titleWake != nil && (bytes.ContainsAny(b, "\r\n\x03\x1a") || t.ended) {
-		select {
-		case t.titleWake <- struct{}{}:
-		default:
-		}
 	}
 	return true
 }
@@ -673,6 +701,14 @@ func (t *terminalTab) drawRow(p *ui.Painter, y int) {
 			p.Rect(ui.Rect{X: x, Y: cellH - 2, W: float32(cellW), H: 2}, cursorInk)
 		}
 	}
+	if s := t.completion; s != nil && s.ghost != "" && cursor == s.cursor && cursor.Y == y {
+		x := float32((cursor.X - t.firstColumn) * cellW)
+		dim := ui.RGB(uint8((uint16(ink.R)+uint16(paper.R))/2), uint8((uint16(ink.G)+uint16(paper.G))/2), uint8((uint16(ink.B)+uint16(paper.B))/2))
+		if blockColumn == cursor.X {
+			p.Rect(ui.Rect{X: x, W: float32(cellW), H: cellH}, paper)
+		}
+		p.Label(s.ghost, x+face.left, face.top, face.pixels, dim, false)
+	}
 }
 func (t *terminalTab) handle(e fego.Event) bool {
 	switch e.Kind {
@@ -704,6 +740,9 @@ func (t *terminalTab) handle(e fego.Event) bool {
 		return true
 	case fego.KeyDown, fego.KeyUp:
 		t.pending = term.KeyEvent{}
+		if t.completionKey(e) {
+			return true
+		}
 		down := e.Kind == fego.KeyDown
 		if t.ended {
 			if down && e.Key == "Enter" {
@@ -815,7 +854,11 @@ func (t *terminalTab) contextMenu() []ui.MenuItem {
 		{Label: t.a.tr("复制"), Disabled: !t.selected, Action: t.copySelection},
 		{Label: t.a.tr("粘贴"), Disabled: t.ended, Action: t.pasteClipboard},
 		local, files,
-		{Label: t.a.tr("清除滚动历史"), Action: func() { t.screen.ClearScrollback(); t.selected = false; t.repaint(true) }},
+		{Label: t.a.tr("清除滚动历史"), Action: func() {
+			reclaimReleasedMemory(t.screen.ClearScrollback())
+			t.selected = false
+			t.repaint(true)
+		}},
 		{Label: t.a.tr("新建本地终端"), Action: func() { t.a.openTerm(nil) }},
 		{Label: t.a.tr("关闭标签页"), Action: func() { t.a.removeTab(t.tab) }},
 	}

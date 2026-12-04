@@ -81,11 +81,13 @@ func (t *Terminal) Scroll(delta int) bool {
 	return false
 }
 
-func (t *Terminal) ClearScrollback() {
-	if t.histCount > 0 || t.view > 0 {
+func (t *Terminal) ClearScrollback() int {
+	released := t.histBytes
+	if t.hist != nil || t.histSpare != nil || t.view > 0 {
 		t.clearHistory()
 		t.version++
 	}
+	return released
 }
 
 // ClearScreen retains the active input row and its cursor column. An

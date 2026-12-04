@@ -19,8 +19,8 @@ type decoder struct {
 func (d *decoder) close() {
 	if d.zip != nil {
 		_ = d.zip.Close()
-		d.zip = nil
 	}
+	*d = decoder{}
 }
 func buffer(b *[]byte, n int) []byte {
 	if cap(*b) < n {

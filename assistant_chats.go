@@ -65,7 +65,7 @@ func editChats(fn func([]savedChat) ([]savedChat, error)) error {
 	}
 	return writeAtomic(f, bytes.NewReader(b))
 }
-func (a *workspace) nameChat(c savedChat, refresh func()) {
+func (a *workspace) nameChat(c chatSummary, refresh func()) {
 	title := ui.TextInput(c.Title).FloatingLabel(a.tr("对话名称"))
 	msg := ui.Text("").Muted()
 	save := func() {
@@ -74,15 +74,12 @@ func (a *workspace) nameChat(c savedChat, refresh func()) {
 			msg.SetText(a.tr("请输入名称"))
 			return
 		}
-		next := c
-		next.Title = s
-		next.Updated = time.Now().UTC()
 		e := editChats(func(l []savedChat) ([]savedChat, error) {
 			i := slices.IndexFunc(l, func(v savedChat) bool { return v.ID == c.ID })
 			if i < 0 || !l[i].Updated.Equal(c.Updated) {
 				return l, errors.New("本机数据已更改，请重试")
 			}
-			l[i] = next
+			l[i].Title, l[i].Updated = s, time.Now().UTC()
 			return l, nil
 		})
 		if e != nil {
@@ -98,12 +95,11 @@ func (a *workspace) nameChat(c savedChat, refresh func()) {
 func (a *workspace) savedChats() { a.chatHistory(1) }
 
 func (a *workspace) chatHistory(initial int) {
-	chats, e := readChats(chatFile())
+	chats, e := chatSummaries(a.ctx, chatFile())
 	if e != nil {
 		a.notice(e.Error())
 		return
 	}
-	slices.SortStableFunc(chats, func(x, y savedChat) int { return y.Updated.Compare(x.Updated) })
 	list := ui.Column().FillWidth().Gap(8)
 	const pageSize = 12
 	var render func(int)
@@ -117,7 +113,12 @@ func (a *workspace) chatHistory(initial int) {
 		start := (page - 1) * pageSize
 		for _, c := range chats[start:min(start+pageSize, len(chats))] {
 			open := func() {
-				a.resumeChat(c)
+				chat, err := readSavedChat(a.ctx, chatFile(), c.ID)
+				if err != nil {
+					a.notice(err.Error())
+					return
+				}
+				a.resumeChat(chat)
 			}
 			del := func() {
 				a.showDialog(a.deleteDialog(a.trf("对话「%s」", c.Title), nil, a.deleteButton(func() {
@@ -243,6 +244,39 @@ func scanChats(ctx context.Context, file string, visit func(json.RawMessage) (bo
 	return err
 }
 
+func chatSummaries(ctx context.Context, file string) ([]chatSummary, error) {
+	var chats []chatSummary
+	err := scanChats(ctx, file, func(raw json.RawMessage) (bool, error) {
+		var summary chatSummary
+		if err := json.Unmarshal(raw, &summary); err != nil {
+			return false, err
+		}
+		summary.search = strings.ToLower(summary.Title)
+		chats = append(chats, summary)
+		return false, nil
+	})
+	slices.SortStableFunc(chats, func(x, y chatSummary) int { return y.Updated.Compare(x.Updated) })
+	return chats, err
+}
+
+func readSavedChat(ctx context.Context, file, id string) (savedChat, error) {
+	var chat savedChat
+	err := scanChats(ctx, file, func(raw json.RawMessage) (bool, error) {
+		var header struct{ ID string }
+		if err := json.Unmarshal(raw, &header); err != nil {
+			return false, err
+		}
+		if header.ID != id {
+			return false, nil
+		}
+		return true, json.Unmarshal(raw, &chat)
+	})
+	if err == nil && chat.ID == "" {
+		err = errors.New("本机数据已更改，请重试")
+	}
+	return chat, err
+}
+
 type chatHistoryPopup struct {
 	anchor, card *ui.Element
 	cancel       context.CancelFunc
@@ -326,27 +360,14 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 		id := entries[matches[i]].ID
 		loading.Hidden(false).Busy(true)
 		go func() {
-			var chat savedChat
-			err := scanChats(ctx, chatFile(), func(raw json.RawMessage) (bool, error) {
-				var header struct{ ID string }
-				if err := json.Unmarshal(raw, &header); err != nil {
-					return false, err
-				}
-				if header.ID != id {
-					return false, nil
-				}
-				return true, json.Unmarshal(raw, &chat)
-			})
+			chat, err := readSavedChat(ctx, chatFile(), id)
 			a.post(func() {
 				if ctx.Err() != nil {
 					return
 				}
 				opening = false
 				loading.Busy(false).Hidden(true)
-				if err != nil || chat.ID == "" {
-					if err == nil {
-						err = errors.New("本机数据已更改，请重试")
-					}
+				if err != nil {
 					message.SetText(a.tr(err.Error())).Hidden(false)
 					return
 				}
@@ -409,17 +430,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 				return
 			}
 		}
-		var records []chatSummary
-		err := scanChats(ctx, chatFile(), func(raw json.RawMessage) (bool, error) {
-			var h chatSummary
-			if err := json.Unmarshal(raw, &h); err != nil {
-				return false, err
-			}
-			h.search = strings.ToLower(h.Title)
-			records = append(records, h)
-			return false, nil
-		})
-		slices.SortStableFunc(records, func(x, y chatSummary) int { return y.Updated.Compare(x.Updated) })
+		records, err := chatSummaries(ctx, chatFile())
 		a.post(func() {
 			if ctx.Err() != nil {
 				return

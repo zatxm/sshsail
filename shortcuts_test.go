@@ -10,6 +10,41 @@ import (
 	"github.com/zatxm/sshsail/internal/term"
 )
 
+func TestCompletionSettingsPlacement(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
+	a.build()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1000, Height: 900, Scale: 1}}
+	view := a.doc.Mount(h)
+	defer view.Close()
+	a.terminalSettings()
+	view.Event(fego.Event{Kind: fego.Paint})
+	terminalHeading := h.node("命令补全")
+	switches := 0
+	for _, node := range h.nodes {
+		if node.Role == "switch" && node.Label == "命令补全" {
+			switches++
+			if terminalHeading.Bounds.Empty() || terminalHeading.Bounds.Min.Y >= node.Bounds.Min.Y {
+				t.Fatal("terminal settings should have a command completion heading above the switch")
+			}
+		}
+	}
+	if switches != 1 || h.node("接受整条内联建议").ID != 0 {
+		t.Fatal("terminal settings should only contain one command completion switch")
+	}
+	a.shortcutSettings()
+	view.Event(fego.Event{Kind: fego.Paint})
+	if h.node("修改「切换命令补全」的快捷键").Role != "button" {
+		t.Fatal("the editable completion toggle should appear among the existing shortcuts")
+	}
+	view.Event(fego.Event{Kind: fego.Scroll, X: 500, Y: 450, DY: 3000})
+	view.Event(fego.Event{Kind: fego.Paint})
+	heading, first, last := h.node("命令补全"), h.node("接受整条内联建议"), h.node("Shell 补全")
+	if heading.Bounds.Empty() || first.Bounds.Empty() || last.Bounds.Empty() ||
+		heading.Bounds.Min.Y >= first.Bounds.Min.Y || first.Bounds.Min.Y >= last.Bounds.Min.Y {
+		t.Fatal("a titled completion key section should follow the existing shortcuts")
+	}
+}
+
 func TestShortcutOverrideAndConflict(t *testing.T) {
 	first, second := bindings[0], bindings[1]
 	s := Settings{}

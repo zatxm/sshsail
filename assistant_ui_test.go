@@ -515,6 +515,36 @@ func TestConversationPersistenceAndHistoryScan(t *testing.T) {
 	}
 }
 
+func TestChatProgressKeepsOnePendingUpdate(t *testing.T) {
+	var progress chatProgress
+	if !progress.update("first") || progress.update("second") || progress.update("third") {
+		t.Fatal("stream updates queued multiple renders")
+	}
+	if got := progress.latest(); got != "third" {
+		t.Fatalf("render received %q instead of the latest content", got)
+	}
+	if !progress.update("next") {
+		t.Fatal("stream could not request another render")
+	}
+}
+
+func TestClosingAssistantReleasesViewAndKeepsConversation(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
+	a.cfg.Providers = []aiProvider{{ID: "example", Name: "Example", Kind: "OpenAI", Models: []string{"model"}}}
+	a.aiDraft = "draft"
+	a.aiChat = []chatTurn{{Role: "user", Content: "question"}}
+	a.build()
+	a.showChat()
+	a.closeAssistant()
+	if a.aiPaneOpen || a.aiPaneContext != nil || a.aiHistorySlot != nil || a.aiDraft != "draft" || len(a.aiChat) != 1 {
+		t.Fatal("closing the panel kept the view or discarded conversation state")
+	}
+	a.assistant()
+	if !a.aiPaneOpen || a.aiPaneContext == nil || a.aiDraft != "draft" || len(a.aiChat) != 1 {
+		t.Fatal("reopening did not restore the conversation")
+	}
+}
+
 func TestChatHistoryAnchoredInPane(t *testing.T) {
 	a := &workspace{w: &fego.Window{}, ctx: context.Background(), chatWriteDone: make(chan struct{})}
 	a.build()

@@ -15,7 +15,7 @@ import (
 // Spacing is stored in tenths so a round trip through JSON never changes a step.
 type terminalDisplay struct {
 	Palette, Family, Style              string `json:",omitempty"`
-	CustomFont                          bool   `json:",omitempty"`
+	CustomFont, Completion              bool   `json:",omitempty"`
 	Points, LineSpacing, ColumnSpacing  int    `json:",omitempty"`
 	TextBlink, CursorShape, CursorBlink string `json:",omitempty"`
 }

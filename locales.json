@@ -1,4 +1,108 @@
 {
+  "命令补全": [
+    "Command completion",
+    "指令補全"
+  ],
+  "切换命令补全": [
+    "Toggle command completion",
+    "切換指令補全"
+  ],
+  "接受整条内联建议": [
+    "Accept the full inline suggestion",
+    "接受整條內嵌建議"
+  ],
+  "接受下一个词": [
+    "Accept the next word",
+    "接受下一個詞"
+  ],
+  "选择补全候选": [
+    "Navigate suggestions",
+    "選擇補全候選"
+  ],
+  "填入补全候选": [
+    "Insert a suggestion",
+    "填入補全候選"
+  ],
+  "填入选中的候选，不执行命令。": [
+    "Insert the selected suggestion without running the command.",
+    "填入選中的候選，不執行指令。"
+  ],
+  "关闭补全列表": [
+    "Close suggestions",
+    "關閉補全清單"
+  ],
+  "Shell 补全": [
+    "Complete in the shell",
+    "Shell 補全"
+  ],
+  "关闭列表并将 Tab 交给 Shell。": [
+    "Close the list and pass Tab to the shell.",
+    "關閉清單並將 Tab 交給 Shell。"
+  ],
+  "已保存的密码": [
+    "Saved passwords",
+    "已儲存的密碼"
+  ],
+  "↑↓ 选择 · Enter 发送 · Esc 关闭": [
+    "↑↓ Select · Enter Send · Esc Close",
+    "↑↓ 選擇 · Enter 傳送 · Esc 關閉"
+  ],
+  "无法填入此密码": [
+    "Could not fill this password",
+    "無法填入此密碼"
+  ],
+  "管理软件包": [
+    "Manage packages",
+    "管理軟體套件"
+  ],
+  "刷新软件包索引": [
+    "Refresh package indexes",
+    "重新整理套件索引"
+  ],
+  "升级软件包": [
+    "Upgrade packages",
+    "升級套件"
+  ],
+  "安装软件包": [
+    "Install packages",
+    "安裝套件"
+  ],
+  "移除软件包": [
+    "Remove packages",
+    "移除套件"
+  ],
+  "搜索软件包": [
+    "Search packages",
+    "搜尋套件"
+  ],
+  "以其他用户身份运行命令": [
+    "Run a command as another user",
+    "以其他使用者身分執行指令"
+  ],
+  "编辑文件": [
+    "Edit files",
+    "編輯檔案"
+  ],
+  "回放 sudo 会话": [
+    "Replay a sudo session",
+    "重播 sudo 工作階段"
+  ],
+  "单用户登录": [
+    "Single-user login",
+    "單一使用者登入"
+  ],
+  "计算文件校验和": [
+    "Calculate file checksums",
+    "計算檔案總和檢查碼"
+  ],
+  "管理 Supervisor 服务": [
+    "Manage Supervisor services",
+    "管理 Supervisor 服務"
+  ],
+  "启动 Supervisor": [
+    "Start Supervisor",
+    "啟動 Supervisor"
+  ],
   "自动更新": [
     "Automatic updates",
     "自動更新"

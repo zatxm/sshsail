@@ -20,6 +20,9 @@ func (a *workspace) currentDialog() *ui.Element {
 
 func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
 	a.closeChatHistory()
+	if a.completionOwner != nil {
+		a.completionOwner.hideCompletion()
+	}
 	a.endTitleEdit(true)
 	a.dialogs = append(a.dialogs, modal{panel, dismissed})
 	a.presentDialog()

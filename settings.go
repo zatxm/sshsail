@@ -28,13 +28,23 @@ func (a *workspace) applyPreferences(s Settings) {
 	modelsChanged := !reflect.DeepEqual(a.cfg.Providers, s.Providers)
 	resetEmptyChat := a.cfg.defaultAIProvider() != s.defaultAIProvider() && len(a.aiChat) == 0 && a.chatID == "" && a.aiDraft == "" && len(a.aiImages) == 0 && a.aiCancel == nil
 	saveModeChanged := a.cfg.AI.savesChats() != s.AI.savesChats()
-	displayChanged := a.cfg.Terminal != s.Terminal
+	oldDisplay := a.cfg.Terminal
+	oldDisplay.Completion = s.Terminal.Completion
+	displayChanged := oldDisplay != s.Terminal
 	cursorChanged := a.cfg.Terminal.CursorBlink != s.Terminal.CursorBlink
 	if a.cfg.activeSync() != s.activeSync() {
 		a.syncStatus = ""
 		a.nextSync = time.Time{}
 	}
 	a.cfg = s
+	if !s.Terminal.Completion {
+		for _, tab := range a.tabs {
+			if tab.term != nil && tab.term.completion != nil {
+				tab.term.hideCompletion()
+				tab.term.completion = nil
+			}
+		}
+	}
 	if resetEmptyChat {
 		a.aiProviderID, a.aiModel = "", ""
 	}

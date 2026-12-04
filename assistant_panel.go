@@ -21,7 +21,7 @@ func (a *workspace) assistant() {
 	if !a.cfg.assistantAvailable() || a.aiPaneOpen && a.aiPanePage == "chat" {
 		return
 	}
-	if a.aiPanePage != "chat" {
+	if a.aiPanePage != "chat" || a.aiPaneContext == nil {
 		a.showChat()
 		return
 	}
@@ -55,8 +55,17 @@ func (a *workspace) closeAssistant() {
 	a.aiPane.Hidden(true)
 	if a.aiCancel != nil {
 		a.aiCancel()
+	} else {
+		a.releaseAssistantView()
 	}
 	a.refreshRail()
+}
+
+func (a *workspace) releaseAssistantView() {
+	a.aiGeneration++
+	a.aiPaneContext = nil
+	a.aiHistorySlot = nil
+	a.aiPane.Children()
 }
 
 func (a *workspace) assistantHeader(title string, actions ...*ui.Element) *ui.Element {

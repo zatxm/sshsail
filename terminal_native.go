@@ -57,6 +57,7 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 	}
 	if p == nil {
 		l.localState = nativeTitleState(pt, cmd.Process.Pid)
+		l.passwordReady = nativePasswordReady(pt)
 	}
 	l.wait = make(chan error, 1)
 	go func() {

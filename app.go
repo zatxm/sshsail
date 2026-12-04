@@ -27,7 +27,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1203.164424"
+var version = "26.1204.094256"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
@@ -71,6 +71,12 @@ type workspace struct {
 	aiNav, aiOpenAction, aiPane, aiRow             *ui.Element
 	aiHistory                                      *chatHistoryPopup
 	aiHistorySlot                                  *ui.Element
+	completionLayer, completionCard                *ui.Element
+	completionOwner                                *terminalTab
+	completionBounds                               ui.Rect
+	completionIndex                                []string
+	completionIndexStarted                         bool
+	completionToggleHeld                           string
 	aiPaneOpen, aiPaneDrag                         bool
 	aiPanePage                                     string
 	aiPaneContext                                  func()
@@ -166,7 +172,6 @@ type workspace struct {
 	textCursor, closed                             bool
 	terminalCaret                                  image.Rectangle
 	visibleRemote                                  *tab
-	remoteMemoryTimer                              *time.Timer
 	machine                                        string
 	cancel                                         context.CancelFunc
 	ctx                                            context.Context
@@ -448,6 +453,9 @@ func (a *workspace) Event(e fego.Event) {
 	}
 	if e.Kind == fego.Focus {
 		a.focused = e.Focused
+		if !e.Focused {
+			a.completionToggleHeld = ""
+		}
 		if e.Focused {
 			a.refreshSystemCaret()
 		}
@@ -492,6 +500,9 @@ func (a *workspace) Event(e fego.Event) {
 		return
 	}
 	if a.handleAppUpdateProgressPointer(e) {
+		return
+	}
+	if a.completionPointer(e) {
 		return
 	}
 	// A repeated sidebar click must also leave keyboard focus in the current control.
@@ -631,7 +642,8 @@ func (a *workspace) build() {
 	a.actions = ui.Row().Gap(3)
 	controls := ui.Row(a.actions, a.status.Grow(1).Clip()).FillWidth().Height(32).Padding(0, 8).Gap(10)
 	a.footer = ui.Column(ui.Separator(), controls).Label(a.tr("操作栏")).FillWidth().Gap(0)
-	sessions := ui.Stack(a.body, a.noteLayer).AlignItems(ui.End).Grow(1).FillHeight().Clip()
+	a.completionLayer = ui.Box().Hidden(true)
+	sessions := ui.Stack(a.body, a.noteLayer, a.completionLayer).AlignItems(ui.End).Grow(1).FillHeight().Clip()
 	a.aiPane = ui.Column().Width(386).FillHeight().Hidden(true).Clip()
 	a.aiRow = ui.Row(sessions, a.aiPane).Gap(0).Grow(1).FillWidth().Clip()
 	right := ui.Column(a.bar, ui.Separator(), a.aiRow, a.footer).Gap(0).Grow(1).FillHeight()
@@ -837,6 +849,7 @@ func (a *workspace) showPage(id string, e *ui.Element) {
 	for _, t := range a.tabs {
 		if t.term != nil && (t != a.active || id != "") {
 			t.term.endSelectionDrag()
+			t.term.hideCompletion()
 		}
 		if t.remote != nil {
 			t.remote.activate(t == a.active && id == "")
@@ -980,6 +993,7 @@ func (a *workspace) layoutTerminal() {
 		return
 	}
 	a.layoutAssistant()
+	a.layoutCompletion()
 	if a.settingsVisible() && !a.doc.OverlayOpen() {
 		for _, layout := range a.preferences.pairLayouts {
 			layout()
@@ -1072,6 +1086,11 @@ func (a *workspace) shortcut(action string) {
 		a.assistant()
 	case "settings":
 		a.openSettings()
+	case "command-completion":
+		a.setCommandCompletion(!a.cfg.Terminal.Completion)
+		if a.page == "terminal-settings" {
+			a.terminalSettings()
+		}
 	case "files":
 		if a.activeFileSession() {
 			a.openFiles(*a.active.profile)

@@ -30,3 +30,22 @@ func processDirectory(pid int) string {
 	cwd, _ := os.Readlink(procFile(pid, "cwd"))
 	return cwd
 }
+
+func isPrivilegedSudo(pid int) bool {
+	status, err := os.ReadFile(procFile(pid, "status"))
+	if err != nil {
+		return false
+	}
+	name, root := false, false
+	for line := range strings.SplitSeq(string(status), "\n") {
+		switch {
+		case strings.HasPrefix(line, "Name:"):
+			value := strings.TrimSpace(strings.TrimPrefix(line, "Name:"))
+			name = value == "sudo" || value == "sudo-rs"
+		case strings.HasPrefix(line, "Uid:"):
+			uids := strings.Fields(strings.TrimPrefix(line, "Uid:"))
+			root = len(uids) >= 2 && uids[1] == "0"
+		}
+	}
+	return name && root
+}

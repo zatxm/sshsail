@@ -24,6 +24,14 @@ func (f *Frame) Size() (int, int) {
 	return f.bounds.Dx(), f.bounds.Dy()
 }
 
+// Release drops the frame after the decoder stops updating it.
+func (f *Frame) Release() {
+	f.mu.Lock()
+	f.bounds, f.damage = image.Rectangle{}, Damage{}
+	f.pixels, f.reset = nil, false
+	f.mu.Unlock()
+}
+
 func (f *Frame) Resize(w, h int) {
 	// RFB validates dimensions on receipt. Also keep allocations bounded when
 	// Frame is used directly or is handed invalid sizes by another backend.

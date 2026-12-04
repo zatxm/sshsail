@@ -30,8 +30,13 @@ func TestCloseReleasesDesktopStateAfterReaderStops(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
+	released := make(chan struct{})
+	go func() {
+		c.WaitReleased()
+		close(released)
+	}()
 	select {
-	case <-reader:
+	case <-released:
 	case <-time.After(time.Second):
 		t.Fatal("connection was still retaining decoder state after Close")
 	}

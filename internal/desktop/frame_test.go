@@ -49,4 +49,10 @@ func TestFirstPixelsAndPartialPresentation(t *testing.T) {
 	if !f.Present(&screen) || !screen.Bounds().Empty() {
 		t.Fatal("empty display retained the old image")
 	}
+	f.Resize(3, 3)
+	f.Fill(0, 0, 3, 3, 13, 0, 0)
+	f.Release()
+	if w, h := f.Size(); w != 0 || h != 0 || f.pixels != nil || f.Present(&screen) {
+		t.Fatal("release kept a framebuffer or queued damage")
+	}
 }

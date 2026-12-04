@@ -83,6 +83,7 @@ func (s *surface) freeSource() {
 	}
 }
 func (s *surface) close() {
+	s.buffer = nil
 	if s.canvas != nil {
 		s.frame = nil
 		return

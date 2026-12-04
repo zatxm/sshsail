@@ -60,17 +60,21 @@ func (s *Session) Present(dst desktop.Presenter) bool {
 	d.mu.Lock()
 	dirty, bounds, resize := d.damage, d.bounds, d.resize
 	d.damage, d.resize = desktop.Damage{}, false
+	n := 0
+	for _, r := range dirty.Rectangles() {
+		n = max(n, 4*r.Dx()*min(64, r.Dy()))
+	}
+	if cap(d.band) < n {
+		d.band = make([]byte, n)
+	}
+	band := d.band
 	d.mu.Unlock()
 	if resize {
 		dst.Resize(bounds.Dx(), bounds.Dy())
 	}
 	for _, r := range dirty.Rectangles() {
 		rows := min(64, r.Dy())
-		size := 4 * r.Dx() * rows
-		if cap(d.band) < size {
-			d.band = make([]byte, size)
-		}
-		s.client.ReadRectBGRA(d.band[:size], r.Min.X, r.Min.Y, r.Dx(), r.Dy(), rows, dst.Update)
+		s.client.ReadRectBGRA(band[:4*r.Dx()*rows], r.Min.X, r.Min.Y, r.Dx(), r.Dy(), rows, dst.Update)
 	}
 	return resize || len(dirty.Rectangles()) > 0
 }

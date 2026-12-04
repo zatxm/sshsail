@@ -20,15 +20,16 @@ type terminalLink interface {
 // Local shells and SSH use a controlling PTY. A serial device uses
 // the same nonblocking file I/O directly, with the requested line settings.
 type lineLink struct {
-	localState func() (string, []string)
-	file       io.ReadWriteCloser
-	setSize    func(int, int)
-	once       sync.Once
-	input      chan []byte
-	queued     atomic.Int64
-	ctx        context.Context
-	cancel     context.CancelFunc
-	wait       chan error
+	localState    func() (string, []string)
+	passwordReady func() bool
+	file          io.ReadWriteCloser
+	setSize       func(int, int)
+	once          sync.Once
+	input         chan []byte
+	queued        atomic.Int64
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wait          chan error
 }
 
 func openLine(ctx context.Context, p *Profile, cols, rows int) (*lineLink, error) {

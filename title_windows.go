@@ -15,6 +15,8 @@ func nativeTitleState(_ pty.Pty, pid int) func() (string, []string) {
 	return func() (string, []string) { args, _ := windowsForeground(uint32(pid), created); return "", args }
 }
 
+func nativePasswordReady(pty.Pty) func() bool { return nil }
+
 // Report the filesystem directory after the user's normal prompt runs.
 func localShellOptions(args, env []string) ([]string, []string) {
 	switch strings.ToLower(filepath.Base(args[0])) {

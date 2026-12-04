@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -33,6 +34,30 @@ type chatTurn struct {
 	Images    []chatImage `json:"images,omitempty"`
 	Usage     *tokenUsage `json:"usage,omitempty"`
 	ElapsedMS int64       `json:"elapsed_ms,omitempty"`
+}
+
+type chatProgress struct {
+	mu      sync.Mutex
+	text    string
+	pending bool
+}
+
+func (p *chatProgress) update(text string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.text = text
+	if p.pending {
+		return false
+	}
+	p.pending = true
+	return true
+}
+
+func (p *chatProgress) latest() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pending = false
+	return p.text
 }
 
 func endpointURL(raw string) (*url.URL, error) { return serviceURL(raw, false) }
@@ -563,6 +588,7 @@ func (a *workspace) showChat() {
 		started := time.Now()
 		partial := ui.WrappedText("").SelectableText().FillWidth()
 		view.Append(ui.WrappedText(prompt).SelectableText().Muted().FillWidth(), partial)
+		var progress chatProgress
 		go func() {
 			if diagnostics {
 				stopSession := context.AfterFunc(target.term.ctx, cancel)
@@ -598,8 +624,12 @@ func (a *workspace) showChat() {
 				}, &usage)
 			} else if e == nil {
 				answer, e = answerProgress(ctx, p, key, chatContext(history), func(text string) {
+					if !progress.update(text) {
+						return
+					}
 					a.post(func() {
-						if generation == a.aiGeneration && ctx.Err() == nil {
+						text := progress.latest()
+						if generation == a.aiGeneration && ctx.Err() == nil && a.aiPaneOpen {
 							partial.SetText(text)
 						}
 					})
@@ -622,13 +652,21 @@ func (a *workspace) showChat() {
 				style.Disabled(false)
 				risk.Disabled(false)
 				edit.ReadOnly(false)
-				defer a.aiPaneContext()
-				stopped := errors.Is(e, context.Canceled)
-				if stopped && (answer != "" || partial.Text() != "") {
-					if answer == "" {
-						answer = partial.Text()
+				defer func() {
+					if !a.aiPaneOpen {
+						a.releaseAssistantView()
+					} else if a.aiPaneContext != nil {
+						a.aiPaneContext()
 					}
-					e = nil
+				}()
+				stopped := errors.Is(e, context.Canceled)
+				if stopped {
+					if answer == "" {
+						answer = progress.latest()
+					}
+					if answer != "" {
+						e = nil
+					}
 				}
 				if e != nil {
 					if stopped {
@@ -636,7 +674,9 @@ func (a *workspace) showChat() {
 					} else {
 						feedback(a.tr(e.Error()))
 					}
-					paint()
+					if a.aiPaneOpen {
+						paint()
+					}
 					return
 				}
 				turn := chatTurn{Role: "assistant", Content: answer, ElapsedMS: elapsedMS}
@@ -656,7 +696,9 @@ func (a *workspace) showChat() {
 				} else {
 					feedback("")
 				}
-				paint()
+				if a.aiPaneOpen {
+					paint()
+				}
 			})
 		}()
 	})

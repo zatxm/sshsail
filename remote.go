@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -111,11 +110,16 @@ func (a *workspace) openRemote(p Profile) {
 			r.failed(err)
 			return
 		}
-		context.AfterFunc(ctx, func() {
+		interrupt := context.AfterFunc(ctx, func() { _ = s.Close() })
+		defer func() {
+			interrupt()
 			_ = s.Close()
 			<-s.Done()
-			a.post(a.reclaimRemoteMemory)
-		})
+			if session, ok := s.(*rdp.Session); ok {
+				session.WaitReleased()
+			}
+			reclaimReleasedMemory(reclaimBatchBytes)
+		}()
 		a.post(func() {
 			if ctx.Err() != nil {
 				return
@@ -149,17 +153,6 @@ func (a *workspace) openRemote(p Profile) {
 			}
 		}
 	}()
-}
-
-// A desktop can release tens of MiB just as allocation stops. Coalesce closes
-// and return those pages on a background goroutine once teardown settles.
-func (a *workspace) reclaimRemoteMemory() {
-	const delay = 400 * time.Millisecond
-	if a.remoteMemoryTimer == nil {
-		a.remoteMemoryTimer = time.AfterFunc(delay, debug.FreeOSMemory)
-	} else {
-		a.remoteMemoryTimer.Reset(delay)
-	}
 }
 
 func verifyIdentity(ctx context.Context, protocol, address string, der []byte, language string) error {

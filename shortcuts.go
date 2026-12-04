@@ -41,6 +41,7 @@ var bindings = append([]binding{
 	{"assistant", "打开AI", shortcutKey{Key: "i", Control: true, Shift: true}},
 	{"settings", "设置", shortcutKey{Key: "g", Control: true, Shift: true}},
 	{"send-snippet", "快捷命令", shortcutKey{Key: "k", Control: true, Shift: true}},
+	{"command-completion", "切换命令补全", shortcutKey{Key: "space", Control: true, Shift: true}},
 	{"record", "录制", shortcutKey{Key: "d", Control: true, Shift: true}},
 	{"stop-recording", "停止录制", shortcutKey{Key: "x", Control: true, Shift: true}},
 	{"session-notes", "笔记", shortcutKey{Key: "n", Control: true, Shift: true}},
@@ -160,6 +161,8 @@ func (k shortcutKey) label() string {
 	switch k.Key {
 	case "tab":
 		key = "Tab"
+	case "space":
+		key = "Space"
 	case "pageup":
 		key = "Page Up"
 	case "pagedown":
@@ -177,6 +180,15 @@ func (k shortcutKey) label() string {
 }
 
 func (a *workspace) handleShortcut(e fego.Event) bool {
+	if a.completionToggleHeld != "" && strings.EqualFold(e.Key, a.completionToggleHeld) {
+		switch e.Kind {
+		case fego.KeyUp:
+			a.completionToggleHeld = ""
+			return true
+		case fego.KeyDown:
+			return true
+		}
+	}
 	if e.Kind != fego.KeyDown && e.Kind != fego.KeyUp ||
 		!(e.Control || e.Alt || e.Super || e.Shift || strings.HasPrefix(e.Key, "F")) {
 		return false
@@ -193,6 +205,12 @@ func (a *workspace) handleShortcut(e fego.Event) bool {
 			if !a.cfg.assistantAvailable() {
 				return false
 			}
+		case "command-completion":
+			if e.Kind == fego.KeyDown {
+				a.completionToggleHeld = e.Key
+				a.shortcut(b.action)
+			}
+			return true
 		case "send-snippet", "record", "stop-recording", "session-notes", "files":
 			run := a.sessionAction(b.action)
 			if run == nil {
@@ -242,7 +260,24 @@ func (a *workspace) shortcutSettings() {
 		change.Label(a.trf("修改「%s」的快捷键", label))
 		rows = append(rows, ui.Row(ui.Text(label).Grow(1), change).Height(52).Padding(0, 18).Gap(10).FillWidth())
 	}
-	a.showSettingsPage("settings-shortcuts", settingsSurface(header, settingsCard(rows...)))
+	completion := make([]*ui.Element, 0, 6)
+	for _, key := range []struct{ label, keys, description string }{
+		{"接受整条内联建议", "→ / End", ""},
+		{"接受下一个词", "Alt+→ / Ctrl+→", ""},
+		{"选择补全候选", "↑ / ↓ · PgUp / PgDn · Home / End", ""},
+		{"填入补全候选", "Enter", "填入选中的候选，不执行命令。"},
+		{"关闭补全列表", "Esc", ""},
+		{"Shell 补全", "Tab", "关闭列表并将 Tab 交给 Shell。"},
+	} {
+		label := ui.Text(a.tr(key.label))
+		if key.description != "" {
+			label = ui.Column(label, ui.WrappedText(a.tr(key.description)).Muted().FontSize(12)).Gap(2)
+		}
+		row := ui.Row(label.Grow(1), ui.Text(key.keys).Muted()).Height(54).Padding(0, 18).Gap(10).FillWidth()
+		completion = append(completion, row)
+	}
+	a.showSettingsPage("settings-shortcuts", settingsSurface(header, settingsCard(rows...),
+		settingsSection(a.tr("命令补全"), settingsCard(completion...))))
 	a.notice(title)
 }
 

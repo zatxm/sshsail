@@ -78,6 +78,21 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 	}
 	if p == nil {
 		l.localState = unixTitleState(master, cmd.Process.Pid)
+		l.passwordReady = func() bool {
+			var foreground int
+			err := controlTTY(master, func(fd int) error {
+				mode, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+				if err != nil {
+					return err
+				}
+				if mode.Lflag&unix.ECHO != 0 {
+					return unix.EINVAL
+				}
+				foreground, err = unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+				return err
+			})
+			return err == nil && foreground > 0 && isPrivilegedSudo(foreground)
+		}
 	}
 	l.wait = make(chan error, 1)
 	go func() {

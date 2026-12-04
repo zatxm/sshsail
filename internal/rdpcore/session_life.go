@@ -29,6 +29,19 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// WaitReleased waits for the receive loop to release the connection buffers.
+// Call it after Close, off the window and receive goroutines.
+func (c *Client) WaitReleased() {
+	c.connectMu.Lock()
+	c.closeMu.Lock()
+	done := c.receiveLoopDone
+	c.closeMu.Unlock()
+	c.connectMu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
 func (c *Client) closeTransportLocked() {
 	c.setState(StateDisconnected)
 	select {

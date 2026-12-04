@@ -74,7 +74,7 @@ func (a *workspace) terminalSettings() {
 	}
 	a.featurePage("terminal-settings", "终端", a.paletteSettings(),
 		group("字体", pair(font, text), pair(line, column)),
-		group("光标", pair(shape, blink)))
+		group("光标", pair(shape, blink)), a.commandCompletionSettings())
 	a.preferences.pairLayouts = append(layouts, func() {
 		width := fontRow.Bounds().W - 32
 		if width <= 0 {
@@ -92,6 +92,16 @@ func (a *workspace) terminalSettings() {
 			value.MaxWidth(available)
 		}
 	})
+}
+
+func (a *workspace) commandCompletionSettings() *ui.Element {
+	label := a.tr("命令补全")
+	toggle := ui.Switch("", a.cfg.Terminal.Completion).Label(label)
+	toggle.OnToggle(func(on bool) {
+		a.setCommandCompletion(on)
+		toggle.SetChecked(a.cfg.Terminal.Completion)
+	})
+	return settingsSection(label, settingsCard(settingsRow("check-list", label, toggle)))
 }
 
 func (a *workspace) spacingRow(line bool) (*ui.Element, func(float32)) {

@@ -258,3 +258,13 @@ func (s *Session) Close() error {
 	s.finish(nil)
 	return err
 }
+
+// WaitReleased is called by the connection worker after Close.
+func (s *Session) WaitReleased() {
+	s.client.WaitReleased()
+	d := &s.screen
+	d.mu.Lock()
+	d.bounds, d.damage = image.Rectangle{}, desktop.Damage{}
+	d.resize, d.band = false, nil
+	d.mu.Unlock()
+}
