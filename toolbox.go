@@ -200,8 +200,7 @@ func (a *workspace) toolboxOpenSSLPanel() *ui.Element {
 	format := ui.Select([]string{"Base64", "Hex"}, 0).Label(a.tr("密文格式")).Grow(1)
 	inputLabel := a.tr("明文或密文")
 	input := ui.TextArea("").Label(inputLabel).Placeholder(inputLabel).Height(136).FillWidth()
-	keyLabel := a.tr("密钥")
-	key := a.secretEditor(ui.TextInput("").Label(keyLabel).Placeholder(keyLabel).Grow(1), "显示密钥", "隐藏密钥")
+	key := a.secretEditor(ui.TextInput("").FloatingLabel(a.tr("密钥")), "显示密钥", "隐藏密钥")
 	iv := ui.TextInput("").FloatingLabel(a.tr("IV（16字节）")).Grow(1)
 	result, show := a.toolboxResult(122)
 	action := func(decrypt bool) func() {

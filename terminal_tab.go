@@ -3,10 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"github.com/zatxm/sshsail/internal/charset"
-	"github.com/zatxm/sshsail/internal/mosh"
-	"github.com/zatxm/sshsail/internal/telnet"
-	"github.com/zatxm/sshsail/internal/termsize"
 	"net"
 	"os"
 	"runtime"
@@ -18,7 +14,11 @@ import (
 
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
+	"github.com/zatxm/sshsail/internal/charset"
+	"github.com/zatxm/sshsail/internal/mosh"
+	"github.com/zatxm/sshsail/internal/telnet"
 	"github.com/zatxm/sshsail/internal/term"
+	"github.com/zatxm/sshsail/internal/termsize"
 )
 
 const termPad = 8
@@ -783,7 +783,7 @@ func (t *terminalTab) handle(e fego.Event) bool {
 		}
 		event := term.KeyEvent{Key: key, Text: text, Typed: text, Modifiers: mods, Release: !down, Repeat: repeat}
 		if down && text != "" && !e.Control && !e.Alt && !e.Super {
-			// XIM delivers the committed character after its physical key event.
+			// Native text input delivers the committed character after the key event.
 			t.pending = event
 		} else {
 			data := term.EncodeKeyEvent(event, t.screen.KeyboardFlags(), t.screen.Modes().AppCursorKeys)

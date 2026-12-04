@@ -27,7 +27,7 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1204.163546"
+var version = "26.1204.180723"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
@@ -173,7 +173,7 @@ type workspace struct {
 	stopBlink                                      func()
 	uiCursor                                       string
 	textCursor, closed                             bool
-	terminalCaret                                  image.Rectangle
+	sessionCaret                                   image.Rectangle
 	visibleRemote                                  *tab
 	machine                                        string
 	cancel                                         context.CancelFunc
@@ -393,8 +393,7 @@ func (h workspaceUIHost) SetCursor(cursor string) {
 }
 
 func (h workspaceUIHost) TextInput(active bool, caret image.Rectangle) {
-	h.workspace.uiTyping = active
-	h.Window.TextInput(active, caret)
+	h.workspace.setUIInput(h.Window, active, caret)
 }
 
 func (h workspaceUIHost) SetAccessibility(nodes []fego.AccessNode) {
@@ -465,7 +464,7 @@ func (a *workspace) Event(e fego.Event) {
 		if e.Focused && a.notes != nil && (a.noteOwner != nil || a.hostPanelOpen && a.notesExpanded) {
 			a.notes.onFocus()
 		}
-		a.terminalCaret = image.Rectangle{}
+		a.sessionCaret = image.Rectangle{}
 		a.updateCursorBlink()
 	}
 	// Route the entire left drag to its terminal, including motion over neighboring panels.
@@ -565,7 +564,7 @@ func (a *workspace) Event(e fego.Event) {
 		a.view.Event(e)
 	}
 	if e.Kind == fego.PointerDown {
-		a.terminalCaret = image.Rectangle{}
+		a.sessionCaret = image.Rectangle{}
 	}
 	if e.Kind == fego.Resize && a.w != nil {
 		width, _, scale := a.w.Size()
@@ -857,7 +856,6 @@ func (a *workspace) showPage(id string, e *ui.Element) {
 		a.modelCancel = nil
 	}
 	a.setTextCursor(false)
-	a.terminalCaret = image.Rectangle{}
 	for _, t := range a.tabs {
 		if t.term != nil && (t != a.active || id != "") {
 			t.term.endSelectionDrag()
@@ -1028,31 +1026,19 @@ func (a *workspace) layoutTerminal() {
 	}
 	_, _, scale := a.w.Size()
 	overlay := a.doc.OverlayOpen()
-	reading := a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus()
 	if a.noteOwner != nil {
 		if width := sessionNoteWidth(a.body.Bounds().W); width > 0 && a.noteLayer.Bounds().W != width {
 			a.noteLayer.Width(width)
 		}
 		a.notes.layoutSessionFormats()
 	}
-	if overlay || a.uiTyping || reading {
-		a.terminalCaret = image.Rectangle{}
-	}
 	if a.active != nil && a.active.term != nil && a.page == "" {
 		t := a.active.term
 		if a.stopSlide == nil && !a.panelDragging {
 			t.layout(scale)
 		}
-		r := t.panel.Bounds()
-		c := t.screen.Cursor()
-		face := t.fontStyle()
-		x, y := int((r.X+termPad+float32(c.X*face.cellWidth))*scale), int((r.Y+termPad+float32(c.Y*face.cellHeight))*scale)
-		caret := image.Rect(x, y, x+1, y+int(float32(face.cellHeight)*scale))
-		if !overlay && !a.uiTyping && !reading && caret != a.terminalCaret {
-			a.w.TextInput(true, caret)
-			a.terminalCaret = caret
-		}
 	}
+	a.syncSessionInput(a.w, scale)
 	a.updateCursorBlink()
 	next := a.active
 	if overlay || a.page != "" || next == nil || next.remote == nil || !next.remote.hasDisplay() {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,9 +20,21 @@ import (
 	"github.com/zatxm/sshsail/internal/keyidentity"
 	"github.com/zatxm/sshsail/internal/otp"
 	"github.com/zatxm/sshsail/internal/sftpclient"
+	"github.com/zatxm/sshsail/internal/sshconn"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+func TestOpenSSHConfigLineEndings(t *testing.T) {
+	for _, ending := range []string{"\n", "\r\n"} {
+		output := strings.Join([]string{"hostname 192.0.2.10", "user deploy", "port 16797", ""}, ending)
+		got, _ := readOpenSSHConfig(sshconn.Endpoint{Host: "alias", Port: 22}, output)
+		want := sshconn.Endpoint{Host: "192.0.2.10", User: "deploy", Port: 16797}
+		if got != want {
+			t.Fatalf("OpenSSH config with line ending %q: got %+v, want %+v", ending, got, want)
+		}
+	}
+}
 
 // A server explicitly requires two factors and accepts only the selected key.
 // No operating-system agent, SSH executable or desktop dialogs participate.

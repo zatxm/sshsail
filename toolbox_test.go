@@ -337,6 +337,19 @@ func TestToolboxTabAndCopyPassword(t *testing.T) {
 		t.Fatal("switching tabs lost toolbox state")
 	}
 	act("工具", "select", strconv.Itoa(slices.Index(toolboxTools[:], "OpenSSL加解密")))
+	checkInline("算法", "密文格式", 0)
+	key := h.node("密钥")
+	iv := h.node("IV（16字节）").Bounds
+	eye := h.node("显示密钥").Bounds
+	groupIndex := slices.IndexFunc(h.nodes, func(n fego.AccessNode) bool { return n.ID == key.Parent })
+	if groupIndex < 0 || iv.Empty() || eye.Empty() {
+		t.Fatal("missing OpenSSL key, visibility button or IV field")
+	}
+	keyFrame := h.nodes[groupIndex].Bounds
+	if keyFrame.Max.X >= iv.Min.X || keyFrame.Min.Y != iv.Min.Y || keyFrame.Max.Y != iv.Max.Y ||
+		eye.Min.Y+eye.Max.Y != key.Bounds.Min.Y+key.Bounds.Max.Y {
+		t.Fatalf("OpenSSL key and IV fields are not aligned: %v %v", keyFrame, iv)
+	}
 	act("密文格式", "select", "1")
 	act("密钥", "setValue", cbcFixtureKey)
 	act("IV（16字节）", "setValue", cbcFixtureIV)

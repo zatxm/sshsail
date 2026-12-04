@@ -1,14 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unicode/utf16"
 )
 
@@ -49,8 +48,7 @@ try {
 		encoded = binary.LittleEndian.AppendUint16(encoded, ch)
 	}
 	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd := backgroundCommand(context.Background(), powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded))
 	if err := cmd.Start(); err != nil {
 		return false, err
 	}

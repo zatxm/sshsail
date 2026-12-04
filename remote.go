@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -361,6 +362,35 @@ func (r *remoteTab) keyDown(id string, key ds.KeyEvent) {
 	r.held[id] = key
 	r.send(func(s ds.Session) error { return s.SendKey(key) })
 }
+
+func (r *remoteTab) keyUp(id string) {
+	if key, ok := r.held[id]; ok {
+		delete(r.held, id)
+		key.Down, key.Repeat = false, false
+		r.send(func(s ds.Session) error { return s.SendKey(key) })
+	}
+}
+
+func (r *remoteTab) syncWindowsModifiers(e fego.Event) {
+	// Fego's Windows backend reports these in the modifier flags without
+	// assigning names to their physical key events.
+	for _, modifier := range [...]struct {
+		name string
+		down bool
+	}{{"Control", e.Control}, {"Alt", e.Alt}, {"Shift", e.Shift}, {"Super", e.Super}} {
+		if modifier.name == e.Key {
+			continue
+		}
+		_, held := r.held[modifier.name]
+		switch {
+		case modifier.down && !held:
+			r.keyDown(modifier.name, ds.KeyEvent{Key: remoteKeys[modifier.name]})
+		case !modifier.down && held:
+			r.keyUp(modifier.name)
+		}
+	}
+}
+
 func (r *remoteTab) handle(e fego.Event) bool {
 	if !r.live || !r.hasDisplay() {
 		return false
@@ -372,6 +402,9 @@ func (r *remoteTab) handle(e fego.Event) bool {
 		}
 		return false
 	case fego.KeyDown, fego.KeyUp:
+		if runtime.GOOS == "windows" {
+			r.syncWindowsModifiers(e)
+		}
 		if e.Kind == fego.KeyDown && r.tab.profile.Clipboard && e.Control && strings.EqualFold(e.Key, "v") {
 			value := r.a.w.Clipboard()
 			r.send(func(s ds.Session) error { return s.SetClipboard(value) })
@@ -379,12 +412,7 @@ func (r *remoteTab) handle(e fego.Event) bool {
 		r.pendingKey = ""
 		id := physicalKey(e.Key)
 		if e.Kind == fego.KeyUp {
-			if key, ok := r.held[id]; ok {
-				delete(r.held, id)
-				key.Down = false
-				key.Repeat = false
-				r.send(func(s ds.Session) error { return s.SendKey(key) })
-			}
+			r.keyUp(id)
 			return true
 		}
 		key := ds.KeyEvent{Key: remoteKeys[e.Key]}

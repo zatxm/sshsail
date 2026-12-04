@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 
 	"strings"
 
@@ -118,7 +117,7 @@ func connectFileTransfer(ctx context.Context, p Profile, shared *ssh.Client, tes
 		base = append([]string{"-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"}, base...)
 	}
 	args := append(base, "-o", "ConnectTimeout=15", "-T", "-s", "--", p.Address, "sftp")
-	cmd := exec.CommandContext(ctx, "ssh", args...)
+	cmd := backgroundSSH(ctx, args...)
 	language, _ := ctx.Value(connectionLocale{}).(string)
 	cmd.Env = append(os.Environ(), "SSHSAIL_ASKPASS_LANG="+language, "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force", "SSHSAIL_ASKPASS=1")
 	out, err := cmd.StdoutPipe()

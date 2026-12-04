@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -37,45 +36,18 @@ func (p Profile) proxy() *sshconn.Proxy {
 func sshEndpoint(ctx context.Context, p Profile) (sshconn.Endpoint, []string) {
 	ep := sshconn.Endpoint{Host: p.Address, Port: uint16(p.Port), User: p.User}
 	var known []string
-	if cmd, err := exec.LookPath("ssh"); err == nil {
-		args := []string{"-G"}
-		if p.Port > 0 {
-			args = append(args, "-p", strconv.Itoa(p.Port))
-		}
-		if p.User != "" {
-			args = append(args, "-l", p.User)
-		}
-		var out strings.Builder
-		child := exec.CommandContext(ctx, cmd, append(args, "--", p.Address)...)
-		child.Stdout = &boundedText{dst: &out, left: 128 << 10}
-		if child.Run() == nil {
-			for line := range strings.SplitSeq(out.String(), "\n") {
-				k, v, ok := strings.Cut(line, " ")
-				if !ok {
-					continue
-				}
-				switch k {
-				case "hostname":
-					ep.Host = v
-				case "user":
-					ep.User = v
-				case "port":
-					if n, e := strconv.ParseUint(v, 10, 16); e == nil {
-						ep.Port = uint16(n)
-					}
-				case "userknownhostsfile", "globalknownhostsfile":
-					for _, path := range strings.Fields(v) {
-						if strings.HasPrefix(path, "~/") {
-							h, _ := os.UserHomeDir()
-							path = filepath.Join(h, path[2:])
-						}
-						if s, e := os.Stat(path); e == nil && s.Mode().IsRegular() {
-							known = append(known, path)
-						}
-					}
-				}
-			}
-		}
+	args := []string{"-G"}
+	if p.Port > 0 {
+		args = append(args, "-p", strconv.Itoa(p.Port))
+	}
+	if p.User != "" {
+		args = append(args, "-l", p.User)
+	}
+	var out strings.Builder
+	child := backgroundSSH(ctx, append(args, "--", p.Address)...)
+	child.Stdout = &boundedText{dst: &out, left: 128 << 10}
+	if child.Run() == nil {
+		ep, known = readOpenSSHConfig(ep, out.String())
 	}
 	if ep.User == "" {
 		if u, err := user.Current(); err == nil {
@@ -90,6 +62,38 @@ func sshEndpoint(ctx context.Context, p Profile) (sshconn.Endpoint, []string) {
 	}
 	if ep.Port == 0 {
 		ep.Port = 22
+	}
+	return ep, known
+}
+
+func readOpenSSHConfig(ep sshconn.Endpoint, output string) (sshconn.Endpoint, []string) {
+	var known []string
+	for line := range strings.SplitSeq(output, "\n") {
+		k, v, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v) // OpenSSH on Windows writes CRLF.
+		switch k {
+		case "hostname":
+			ep.Host = v
+		case "user":
+			ep.User = v
+		case "port":
+			if n, err := strconv.ParseUint(v, 10, 16); err == nil {
+				ep.Port = uint16(n)
+			}
+		case "userknownhostsfile", "globalknownhostsfile":
+			for _, path := range strings.Fields(v) {
+				if strings.HasPrefix(path, "~/") {
+					home, _ := os.UserHomeDir()
+					path = filepath.Join(home, path[2:])
+				}
+				if stat, err := os.Stat(path); err == nil && stat.Mode().IsRegular() {
+					known = append(known, path)
+				}
+			}
+		}
 	}
 	return ep, known
 }

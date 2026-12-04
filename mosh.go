@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -53,7 +52,7 @@ func dialMosh(ctx context.Context, p Profile, cols, rows int, notify func()) (*m
 			return nil, err
 		}
 		args := append(base, "-G", "--", p.Address)
-		config := exec.CommandContext(ctx, "ssh", args...)
+		config := backgroundSSH(ctx, args...)
 		var settings strings.Builder
 		config.Stdout = &boundedText{dst: &settings, left: 128 << 10}
 		if err := config.Run(); err != nil {
@@ -73,7 +72,7 @@ func dialMosh(ctx context.Context, p Profile, cols, rows int, notify func()) (*m
 		if err != nil {
 			return nil, err
 		}
-		cmd := exec.CommandContext(ctx, "ssh", append(base, "-T", "-o", "ConnectTimeout=15", "--", p.Address, startMoshServer)...)
+		cmd := backgroundSSH(ctx, append(base, "-T", "-o", "ConnectTimeout=15", "--", p.Address, startMoshServer)...)
 		cmd.Env = append(os.Environ(), "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force", "SSHSAIL_ASKPASS=1")
 		var diag strings.Builder
 		cmd.Stdout = &boundedText{dst: &output, left: 32 << 10}

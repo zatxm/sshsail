@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -88,7 +87,7 @@ func snippetCredential(ctx context.Context, p syncPrefs, endpoint *url.URL, toke
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	b, e := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", host).Output()
+	b, e := backgroundCommand(ctx, "gh", "auth", "token", "--hostname", host).Output()
 	if e != nil || len(b) > 16384 || len(bytes.TrimSpace(b)) == 0 {
 		return "", errors.New("请先登录GitHub CLI或填写访问令牌")
 	}

@@ -1,6 +1,13 @@
 package main
 
-import "context"
+import (
+	"context"
+	"os/exec"
+)
+
+func backgroundSSH(ctx context.Context, args ...string) *exec.Cmd {
+	return backgroundCommand(ctx, "ssh", args...)
+}
 
 func connectionArgs(_ context.Context, p Profile) ([]string, error) { return p.sshArgs(), p.validate() }
 func ptyCommand(ctx context.Context, p *Profile) ([]string, error) {

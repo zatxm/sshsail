@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"image"
 	"os"
 	"path/filepath"
 	"time"
@@ -248,6 +249,7 @@ func (a *workspace) resumeWorkspace() {
 	if a.closed || a.w == nil {
 		return
 	}
+	a.sessionCaret = image.Rectangle{}
 	if a.view != nil {
 		a.view.(interface{ ResetPresenter() }).ResetPresenter()
 		a.view.Event(fego.Event{Kind: fego.Paint})

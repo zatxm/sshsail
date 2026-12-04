@@ -30,7 +30,7 @@ func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
 
 func (a *workspace) presentDialog() {
 	entry := a.dialogs[len(a.dialogs)-1]
-	a.terminalCaret = image.Rectangle{}
+	a.sessionCaret = image.Rectangle{}
 	a.doc.ShowDialogWithDismiss(entry.panel, func() {
 		// Replacing a panel to show a child suspends its dismiss handler.
 		if a.currentDialog() != entry.panel {

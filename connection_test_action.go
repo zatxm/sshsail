@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +46,7 @@ func testConnection(parent context.Context, p Profile, language string) string {
 			return err.Error()
 		}
 		args = append([]string{"-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"}, args...)
-		cmd := exec.CommandContext(ctx, "ssh", append(args, "-T", "--", p.Address, "exit 0")...)
+		cmd := backgroundSSH(ctx, append(args, "-T", "--", p.Address, "exit 0")...)
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		var msg strings.Builder
 		cmd.Stderr = &boundedText{dst: &msg, left: 2048}

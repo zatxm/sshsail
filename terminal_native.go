@@ -3,12 +3,13 @@
 package main
 
 import (
-	"github.com/aymanbagabas/go-pty"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/aymanbagabas/go-pty"
 )
 
 func shell() string {
@@ -30,11 +31,25 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 	if err != nil {
 		return err
 	}
+	program := args[0]
+	if runtime.GOOS == "windows" && !filepath.IsAbs(program) {
+		// ConPTY's command runner treats bare names as relative to the
+		// current directory. Resolve PATH before passing it the executable.
+		program, err = exec.LookPath(program)
+		if err != nil {
+			return err
+		}
+		program, err = filepath.Abs(program)
+		if err != nil {
+			return err
+		}
+	}
 	pt, err := pty.New()
 	if err != nil {
 		return err
 	}
 	l.file = pt
+	l.windowsPTY = runtime.GOOS == "windows"
 	l.setSize = func(c, r int) { _ = pt.Resize(c, r) }
 	l.resize(cols, rows)
 	env := os.Environ()
@@ -44,7 +59,7 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 	} else if p == nil {
 		args, env = localShellOptions(args, env)
 	}
-	cmd := pt.CommandContext(l.ctx, args[0], args[1:]...)
+	cmd := pt.CommandContext(l.ctx, program, args[1:]...)
 	if login != nil {
 		cmd.Dir = login.Dir
 	}
@@ -62,7 +77,7 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 	l.wait = make(chan error, 1)
 	go func() {
 		l.wait <- cmd.Wait()
-		time.AfterFunc(250*time.Millisecond, func() { l.once.Do(func() { _ = pt.Close() }) })
+		time.AfterFunc(250*time.Millisecond, l.closeFile)
 	}()
 	return nil
 }

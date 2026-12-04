@@ -25,6 +25,9 @@ type lineLink struct {
 	file          io.ReadWriteCloser
 	setSize       func(int, int)
 	once          sync.Once
+	drainOnce     sync.Once
+	resizeMu      sync.Mutex
+	windowsPTY    bool
 	input         chan []byte
 	queued        atomic.Int64
 	ctx           context.Context
@@ -90,17 +93,32 @@ func (l *lineLink) writeLoop() {
 }
 func (l *lineLink) close() {
 	l.cancel()
-	if l.file != nil {
-		l.once.Do(func() {
-			if runtime.GOOS == "windows" && l.setSize != nil {
-				// ClosePseudoConsole can flush a final frame while closing on older Windows.
-				go io.Copy(io.Discard, l.file)
-				go l.file.Close()
-			} else {
-				_ = l.file.Close()
-			}
-		})
+	if l.file == nil {
+		return
 	}
+	if l.windowsPTY {
+		// On cancellation the UI stops consuming output. Drain even if the
+		// shell's exit already started closing the pseudoconsole.
+		l.drainOnce.Do(func() { go io.Copy(io.Discard, l.file) })
+	}
+	l.closeFile()
+}
+
+func (l *lineLink) closeFile() {
+	l.once.Do(func() {
+		if !l.windowsPTY {
+			_ = l.file.Close()
+			return
+		}
+		// ConPTY may wait for the pipe to drain. Never hold the resize lock
+		// or a caller's UI thread while waiting for Close to return.
+		go func() {
+			l.resizeMu.Lock()
+			l.setSize = nil
+			l.resizeMu.Unlock()
+			_ = l.file.Close()
+		}()
+	})
 }
 func (l *lineLink) read(output func([]byte) bool) error {
 	buf := make([]byte, 32<<10)
@@ -124,6 +142,10 @@ func (l *lineLink) read(output func([]byte) bool) error {
 }
 
 func (l *lineLink) resize(c, r int) {
+	if l.windowsPTY {
+		l.resizeMu.Lock()
+		defer l.resizeMu.Unlock()
+	}
 	if l.setSize != nil {
 		l.setSize(c, r)
 	}
