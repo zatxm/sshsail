@@ -99,7 +99,7 @@ func TestSelectedCloudBackupPreservesUnselectedCategories(t *testing.T) {
 		scope.set(c.id, c.id == "notes")
 	}
 	local := portableRecords{"host-group/local": []byte(`"local"`), "folder/n": []byte(`"n"`)}
-	out, base, e := syncBackup(t.Context(), p, "", pass, dir, local, false, scope)
+	out, base, e := syncBackup(t.Context(), p, "", pass, dir, local, nil, scope)
 	if e != nil || !reflect.DeepEqual(out, local) {
 		t.Fatal(e, out)
 	}
@@ -110,7 +110,7 @@ func TestSelectedCloudBackupPreservesUnselectedCategories(t *testing.T) {
 	if e != nil || cloud["host-group/local"] != nil || cloud["host-group/remote"] == nil {
 		t.Fatal(e, cloud)
 	}
-	if _, _, e = syncBackup(t.Context(), p, "", pass, dir, local, false, scope); e != nil || puts != 1 {
+	if _, _, e = syncBackup(t.Context(), p, "", pass, dir, local, nil, scope); e != nil || puts != 1 {
 		t.Fatal("unexpected cloud mutation", e, puts)
 	}
 	partial := scope.describe(scope.part(local, true))

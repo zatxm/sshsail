@@ -72,6 +72,20 @@ func TestCameraAndAuthenticatorImport(t *testing.T) {
 	}
 }
 
+func TestReadQRTextFile(t *testing.T) {
+	const content = "  https://example.org/qr\n设备：终端  "
+	file := filepath.Join(t.TempDir(), "qr.png")
+	if err := os.WriteFile(file, photograph(t, content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadQRTextFile(file); err != nil || got != content {
+		t.Fatalf("read QR text: got %q, %v", got, err)
+	}
+	if _, err := FromImageFile(file); !errors.Is(err, ErrNotOTPQRCode) {
+		t.Fatalf("OTP import should reject a plain-text QR code: %v", err)
+	}
+}
+
 func TestInvalidQRImports(t *testing.T) {
 	for _, tc := range []struct {
 		data []byte

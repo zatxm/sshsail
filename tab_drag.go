@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"slices"
 	"time"
 
@@ -67,9 +68,10 @@ func (a *workspace) handleTabPointer(e fego.Event) bool {
 		a.cancelTabDrag()
 		return true
 	}
+	contextClick := e.Button == 3 || runtime.GOOS == "darwin" && e.Button == 1 && e.Control
 	switch e.Kind {
 	case fego.PointerDown, fego.PointerUp:
-		if e.Button != 1 {
+		if e.Button != 1 && !contextClick {
 			return false
 		}
 	case fego.PointerMove, fego.Scroll:
@@ -84,7 +86,24 @@ func (a *workspace) handleTabPointer(e fego.Event) bool {
 		return false
 	}
 	_, _, scale := a.w.Size()
+	if scale <= 0 {
+		scale = 1
+	}
 	x, y := e.X/scale, e.Y/scale
+
+	if contextClick && (e.Kind == fego.PointerDown || e.Kind == fego.PointerUp) {
+		item := a.tabStripHit(x, y)
+		if item == nil {
+			return false
+		}
+		if e.Kind == fego.PointerUp {
+			a.cancelTabDrag()
+			a.lastTitleTab = nil
+			a.setTextCursor(false)
+			a.doc.ContextMenu(a.bar, x, y, a.tabMenu(item.tab)...)
+		}
+		return true
+	}
 
 	switch e.Kind {
 	case fego.PointerDown:
@@ -145,7 +164,7 @@ func (a *workspace) handleTabPointer(e fego.Event) bool {
 			source == a.lastTitleTab && time.Since(a.lastTitleClick) <= 450*time.Millisecond &&
 			tabElementHit(item.label, x, y) {
 			a.lastTitleTab = nil
-			a.beginTitleEdit(source, e)
+			a.beginTitleEdit(source)
 			return true
 		}
 	}

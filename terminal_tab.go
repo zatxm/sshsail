@@ -30,7 +30,6 @@ type terminalRow struct {
 	blinks  bool
 }
 type terminalTab struct {
-	customTitle                                          string
 	latestJobID                                          string
 	recording                                            *terminalRecording
 	recordingPath                                        string

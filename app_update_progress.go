@@ -29,7 +29,7 @@ func (a *workspace) buildAppUpdateProgress() *ui.Element {
 func (p *appUpdateProgress) show(title, closeLabel string) {
 	p.shown = true
 	p.title.SetText(title)
-	p.close.Label(closeLabel).Tooltip(closeLabel)
+	p.close.Label(closeLabel)
 	p.bar.Label(title)
 	p.set(0)
 	p.layer.Hidden(false)

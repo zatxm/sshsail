@@ -162,9 +162,21 @@ func (a *workspace) settingsVisible() bool {
 	return a.preferences != nil && a.page == a.preferences.page
 }
 
-func (a *workspace) selectedTab() *tab {
+func (a *workspace) visiblePageTab() *tab {
 	if a.settingsVisible() {
 		return &a.preferences.tab
+	}
+	if a.toolbox != nil && a.page == "toolbox" {
+		return &a.toolbox.tab
+	}
+	return nil
+}
+
+func (a *workspace) isPageTab(t *tab) bool { return a.isSettingsTab(t) || a.isToolboxTab(t) }
+
+func (a *workspace) selectedTab() *tab {
+	if t := a.visiblePageTab(); t != nil {
+		return t
 	}
 	return a.active
 }

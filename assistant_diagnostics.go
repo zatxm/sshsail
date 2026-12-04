@@ -136,7 +136,7 @@ func (a *workspace) readDiagnostic(ctx context.Context, t *tab, name string) (st
 				value = t.profile.Protocol
 			}
 		case "session_name":
-			value = t.term.customTitle
+			value = t.customTitle
 			if value == "" && t.profile != nil {
 				value = t.profile.Name
 			}

@@ -152,7 +152,7 @@ func TestConditionalSyncAndRecordConflict(t *testing.T) {
 	da, db := t.TempDir(), t.TempDir()
 	run := func(dir string, records portableRecords) portableRecords {
 		t.Helper()
-		got, b, e := syncBackup(t.Context(), p, "", "sync-test-password", dir, records, false)
+		got, b, e := syncBackup(t.Context(), p, "", "sync-test-password", dir, records, nil)
 		if e != nil {
 			t.Fatal(e)
 		}

@@ -125,7 +125,7 @@ func (a *workspace) syncServiceRow(p syncPrefs) *ui.Element {
 			ui.MenuItem{Label: a.tr("删除"), Disabled: a.backupBusy, Action: func() { a.removeSync(p) }},
 		)
 	})
-	more.Busy(testing || (a.backupBusy && a.backupMode == "upload" && a.backupTargetID == p.ID))
+	more.Busy(testing || (a.backupCancel != nil && a.backupMode == "upload" && a.backupTargetID == p.ID))
 	return ui.Row(info, edit, more).Padding(12, 18).Gap(8).FillWidth()
 }
 
@@ -149,6 +149,20 @@ func (a *workspace) confirmCloudOverwrite(target syncPrefs) {
 		a.remoteBackupAction("overwrite", target)
 	}).Background(a.cfg.colorTheme().Danger)
 	a.showDialog(ui.Dialog(a.tr("覆盖云端备份"), detail, ui.Button(a.tr("取消"), a.doc.CloseDialog), confirm).Width(500), nil)
+}
+
+func (a *workspace) confirmInactiveBackupOverwrite(target syncPrefs, onConfirm func()) {
+	detail := ui.Column(ui.WrappedText(a.trf("目标服务：%s", target.Kind)), ui.WrappedText(target.targetLabel()).Muted(),
+		ui.WrappedText(a.tr("此服务已有备份。确定用本机数据覆盖已勾选的类别？未勾选的类别将保留。"))).Gap(8).FillWidth()
+	a.backupBusy = true
+	confirm := ui.PrimaryButton(a.tr("覆盖"), func() {
+		a.doc.CloseDialog()
+		onConfirm()
+	}).Background(a.cfg.colorTheme().Danger)
+	a.showDialog(ui.Dialog(a.tr("覆盖已有备份"), detail, ui.Button(a.tr("取消"), a.doc.CloseDialog), confirm).Width(500), func() {
+		a.backupBusy = false
+		a.refreshBackupPage()
+	})
 }
 
 func (a *workspace) remoteBackupAction(mode string, target syncPrefs) {
@@ -229,6 +243,10 @@ func (a *workspace) backupTargetValid(mode string, p syncPrefs) bool {
 }
 
 func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {
+	a.runBackup(mode, file, pass, settings, "")
+}
+
+func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploadVersion string) {
 	if a.isLocked() || a.backupBusy || !a.backupTargetValid(mode, settings) || !a.flushNotes() {
 		return
 	}
@@ -252,6 +270,7 @@ func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {
 		local, err := loadPortable(device, scope)
 		var imported portableRecords
 		var encrypted []byte
+		var existingVersion string
 		if err == nil {
 			switch mode {
 			case "export":
@@ -287,8 +306,17 @@ func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {
 							}
 						} else if mode == "overwrite" {
 							encrypted, err = overwriteCloudBackup(ctx, settings, credential, pass, local, scope)
+						} else if mode == "upload" {
+							if uploadVersion == "" {
+								var current remoteBackup
+								current, err = remoteObject(ctx, settings, credential, "version", nil, "")
+								existingVersion = current.version
+							}
+							if err == nil && existingVersion == "" {
+								imported, encrypted, err = syncBackup(ctx, settings, credential, pass, dir, local, &uploadVersion, scope)
+							}
 						} else {
-							imported, encrypted, err = syncBackup(ctx, settings, credential, pass, dir, local, mode == "upload", scope)
+							imported, encrypted, err = syncBackup(ctx, settings, credential, pass, dir, local, nil, scope)
 						}
 					}
 				}
@@ -308,6 +336,14 @@ func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {
 					a.syncStatus = a.tr("同步失败")
 				}
 				a.notice(err.Error())
+				return
+			}
+			if existingVersion != "" {
+				a.confirmInactiveBackupOverwrite(settings, func() {
+					if reflect.DeepEqual(scope, a.cfg.BackupScope) {
+						a.runBackup("upload", "", pass, settings, existingVersion)
+					}
+				})
 				return
 			}
 			switch mode {

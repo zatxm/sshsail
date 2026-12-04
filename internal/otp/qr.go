@@ -19,10 +19,10 @@ import (
 )
 
 var (
-	ErrImageTooLarge  = errors.New("otp: image exceeds 10 MiB")
-	ErrImageDimension = errors.New("otp: invalid image dimensions")
-	ErrNotImage       = errors.New("otp: unreadable image")
-	ErrNoQRCode       = errors.New("otp: no readable QR symbol")
+	ErrImageTooLarge  = errors.New("图片超过10 MiB")
+	ErrImageDimension = errors.New("图片尺寸无效或过大")
+	ErrNotImage       = errors.New("无法解析图片")
+	ErrNoQRCode       = errors.New("未找到可识别的二维码")
 	ErrNotOTPQRCode   = errors.New("otp: QR symbol does not contain a token")
 	ErrMigration      = errors.New("otp: invalid authenticator export")
 )
@@ -30,52 +30,69 @@ var (
 const maxImageBytes = 10 << 20
 
 func FromImageFile(path string) ([]Secret, error) {
-	f, err := os.Open(path)
+	text, err := ReadQRTextFile(path)
 	if err != nil {
 		return nil, err
+	}
+	return FromQRText(text)
+}
+
+// ReadQRTextFile returns the content of a QR code in a local image.
+func ReadQRTextFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if info.Size() > maxImageBytes {
-		return nil, ErrImageTooLarge
+		return "", ErrImageTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxImageBytes+1))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return FromImage(data)
+	return readQRText(data)
 }
 
 func FromImage(data []byte) ([]Secret, error) {
+	text, err := readQRText(data)
+	if err != nil {
+		return nil, err
+	}
+	return FromQRText(text)
+}
+
+func readQRText(data []byte) (string, error) {
 	if len(data) > maxImageBytes {
-		return nil, ErrImageTooLarge
+		return "", ErrImageTooLarge
 	}
 	source := bytes.NewReader(data)
 	size, _, err := image.DecodeConfig(source)
 	if err != nil {
-		return nil, ErrNotImage
+		return "", ErrNotImage
 	}
 	if size.Width <= 0 || size.Height <= 0 || size.Width > (16<<20)/size.Height {
-		return nil, ErrImageDimension
+		return "", ErrImageDimension
 	}
 	source.Reset(data)
 	img, _, err := image.Decode(source)
 	if err != nil {
-		return nil, ErrNotImage
+		return "", ErrNotImage
 	}
 	bits, err := gozxing.NewBinaryBitmapFromImage(img)
 	if err != nil {
-		return nil, ErrNoQRCode
+		return "", ErrNoQRCode
 	}
 	reader := qrcode.NewQRCodeReader()
 	symbol, err := reader.Decode(bits, map[gozxing.DecodeHintType]any{gozxing.DecodeHintType_TRY_HARDER: true})
 	if err != nil {
-		return nil, ErrNoQRCode
+		return "", ErrNoQRCode
 	}
-	return FromQRText(symbol.GetText())
+	return symbol.GetText(), nil
 }
 
 func FromQRText(text string) ([]Secret, error) {

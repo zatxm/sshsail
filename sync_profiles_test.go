@@ -147,7 +147,13 @@ func TestBackupToInactiveService(t *testing.T) {
 		scope.set(c.id, c.id == "notes")
 	}
 	local := portableRecords{"folder/local": []byte(`"local"`)}
-	result, baseline, err := syncBackup(t.Context(), target, login, pass, t.TempDir(), local, true, scope)
+	for _, unapproved := range []string{"", `"stale"`} {
+		if _, _, err := syncBackup(t.Context(), target, login, pass, t.TempDir(), local, &unapproved, scope); err == nil {
+			t.Fatal("overwrote an unapproved cloud version")
+		}
+	}
+	confirmed := `"v1"`
+	result, baseline, err := syncBackup(t.Context(), target, login, pass, t.TempDir(), local, &confirmed, scope)
 	if err != nil || !reflect.DeepEqual(local, result) {
 		t.Fatal("backup imported remote changes", err)
 	}
@@ -159,7 +165,7 @@ func TestBackupToInactiveService(t *testing.T) {
 	if err != nil || base["folder/local"] == nil || base["host-group/keep"] != nil {
 		t.Fatal("incorrect sync baseline", err)
 	}
-	if got := strings.Join(paths, ","); got != "GET /second,GET /second,PUT /second" {
+	if got := strings.Join(paths, ","); got != "GET /second,GET /second,GET /second,GET /second,PUT /second" {
 		t.Fatal(got)
 	}
 }

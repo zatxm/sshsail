@@ -8,6 +8,27 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
+func TestInactiveBackupOverwriteConfirmation(t *testing.T) {
+	a := &workspace{w: &fego.Window{}}
+	a.build()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1100, Height: 720, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	target := syncPrefs{ID: "inactive", Kind: "WebDAV", URL: "https://example.invalid/backup.ssbak"}
+	confirmed := 0
+	for i, action := range []string{"取消", "覆盖"} {
+		a.confirmInactiveBackupOverwrite(target, func() { confirmed++ })
+		v.Event(fego.Event{Kind: fego.Paint})
+		if !a.backupBusy || h.node("覆盖已有备份").ID == 0 || h.node(target.targetLabel()).ID == 0 || confirmed != 0 {
+			t.Fatal("upload started without explicit confirmation, or confirmation is missing")
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node(action).ID, Action: "press"})
+		if confirmed != i || a.currentDialog() != nil || a.backupBusy {
+			t.Fatal("dialog action did not honor the user's decision")
+		}
+	}
+}
+
 func TestBackupActions(t *testing.T) {
 	a := &workspace{w: &fego.Window{}}
 	a.build()

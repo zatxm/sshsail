@@ -87,6 +87,12 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			stroke.Close()
 		}
 		switch name {
+		case "toolbox":
+			path(3, 7, 17, 7, 18, 9, 18, 16, 2, 16, 2, 9, 3, 7)
+			path(7, 7, 7, 4, 13, 4, 13, 7)
+			line(2.5, 11, 17.5, 11)
+			line(8, 11, 8, 13)
+			line(12, 11, 12, 13)
 		case "format-heading":
 			line(3, 5, 3, 15)
 			line(10, 5, 10, 15)
@@ -517,7 +523,7 @@ func iconButton(id, label string, fn func()) *ui.Element {
 
 func sizedIconButton(id, label string, size float32, fn func()) *ui.Element {
 	button := ui.Box(sizedGlyph(id, size)).Size(34, 34).Center().Radius(7).Label(label).OnClick(fn)
-	if id != "trash" {
+	if id != "trash" && id != "close" && id != "more" {
 		button.Tooltip(label)
 	}
 	return button

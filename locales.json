@@ -1455,6 +1455,22 @@
     "Close",
     "關閉"
   ],
+  "关闭其他": [
+    "Close Other Tabs",
+    "關閉其他"
+  ],
+  "关闭右侧": [
+    "Close Tabs to the Right",
+    "關閉右側"
+  ],
+  "全部关闭": [
+    "Close All Tabs",
+    "全部關閉"
+  ],
+  "设置名称": [
+    "Set Name",
+    "設定名稱"
+  ],
   "关闭%s": [
     "Close %s",
     "關閉%s"
@@ -4870,5 +4886,361 @@
   "云端备份已覆盖": [
     "Cloud backup overwritten",
     "雲端備份已覆寫"
+  ],
+  "工具箱": [
+    "Toolbox",
+    "工具箱"
+  ],
+  "时间戳": [
+    "Timestamps",
+    "時間戳記"
+  ],
+  "编解码": [
+    "Encoding",
+    "編解碼"
+  ],
+  "哈希": [
+    "Hash",
+    "雜湊"
+  ],
+  "加解密": [
+    "Encryption",
+    "加解密"
+  ],
+  "密码生成": [
+    "Password generator",
+    "密碼產生器"
+  ],
+  "复制结果": [
+    "Copy result",
+    "複製結果"
+  ],
+  "二维码解析": [
+    "QR code reader",
+    "二維碼解析"
+  ],
+  "选择图片": [
+    "Choose image",
+    "選擇圖片"
+  ],
+  "图片文件": [
+    "Image files",
+    "圖片檔案"
+  ],
+  "图片超过10 MiB": [
+    "Image exceeds 10 MiB",
+    "圖片超過10 MiB"
+  ],
+  "图片尺寸无效或过大": [
+    "Image dimensions are invalid or too large",
+    "圖片尺寸無效或過大"
+  ],
+  "无法解析图片": [
+    "Unable to decode image",
+    "無法解析圖片"
+  ],
+  "未找到可识别的二维码": [
+    "No readable QR code found",
+    "找不到可辨識的二維碼"
+  ],
+  "生成UUID v4": [
+    "Generate UUID v4",
+    "產生UUID v4"
+  ],
+  "输入文本": [
+    "Enter text",
+    "輸入文字"
+  ],
+  "URL查询参数": [
+    "URL query parameter",
+    "URL查詢參數"
+  ],
+  "编码格式": [
+    "Encoding format",
+    "編碼格式"
+  ],
+  "编码": [
+    "Encode",
+    "編碼"
+  ],
+  "解码": [
+    "Decode",
+    "解碼"
+  ],
+  "算法": [
+    "Algorithm",
+    "演算法"
+  ],
+  "加密算法": [
+    "Encryption algorithm",
+    "加密演算法"
+  ],
+  "计算哈希": [
+    "Calculate hash",
+    "計算雜湊"
+  ],
+  "加密": [
+    "Encrypt",
+    "加密"
+  ],
+  "解密": [
+    "Decrypt",
+    "解密"
+  ],
+  "格式化": [
+    "Format",
+    "格式化"
+  ],
+  "压缩": [
+    "Minify",
+    "壓縮"
+  ],
+  "Unix秒": [
+    "Unix seconds",
+    "Unix秒"
+  ],
+  "Unix毫秒": [
+    "Unix milliseconds",
+    "Unix毫秒"
+  ],
+  "日期时间": [
+    "Date and time",
+    "日期與時間"
+  ],
+  "时间格式": [
+    "Time format",
+    "時間格式"
+  ],
+  "待转换时间": [
+    "Time to convert",
+    "待轉換時間"
+  ],
+  "本地时间": [
+    "Local time",
+    "本機時間"
+  ],
+  "当前时间": [
+    "Current time",
+    "目前時間"
+  ],
+  "转换": [
+    "Convert",
+    "轉換"
+  ],
+  "密码长度": [
+    "Password length",
+    "密碼長度"
+  ],
+  "小写字母": [
+    "Lowercase",
+    "小寫字母"
+  ],
+  "大写字母": [
+    "Uppercase",
+    "大寫字母"
+  ],
+  "数字": [
+    "Numbers",
+    "數字"
+  ],
+  "符号": [
+    "Symbols",
+    "符號"
+  ],
+  "生成密码": [
+    "Generate password",
+    "產生密碼"
+  ],
+  "请输入整数时间戳": [
+    "Enter an integer timestamp.",
+    "請輸入整數時間戳記。"
+  ],
+  "请输入有效的日期时间": [
+    "Enter a valid date and time.",
+    "請輸入有效的日期與時間。"
+  ],
+  "时间超出可显示范围": [
+    "The time is outside the displayable range.",
+    "時間超出可顯示的範圍。"
+  ],
+  "输入格式无效": [
+    "Invalid input format.",
+    "輸入格式無效。"
+  ],
+  "输入内容过长": [
+    "The input is too long.",
+    "輸入內容過長。"
+  ],
+  "结果不是有效的UTF-8文本": [
+    "The result is not valid UTF-8 text.",
+    "結果不是有效的UTF-8文字。"
+  ],
+  "JSON格式无效": [
+    "Invalid JSON.",
+    "JSON格式無效。"
+  ],
+  "密码须至少8个字符，最多1024字节": [
+    "Use a password of at least 8 characters and at most 1,024 bytes.",
+    "密碼須至少8個字元，最多1024位元組。"
+  ],
+  "密文格式无效": [
+    "Invalid ciphertext format.",
+    "密文格式無效。"
+  ],
+  "密码错误或密文已损坏": [
+    "The password is incorrect or the ciphertext is damaged.",
+    "密碼錯誤或密文已損毀。"
+  ],
+  "密码长度须为8到128": [
+    "Password length must be 8 to 128.",
+    "密碼長度須為8到128。"
+  ],
+  "请选择至少一种字符": [
+    "Select at least one character type.",
+    "請選擇至少一種字元。"
+  ],
+  "覆盖已有备份": [
+    "Overwrite existing backup",
+    "覆寫現有備份"
+  ],
+  "此服务已有备份。确定用本机数据覆盖已勾选的类别？未勾选的类别将保留。": [
+    "This service already has a backup. Replace the selected categories with data from this device? Unselected categories will be kept.",
+    "此服務已有備份。確定用本機資料覆寫已勾選的類別？未勾選的類別將保留。"
+  ],
+  "OpenSSL加解密": [
+    "OpenSSL encryption and decryption",
+    "OpenSSL加解密"
+  ],
+  "密文格式": [
+    "Ciphertext format",
+    "密文格式"
+  ],
+  "明文或密文": [
+    "Plaintext or ciphertext",
+    "明文或密文"
+  ],
+  "IV（16字节）": [
+    "IV (16 bytes)",
+    "IV（16位元組）"
+  ],
+  "密钥和IV按PHP规则补零或截断，空格参与计算。": [
+    "Keys and IVs are zero-padded or truncated as in PHP. Spaces count.",
+    "金鑰和IV按PHP規則補零或截斷，空格參與計算。"
+  ],
+  "显示密钥": [
+    "Show key",
+    "顯示金鑰"
+  ],
+  "隐藏密钥": [
+    "Hide key",
+    "隱藏金鑰"
+  ],
+  "IV必须正好为16字节": [
+    "The IV must be exactly 16 bytes.",
+    "IV必須正好為16位元組。"
+  ],
+  "AES密钥须为16、24或32字节": [
+    "The AES key must be 16, 24 or 32 bytes.",
+    "AES金鑰須為16、24或32位元組。"
+  ],
+  "解密失败，请检查密钥、IV和密文": [
+    "Decryption failed. Check the key, IV and ciphertext.",
+    "解密失敗，請檢查金鑰、IV和密文。"
+  ],
+  "Navicat密文": [
+    "Navicat ciphertext",
+    "Navicat密文"
+  ],
+  "Navicat密文无效或格式不受支持": [
+    "Invalid or unsupported Navicat ciphertext.",
+    "Navicat密文無效或格式不受支援。"
+  ],
+  "正则表达式测试": [
+    "Regex tester",
+    "正規表示式測試"
+  ],
+  "常用正则表达式": [
+    "Regex presets",
+    "常用正規表示式"
+  ],
+  "邮箱地址": [
+    "Email address",
+    "電子郵件地址"
+  ],
+  "HTTP/HTTPS网址": [
+    "HTTP/HTTPS URL",
+    "HTTP/HTTPS網址"
+  ],
+  "IPv4地址": [
+    "IPv4 address",
+    "IPv4位址"
+  ],
+  "IPv6地址": [
+    "IPv6 address",
+    "IPv6位址"
+  ],
+  "手机号": [
+    "Mobile number",
+    "手機號碼"
+  ],
+  "日期（YYYY-MM-DD）": [
+    "Date (YYYY-MM-DD)",
+    "日期（YYYY-MM-DD）"
+  ],
+  "汉字": [
+    "Chinese characters",
+    "漢字"
+  ],
+  "空白字符": [
+    "Whitespace",
+    "空白字元"
+  ],
+  "正则表达式（Go / RE2）": [
+    "Regular expression (Go / RE2)",
+    "正規表示式（Go / RE2）"
+  ],
+  "测试文本": [
+    "Test text",
+    "測試文字"
+  ],
+  "字节范围": [
+    "Byte range",
+    "位元組範圍"
+  ],
+  "匹配内容": [
+    "Match",
+    "符合內容"
+  ],
+  "匹配结果": [
+    "Matches",
+    "符合結果"
+  ],
+  "未匹配": [
+    "Unmatched",
+    "未符合"
+  ],
+  "捕获组%s": [
+    "Capture %s",
+    "擷取群組%s"
+  ],
+  "正则表达式无效": [
+    "Invalid regular expression",
+    "正規表示式無效"
+  ],
+  "没有匹配结果": [
+    "No matches",
+    "沒有符合結果"
+  ],
+  "显示前%d处匹配": [
+    "Showing the first %d matches",
+    "顯示前%d筆符合結果"
+  ],
+  "共%d处匹配": [
+    "%d matches",
+    "共%d筆符合結果"
+  ],
+  "XML格式无效": [
+    "Invalid XML",
+    "XML格式無效"
   ]
 }

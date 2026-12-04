@@ -132,11 +132,11 @@ func (a *workspace) validChatTarget(t *tab) bool {
 }
 
 func (a *workspace) chatTargetName(t *tab) string {
+	if t.customTitle != "" {
+		return t.customTitle
+	}
 	if t.profile != nil {
 		return t.profile.Name
-	}
-	if t.term.customTitle != "" {
-		return t.term.customTitle
 	}
 	if t.title != "" {
 		return a.tr("本机") + " · " + t.title

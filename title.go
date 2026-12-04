@@ -113,7 +113,7 @@ func (t *terminalTab) updateLocalTitle(dir, command string) {
 		return
 	}
 	t.tab.title = title
-	if t.customTitle == "" {
+	if t.tab.customTitle == "" {
 		t.a.refreshTabs()
 	}
 }

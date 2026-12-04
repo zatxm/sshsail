@@ -540,7 +540,9 @@ func (a *workspace) showChat() {
 		a.aiImages = slices.Clone(images)
 		var items []*ui.Element
 		for i, img := range images {
-			items = append(items, ui.Row(ui.Text(img.Name).Clip(), iconButton("close", a.tr("移除附件"), func() { images = slices.Delete(images, i, i+1); refresh() })).Gap(2))
+			removeLabel := a.tr("移除附件")
+			remove := iconButton("close", removeLabel, func() { images = slices.Delete(images, i, i+1); refresh() }).Tooltip(removeLabel)
+			items = append(items, ui.Row(ui.Text(img.Name).Clip(), remove).Gap(2))
 		}
 		attachments.Children(items...).Hidden(len(items) == 0)
 	}

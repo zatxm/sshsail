@@ -88,7 +88,7 @@ func (a *workspace) queueVisit(edit visitEdit) {
 	a.journal.jobs <- edit
 }
 func (a *workspace) startVisit(t *tab) {
-	if !a.cfg.SessionHistory || t.visitID != "" || a.isSettingsTab(t) {
+	if !a.cfg.SessionHistory || t.visitID != "" || a.isPageTab(t) {
 		return
 	}
 	v := visit{ID: rand.Text(), Name: "本地终端", Protocol: "Local", Start: time.Now().UTC()}

@@ -27,17 +27,18 @@ import (
 //go:embed assets/sshsail.png
 var iconData []byte
 
-var version = "26.1204.110647"
+var version = "26.1204.163546"
 
 const minWindowWidth, minWindowHeight = 1036, 640
 const appName = "SshSail"
 
 type tab struct {
-	visitID string
-	mcpID   string
-	remote  *remoteTab
-	title   string
-	profile *Profile
+	visitID     string
+	mcpID       string
+	remote      *remoteTab
+	title       string
+	customTitle string
+	profile     *Profile
 	platformTab
 	term    *terminalTab
 	visible bool
@@ -56,6 +57,8 @@ type settingsTab struct {
 
 type workspace struct {
 	preferences                                    *settingsTab
+	toolbox                                        *toolboxTab
+	toolboxNav                                     *ui.Element
 	update                                         appUpdateState
 	caretPeriod                                    time.Duration
 	caretChecked                                   time.Time
@@ -516,7 +519,8 @@ func (a *workspace) Event(e fego.Event) {
 			r := button.Bounds()
 			return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
 		}
-		if inside(a.selectedSectionNav()) || a.aiPaneOpen && a.aiPanePage == "chat" && inside(a.aiNav) || a.settingsVisible() && inside(a.settingsNav) {
+		if inside(a.selectedSectionNav()) || a.aiPaneOpen && a.aiPanePage == "chat" && inside(a.aiNav) ||
+			a.settingsVisible() && inside(a.settingsNav) || a.page == "toolbox" && inside(a.toolboxNav) {
 			return
 		}
 	}
@@ -627,8 +631,9 @@ func (a *workspace) build() {
 	a.aiNav = iconButton("ai", a.tr("AI"), a.assistant).Size(36, 37)
 	a.updateAssistantEntries()
 	a.settingsNav = iconButton("settings", a.tr("设置"), a.openSettings).Size(36, 37)
+	a.toolboxNav = iconButton("toolbox", a.tr("工具箱"), a.openToolbox).Size(36, 37)
 	logo := ui.Box(ui.Image(a.logo).Size(34, 34)).Height(42).Center()
-	a.rail = ui.Column(logo, ui.Separator(), a.hostsNav, a.keychainNav, a.snippetsNav, a.notesNav, ui.Box().Grow(1), a.restartNav, a.lockNav, a.aiNav, a.settingsNav).
+	a.rail = ui.Column(logo, ui.Separator(), a.hostsNav, a.keychainNav, a.snippetsNav, a.notesNav, ui.Box().Grow(1), a.toolboxNav, a.restartNav, a.lockNav, a.aiNav, a.settingsNav).
 		Width(46).FillHeight().Padding(10, 5).Gap(5).AlignItems(ui.Center)
 	a.bar = ui.Row().Height(49).Gap(4).Padding(5, 10).Clip()
 	a.body = ui.Box().Fill().Clip()
@@ -708,7 +713,7 @@ func (a *workspace) applyTheme() {
 	}
 }
 func (a *workspace) notice(msg string) {
-	if a.settingsVisible() {
+	if a.visiblePageTab() != nil {
 		if msg != "" {
 			a.doc.ShowToast(a.tr(msg))
 		}
@@ -752,6 +757,7 @@ func (a *workspace) refreshRail() {
 		highlight(button, button == selected)
 	}
 	highlight(a.settingsNav, a.settingsVisible())
+	highlight(a.toolboxNav, a.page == "toolbox")
 }
 func (a *workspace) tabDescription(t *tab) string {
 	if t.term != nil && t.term.recording != nil {
@@ -764,6 +770,9 @@ func (a *workspace) refreshTabs() {
 	selected := a.selectedTab()
 	if a.preferences != nil {
 		a.preferences.title = a.tr("设置")
+	}
+	if a.toolbox != nil {
+		a.toolbox.title = a.tr("工具箱")
 	}
 	var top []*ui.Element
 	clear(a.tabStrip)
@@ -787,7 +796,7 @@ func (a *workspace) refreshTabs() {
 	}
 	a.tabStripStart = start
 	for _, t := range a.tabs[start:min(len(a.tabs), start+count)] {
-		active := t == selected && (a.page == "" || a.settingsVisible())
+		active := t == selected && (a.page == "" || a.isPageTab(t))
 		background := theme.Background
 		if active {
 			background = theme.Raised
@@ -801,17 +810,20 @@ func (a *workspace) refreshTabs() {
 		if t.term != nil && t.profile == nil {
 			label = localTabLabel(title, background)
 		}
+		label.Tooltip(a.tabDescription(t))
 		var items []*ui.Element
 		switch {
 		case a.isSettingsTab(t):
 			items = append(items, glyph("settings"))
+		case a.isToolboxTab(t):
+			items = append(items, glyph("toolbox"))
 		case t.term != nil && t.term.recording != nil:
 			items = append(items, glyph("recording-dot"))
 		case t.remote != nil:
 			items = append(items, glyph("sessions"))
 		}
 		closeBtn := iconButton("close", a.trf("关闭%s", title), func() { a.removeTab(t) }).Size(24, 26)
-		body := ui.Row(append(items, label, closeBtn)...).Grow(1).Height(34).Padding(0, 6).Gap(5).Radius(7).Label(a.tabDescription(t)).Tooltip(a.tabDescription(t)).OnClick(func() {
+		body := ui.Row(append(items, label, closeBtn)...).Grow(1).Height(34).Padding(0, 6).Gap(5).Radius(7).Label(a.tabDescription(t)).OnClick(func() {
 			a.selectTab(t)
 			if t.term != nil && t.profile == nil {
 				a.lastTitleClick, a.lastTitleTab = time.Now(), t
@@ -873,6 +885,10 @@ func (a *workspace) showPage(id string, e *ui.Element) {
 func (a *workspace) selectTab(t *tab) {
 	if a.isSettingsTab(t) {
 		a.openSettings()
+		return
+	}
+	if a.isToolboxTab(t) {
+		a.openToolbox()
 		return
 	}
 	if t == nil {
@@ -942,12 +958,20 @@ func (a *workspace) removeTab(t *tab) {
 			a.aiPaneContext()
 		}
 	}
-	if a.isSettingsTab(t) {
-		visible := a.settingsVisible()
-		a.preferences = nil
+	if a.isPageTab(t) {
+		visible := t == a.selectedTab()
+		if a.isSettingsTab(t) {
+			a.preferences = nil
+		} else {
+			a.toolbox = nil
+		}
 		if visible {
 			a.notice("")
-			a.selectTab(a.active)
+			next := a.active
+			if next == nil && len(a.tabs) != 0 {
+				next = a.tabs[min(i, len(a.tabs)-1)]
+			}
+			a.selectTab(next)
 		} else {
 			a.refreshNav()
 		}
@@ -970,18 +994,18 @@ func (a *workspace) removeTab(t *tab) {
 		return
 	}
 	next := a.tabs[min(i, len(a.tabs)-1)]
-	if a.settingsVisible() || a.isSettingsTab(next) {
+	if a.visiblePageTab() != nil || a.isPageTab(next) {
 		a.active = nil
 		a.hideBars = false
 		for offset := range len(a.tabs) {
 			candidate := a.tabs[(i+offset)%len(a.tabs)]
-			if !a.isSettingsTab(candidate) {
+			if !a.isPageTab(candidate) {
 				a.active = candidate
 				a.hideBars = candidate.remote != nil && candidate.profile.HideBars
 				break
 			}
 		}
-		if a.settingsVisible() {
+		if a.visiblePageTab() != nil {
 			a.refreshNav()
 			return
 		}
@@ -994,6 +1018,9 @@ func (a *workspace) layoutTerminal() {
 	}
 	a.layoutAssistant()
 	a.layoutCompletion()
+	if p := a.toolbox; a.page == "toolbox" && p != nil && p.selected == toolboxPasswordTool && p.layoutPasswordOptions != nil {
+		p.layoutPasswordOptions()
+	}
 	if a.settingsVisible() && !a.doc.OverlayOpen() {
 		for _, layout := range a.preferences.pairLayouts {
 			layout()
@@ -1128,5 +1155,5 @@ func (a *workspace) showChrome(visible bool) {
 	}
 	a.bar.Hidden(!visible)
 	a.rail.Hidden(!visible)
-	a.footer.Hidden(!visible || a.settingsVisible())
+	a.footer.Hidden(!visible || a.visiblePageTab() != nil)
 }

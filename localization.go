@@ -75,9 +75,14 @@ func (a *workspace) relabelNavigation() {
 		label   string
 	}{
 		{a.hostsNav, "主机"}, {a.keychainNav, "密钥链"}, {a.snippetsNav, "快捷命令"}, {a.notesNav, "笔记"}, {a.restartNav, "重启应用"}, {a.lockNav, "锁定工作区"}, {a.aiNav, "AI"}, {a.settingsNav, "设置"},
+		{a.toolboxNav, "工具箱"},
 	} {
 		label := a.tr(item.label)
 		item.element.Label(label).Tooltip(label)
+	}
+	if p := a.toolbox; p != nil {
+		p.content = nil
+		clear(p.panels[:])
 	}
 	a.footer.Label(a.tr("操作栏"))
 	if a.controlTitle != nil {

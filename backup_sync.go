@@ -253,7 +253,8 @@ func overwriteCloudBackup(ctx context.Context, p syncPrefs, secret, pass string,
 	return sealed, nil
 }
 
-func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, local portableRecords, uploadOnly bool, opts ...backupScope) (portableRecords, []byte, error) {
+func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, local portableRecords, uploadVersion *string, opts ...backupScope) (portableRecords, []byte, error) {
+	uploadOnly := uploadVersion != nil
 	file := syncBasePath(dir, p)
 	base := portableRecords{}
 	if b, e := readBackupFile(file); e == nil {
@@ -267,6 +268,9 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 	obj, e := remoteObject(ctx, p, secret, "GET", nil, "")
 	if e != nil {
 		return nil, nil, e
+	}
+	if uploadOnly && obj.version != *uploadVersion {
+		return nil, nil, errors.New("远程文件已更改，请重试")
 	}
 	remote := portableRecords{}
 	if obj.version != "" {

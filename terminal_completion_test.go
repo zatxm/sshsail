@@ -308,8 +308,8 @@ func TestLocalTitleUsesDirectoryThenCommand(t *testing.T) {
 		t.Fatalf("command title = %q", cmd)
 	}
 	a := &workspace{}
-	tab := &tab{}
-	terminal := &terminalTab{a: a, tab: tab, screen: term.New(80, 24, 0), customTitle: "Pinned"}
+	tab := &tab{customTitle: "Pinned"}
+	terminal := &terminalTab{a: a, tab: tab, screen: term.New(80, 24, 0)}
 	tab.term = terminal
 	terminal.updateLocalTitle(dir, cmd)
 	if tab.title != "~/web/www/yzadmin — npm run dev" || tab.displayTitle() != "Pinned" {

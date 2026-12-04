@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -15,11 +16,13 @@ type tabTitleEdit struct {
 }
 
 func (t *tab) displayTitle() string {
-	if t.term != nil && t.term.customTitle != "" {
-		return t.term.customTitle
+	if t.customTitle != "" {
+		return t.customTitle
 	}
 	return t.title
 }
+
+func (t *tab) canRename() bool { return t.term != nil || t.remote != nil }
 
 func (a *workspace) endTitleEdit(save bool) {
 	edit := a.tabEdit
@@ -27,7 +30,7 @@ func (a *workspace) endTitleEdit(save bool) {
 		return
 	}
 	if name := edit.field.Text(); save && name != edit.initial {
-		edit.tab.term.customTitle = strings.TrimSpace(name)
+		edit.tab.customTitle = strings.TrimSpace(name)
 	}
 	a.tabEdit = nil
 	a.refreshTabs()
@@ -38,19 +41,37 @@ func (a *workspace) titleHit(field *ui.Element, e fego.Event) bool {
 		return false
 	}
 	_, _, scale := a.w.Size()
+	if scale <= 0 {
+		scale = 1
+	}
 	return tabElementHit(field, e.X/scale, e.Y/scale)
 }
 
-func (a *workspace) beginTitleEdit(t *tab, e fego.Event) {
+func (a *workspace) beginTitleEdit(t *tab) {
+	if !t.canRename() || !slices.Contains(a.tabs, t) {
+		return
+	}
+	if t != a.selectedTab() {
+		a.selectTab(t)
+	}
 	title := t.displayTitle()
-	field := ui.TextInput(title).Label(a.tr("本地会话标题")).Height(28).Grow(1)
+	field := ui.TextInput(title).Label(a.tr("设置名称")).Height(28).Grow(1)
 	field.OnSubmit(func() { a.endTitleEdit(true) })
 	row := ui.Row(field).Height(34).Padding(0, 6).Radius(7).Background(a.cfg.colorTheme().Raised)
 	a.tabEdit = &tabTitleEdit{tab: t, field: field, row: row, initial: title}
 	a.view.Event(fego.Event{Kind: fego.PointerCancel})
 	a.refreshTabs()
 	a.view.Event(fego.Event{Kind: fego.Paint})
-	e.Kind = fego.PointerDown
+	_, _, scale := a.w.Size()
+	if scale <= 0 {
+		scale = 1
+	}
+	bounds := field.Bounds()
+	e := fego.Event{
+		Kind: fego.PointerDown, Button: 1,
+		X: (bounds.X + bounds.W/2) * scale,
+		Y: (bounds.Y + bounds.H/2) * scale,
+	}
 	a.view.Event(e)
 	e.Kind = fego.PointerUp
 	a.view.Event(e)
