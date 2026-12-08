@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -71,7 +72,7 @@ func (a *workspace) persistSync(p syncPrefs, credential, password string, auto b
 
 func (a *workspace) syncForm(original syncPrefs) {
 	saved := original.formTarget()
-	kind := ui.Select(syncKinds, max(0, slices.Index(syncKinds, saved.Kind))).FloatingLabel(a.tr("同步服务"))
+	kind := ui.Select(a.trOptions(syncKinds), max(0, slices.Index(syncKinds, saved.Kind))).FloatingLabel(a.tr("同步服务"))
 	fields := ui.Column().FillWidth().Gap(10).Padding(2, 8, 6, 0)
 	msg := ui.Text("").FillWidth().TextColor(a.cfg.colorTheme().Danger).Hidden(true)
 	feedback := func(text string, bad bool) {
@@ -99,6 +100,10 @@ func (a *workspace) syncForm(original syncPrefs) {
 		if saved.Kind == current {
 			p = saved
 		}
+		if current == baiduDrive && p.User == "" && p.URL == "" {
+			// Profiles from the removed sign-in method have no OAuth app credentials.
+			p.KeyRef, p.PassRef, p.Account, p.File = "", "", "", ""
+		}
 		input := func(label, value, hint string) *ui.Element {
 			return ui.TextInput(value).FloatingLabel(a.tr(label)).Placeholder(a.tr(hint)).FillWidth()
 		}
@@ -119,7 +124,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 		case "Gitea", "GitLab":
 			endpointLabel, endpointHint = "服务器地址（可选）", (syncPrefs{Kind: current}).repositoryServer()
 			fileLabel, keyLabel = "文件路径", "访问令牌"
-		case googleDrive, oneDrive:
+		case googleDrive, oneDrive, baiduDrive:
 			fileLabel, fileDefault = "文件名", defaultDriveFile
 		case "GitHub Gist", "Gitee":
 			fileLabel, fileDefault, keyLabel = "文件名", defaultSnippetFile, "访问令牌"
@@ -143,7 +148,25 @@ func (a *workspace) syncForm(original syncPrefs) {
 		route := func() syncPrefs {
 			return syncPrefs{ID: original.ID, Kind: current, Proxy: strings.TrimSpace(proxy.Text()), PreferDirect: mode.Selected() == 1}
 		}
-		file := input(fileLabel, p.File, fileDefault)
+		fileValue := p.File
+		var directory, drivePathFields *ui.Element
+		if p.isDrive() || current == baiduDrive {
+			dir, name := path.Split(p.File)
+			dir, fileValue = strings.TrimSuffix(dir, "/"), name
+			if dir == "" {
+				switch {
+				case current != googleDrive && p.ID == "":
+					dir = defaultDriveDirectory
+				case current != googleDrive || p.GoogleVisible:
+					dir = "/"
+				}
+			}
+			directory = input("文件目录", dir, defaultDriveDirectory).PersistentPlaceholder(true)
+		}
+		file := input(fileLabel, fileValue, fileDefault)
+		if directory != nil {
+			drivePathFields = ui.Row(directory.Grow(1), file.Grow(1)).Gap(10).FillWidth()
+		}
 		user := input(userLabel, p.User, "")
 		if current == "S3" && p.Region == "" {
 			p.Region = "us-east-1"
@@ -168,11 +191,17 @@ func (a *workspace) syncForm(original syncPrefs) {
 		repo := input("仓库", p.URL, "owner/sshsail-backup")
 		var driveFields *ui.Element
 		var readDrive func(*syncPrefs) string
-		if p.isDrive() {
-			clientID := input("OAuth客户端ID", p.User, "")
-			clientSecret, secretRow := secret("OAuth客户端密钥", hint)
+		if p.isDrive() || current == baiduDrive {
+			clientLabel, secretLabel := "OAuth客户端ID", "OAuth客户端密钥"
+			var appName *ui.Element
+			if current == baiduDrive {
+				clientLabel, secretLabel = "AppKey", "SecretKey"
+				appName = input("应用名称", p.URL, "")
+			}
+			clientID := input(clientLabel, p.User, "")
+			clientSecret, secretRow := secret(secretLabel, hint)
 			clientSecret.PersistentPlaceholder(p.KeyRef != "")
-			driveFields, readDrive = a.driveLoginFields(ctx, p, clientID, clientSecret, secretRow, route, func() bool { return a.currentDialog() == panel && !a.isLocked() }, feedback)
+			driveFields, readDrive = a.driveLoginFields(ctx, p, clientID, clientSecret, secretRow, appName, route, func() bool { return a.currentDialog() == panel && !a.isLocked() }, feedback)
 		}
 		cli := ui.Switch(a.tr("使用GitHub CLI登录"), current == "GitHub Gist" && saved.Kind == current && p.KeyRef == "")
 		cli.OnToggle(func(on bool) { keyRow.Hidden(on) })
@@ -188,8 +217,15 @@ func (a *workspace) syncForm(original syncPrefs) {
 				q.File = fileDefault
 			}
 			token := key.Text()
-			if q.isDrive() {
+			if q.isDrive() || q.Kind == baiduDrive {
 				token = readDrive(&q)
+				dir := strings.TrimSpace(directory.Text())
+				if dir == "" && (q.Kind != googleDrive || q.GoogleVisible) {
+					dir = defaultDriveDirectory
+				}
+				if dir = strings.Trim(dir, "/"); dir != "" {
+					q.File = dir + "/" + q.File
+				}
 				return q, token
 			} else if q.isRepository() {
 				q.Endpoint = strings.TrimSpace(endpoint.Text())
@@ -218,6 +254,9 @@ func (a *workspace) syncForm(original syncPrefs) {
 			return q, token
 		}
 		valid := func(q *syncPrefs, token string, requirePass bool) error {
+			if directory != nil && strings.ContainsAny(file.Text(), "/\\") {
+				return errors.New("请输入有效的文件名")
+			}
 			if q.describesObjectURL() {
 				if err := q.buildObjectURL(); err != nil {
 					return err
@@ -227,7 +266,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 				return err
 			}
 			if token == "" && q.KeyRef == "" {
-				if q.isDrive() {
+				if q.isDrive() || q.Kind == baiduDrive {
 					return errors.New("请先授权云盘账号")
 				}
 				if current == "S3" {
@@ -365,8 +404,8 @@ func (a *workspace) syncForm(original syncPrefs) {
 				help = "加密备份保存到已有的私密项目，每次更新都会提交到默认分支。使用具有api权限的项目访问令牌。"
 			}
 			fields.Children(ui.Text(a.tr(help)).Muted().FillWidth(), keyRow, endpoint, repo, file, passRow)
-		case googleDrive, oneDrive:
-			fields.Children(driveFields, file, passRow)
+		case googleDrive, oneDrive, baiduDrive:
+			fields.Children(driveFields, drivePathFields, passRow)
 		default:
 			intro := ui.Text(a.tr("备份在本机加密。代码片段ID留空时，首次同步会创建私密代码片段。")).Muted().FillWidth()
 			items := []*ui.Element{intro}

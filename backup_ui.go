@@ -129,7 +129,7 @@ func (a *workspace) backupPage() {
 }
 
 func (a *workspace) syncServiceRow(p syncPrefs) *ui.Element {
-	title := ui.Row(ui.Text(p.Kind).Bold()).Gap(8)
+	title := ui.Row(ui.Text(a.tr(p.Kind)).Bold()).Gap(8)
 	active := p.ID == a.cfg.ActiveSyncID
 	if active {
 		title.Append(ui.Badge(a.tr("已启用")))
@@ -392,6 +392,12 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 			}
 			switch mode {
 			case "restore", "remote":
+				if mode == "remote" && scope.enabled("preferences") {
+					if e := copyBackupDeviceSettings(imported, local); e != nil {
+						a.backupProblem(mode, "select-restore-records", settings, e)
+						return
+					}
+				}
 				restored, effective, count, e := restoreSelection(scope, imported, local)
 				if e != nil {
 					a.backupProblem(mode, "select-restore-records", settings, e)
@@ -623,7 +629,7 @@ func (a *workspace) testSync(p syncPrefs) {
 }
 
 func (a *workspace) removeSync(p syncPrefs) {
-	a.showDialog(a.deleteDialog(a.trf("同步服务「%s」", p.Kind), ui.WrappedText(p.targetLabel()), a.deleteButton(func() {
+	a.showDialog(a.deleteDialog(a.trf("同步服务「%s」", a.tr(p.Kind)), ui.WrappedText(p.targetLabel()), a.deleteButton(func() {
 		if a.backupBusy || a.cfg.syncService(p.ID) != p {
 			a.notice("同步服务已更改，请重试")
 			return

@@ -320,6 +320,10 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			arc(10, 10, 7, 25, 315)
 			to(17, 8)
 			path(17, 3.5, 17, 8, 12.5, 8)
+		case "reset":
+			arc(10, 10, 7, 155, -135)
+			to(3, 8)
+			path(3, 3.5, 3, 8, 7.5, 8)
 		case "canvas-origin":
 			path(2.5, 9, 10, 2.5, 17.5, 9)
 			path(4.5, 8.5, 4.5, 17, 15.5, 17, 15.5, 8.5)

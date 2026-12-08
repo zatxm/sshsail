@@ -50,7 +50,7 @@ func TestDriveBrowserAndTokenRefresh(t *testing.T) {
 					if base64.RawURLEncoding.EncodeToString(hash[:]) != challenge || r.Form.Get("code") != "test-code" {
 						t.Fatal("invalid PKCE exchange")
 					}
-					return driveReply(r, 200, `{"access_token":"initial","refresh_token":"offline","token_type":"Bearer","expires_in":3600}`), nil
+					return driveReply(r, 200, fmt.Sprintf(`{"access_token":"initial","refresh_token":"offline","token_type":"Bearer","expires_in":3600,"scope":%q}`, cfg.Scope)), nil
 				}
 				if r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "offline" {
 					t.Fatal("refresh grant")
@@ -67,7 +67,7 @@ func TestDriveBrowserAndTokenRefresh(t *testing.T) {
 				if q.Get("code_challenge_method") != "S256" || q.Get("scope") != cfg.Scope || q.Get("state") == "" {
 					return fmt.Errorf("invalid authorization URL")
 				}
-				if kind == googleDrive && q.Get("access_type") != "offline" {
+				if kind == googleDrive && (q.Get("access_type") != "offline" || q.Get("scope") != "https://www.googleapis.com/auth/drive.file") {
 					return fmt.Errorf("offline access missing")
 				}
 				callback, _ := url.Parse(q.Get("redirect_uri"))
@@ -109,14 +109,24 @@ func TestDriveBrowserAndTokenRefresh(t *testing.T) {
 }
 
 func TestCloudDriveBackupLifecycle(t *testing.T) {
-	for _, kind := range []string{googleDrive, oneDrive} {
-		t.Run(kind, func(t *testing.T) {
+	for _, tc := range []struct {
+		label, kind, file string
+		googleVisible     bool
+	}{
+		{"Google hidden", googleDrive, defaultDriveFile, false},
+		{"Google folder", googleDrive, "aaa/团队/" + defaultDriveFile, true},
+		{"OneDrive root", oneDrive, defaultDriveFile, false},
+		{"OneDrive folder", oneDrive, "aaa/团队/" + defaultDriveFile, false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			kind := tc.kind
 			var stored []byte
 			var rev int
 			etag := func() string { return fmt.Sprintf("\"v%d\"", rev) }
 			seenParent := false
 			var incoming bytes.Buffer
-			p := syncPrefs{Kind: kind, File: defaultDriveFile}
+			p := syncPrefs{Kind: kind, File: tc.file, GoogleVisible: tc.googleVisible}
+			folders := map[string]string{}
 			fixture := func(r *http.Request) (*http.Response, error) {
 				path := r.URL.Path
 				h := r.Header
@@ -145,14 +155,68 @@ func TestCloudDriveBackupLifecycle(t *testing.T) {
 				case path == "/v1.0/me/drive/special/approot":
 					return reply(200, `{"id":"root","parentReference":{"driveId":"id"}}`)
 				case path == "/drive/v2/files":
-					if r.URL.Query().Get("spaces") != "appDataFolder" || !strings.Contains(r.URL.Query().Get("q"), "trashed = false") {
+					q := r.URL.Query().Get("q")
+					space := "appDataFolder"
+					if tc.googleVisible {
+						space = "drive"
+					}
+					if r.URL.Query().Get("spaces") != space || !strings.Contains(q, "trashed = false") {
 						t.Fatal("incorrect Google space")
+					}
+					if strings.Contains(q, googleFolderMIME) {
+						name, parent := "aaa", "root"
+						if strings.Contains(q, "'团队'") {
+							name, parent = "团队", "dir-aaa"
+						}
+						if !strings.Contains(q, "'"+name+"'") || !strings.Contains(q, "'"+parent+"' in parents") {
+							t.Fatal("incorrect Google parent", q)
+						}
+						if id := folders[name]; id != "" {
+							return reply(200, fmt.Sprintf(`{"items":[{"id":%q}]}`, id))
+						}
+						return reply(200, `{"items":[]}`)
+					}
+					if tc.googleVisible && (!strings.Contains(q, "'dir-团队' in parents") || !strings.Contains(q, "sshsailSync")) {
+						t.Fatal("incorrect Google backup query", q)
 					}
 					if rev == 0 {
 						return reply(200, `{"items":[]}`)
 					}
 					return reply(200, fmt.Sprintf(`{"items":[{"id":"file","etag":%q}]}`, etag()))
+				case r.Method == "POST" && path == "/drive/v3/files":
+					var folder struct {
+						Name, MimeType string
+						Parents        []string
+					}
+					if err := json.NewDecoder(r.Body).Decode(&folder); err != nil || folder.MimeType != googleFolderMIME ||
+						len(folder.Parents) != 1 || folder.Name == "aaa" && folder.Parents[0] != "root" ||
+						folder.Name == "团队" && folder.Parents[0] != "dir-aaa" {
+						t.Fatal("incorrect folder creation", folder, err)
+					}
+					folders[folder.Name] = "dir-" + folder.Name
+					return reply(200, fmt.Sprintf(`{"id":%q}`, folders[folder.Name]))
+				case kind == oneDrive && strings.HasSuffix(path, "/children"):
+					var folder struct {
+						Name     string
+						Conflict string `json:"@microsoft.graph.conflictBehavior"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&folder); err != nil || folder.Conflict != "fail" ||
+						folder.Name == "aaa" && path != "/v1.0/me/drive/items/root/children" ||
+						folder.Name == "团队" && path != "/v1.0/me/drive/items/dir-aaa/children" {
+						t.Fatal("incorrect OneDrive folder creation", folder, err)
+					}
+					folders[folder.Name] = "dir-" + folder.Name
+					return reply(201, fmt.Sprintf(`{"id":%q,"folder":{}}`, folders[folder.Name]))
+				case kind == oneDrive && r.Method == "GET" && r.URL.Query().Get("$select") == "id,folder":
+					name := path[strings.LastIndexByte(path, '/')+1:]
+					if id := folders[name]; id != "" {
+						return reply(200, fmt.Sprintf(`{"id":%q,"folder":{}}`, id))
+					}
+					return reply(404, "")
 				case r.Method == "GET" && strings.HasPrefix(path, "/v1.0/me/drive/special/approot:/"):
+					if !strings.HasSuffix(path, "/"+p.File) {
+						t.Fatal("incorrect OneDrive lookup path", path)
+					}
 					if rev == 0 {
 						return reply(404, "")
 					}
@@ -175,14 +239,23 @@ func TestCloudDriveBackupLifecycle(t *testing.T) {
 					incoming.Reset()
 					if kind == googleDrive {
 						if rev == 0 {
-							seenParent = strings.Contains(string(body), `"parents":["appDataFolder"]`)
+							if tc.googleVisible {
+								seenParent = strings.Contains(string(body), `"parents":["dir-团队"]`) &&
+									strings.Contains(string(body), `"appProperties":{"sshsailSync":"1"}`)
+							} else {
+								seenParent = strings.Contains(string(body), `"parents":["appDataFolder"]`)
+							}
 						}
 						res := driveReply(r, 200, "")
 						res.Header.Set("Location", "https://www.googleapis.com/session")
 						return res, nil
 					}
 					if rev == 0 {
-						seenParent = strings.Contains(path, "special/approot:") && strings.Contains(string(body), `"fail"`)
+						seenParent = strings.HasSuffix(path, "special/approot:/"+p.File+":/createUploadSession") &&
+							strings.Contains(string(body), `"fail"`) && strings.Contains(string(body), `"name":"`+defaultDriveFile+`"`)
+						if strings.Contains(p.File, "/") && folders["团队"] == "" {
+							t.Fatal("upload started before creating OneDrive folder")
+						}
 					}
 					return reply(200, `{"uploadUrl":"https://transfer.example/upload"}`)
 				default:
@@ -194,7 +267,7 @@ func TestCloudDriveBackupLifecycle(t *testing.T) {
 			call := func(method string, b []byte, prev string) (remoteBackup, error) {
 				return a.object(t.Context(), p, method, b, prev)
 			}
-			if _, err := call("probe", nil, ""); err != nil {
+			if _, err := call("probe", nil, ""); err != nil || len(folders) != 0 {
 				t.Fatal(err)
 			}
 			missing, err := call("GET", nil, "")

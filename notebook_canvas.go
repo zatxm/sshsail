@@ -45,6 +45,7 @@ type notebookCanvas struct {
 	textHeights                 map[string]float32
 	widgets                     map[string]*notebookWidget
 	zoom, x, y                  float32
+	manualZoom                  bool
 	drag                        notebookDrag
 	stop                        func()
 	dirty, closed, compact      bool
@@ -277,6 +278,7 @@ func (c *notebookCanvas) content() *ui.Element {
 }
 
 func (c *notebookCanvas) setZoom(z, atX, atY float32) {
+	c.manualZoom = true
 	minZoom := float32(.5)
 	if c.compact {
 		minZoom = .35

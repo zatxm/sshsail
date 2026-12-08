@@ -45,7 +45,12 @@ func notebookAttachmentTarget(p syncPrefs) string {
 			location = []string{endpoint.String()}
 		}
 	case p.isDrive():
-		location = []string{p.Account, p.User}
+		location = []string{p.Account, p.User, path.Dir(p.File)}
+		if p.Kind == googleDrive && p.GoogleVisible {
+			location = append(location, "drive.file")
+		}
+	case p.Kind == baiduDrive:
+		location = []string{p.Account, p.User, p.URL, path.Dir(p.File)}
 	case p.isRepository():
 		location = []string{p.repositoryServer(), p.URL, path.Dir(p.File)}
 	default:
@@ -66,9 +71,7 @@ func notebookAttachmentObject(p syncPrefs, b notebookBlock) (syncPrefs, error) {
 	switch {
 	case p.isSnippet():
 		p.URL, p.File = b.Cloud.Snippet, name
-	case p.isDrive():
-		p.File = name
-	case p.isRepository():
+	case p.isDrive() || p.Kind == baiduDrive || p.isRepository():
 		p.File = path.Join(path.Dir(p.File), name)
 	case p.describesObjectURL():
 		u, err := url.Parse(p.URL)

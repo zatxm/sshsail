@@ -57,6 +57,14 @@ Images can be viewed on the page. Other files can be downloaded. Attachments lar
 
 Under **Settings → Backup and sync → Backup contents**, choose what to keep, including hosts, quick commands, notes, settings, AI, MCP, login credentials, and SSH private keys. Select **Export encrypted backup** to save a local file. Restore it from the same settings page on another computer, and keep your backup password.
 
-**Cloud backup** works with WebDAV, S3, GitHub Gist, Gitee, Gitea, GitLab, Google Drive, and OneDrive. You can save several services. Open a service’s **More** menu to test the connection, enable the service, or back up to it while it is inactive.
+**Cloud backup** works with WebDAV, S3, GitHub Gist, Gitee, Gitea, GitLab, Google Drive, OneDrive, and Baidu Netdisk. You can save several services. Open a service’s **More** menu to test the connection, enable the service, or back up to it while it is inactive.
+
+Google Drive, OneDrive, and Baidu Netdisk have separate **Folder** and **File name** fields. Enter a name like `aaa` or a nested path like `aaa/backup`. The first backup creates any missing folders. Google Drive defaults to **My Drive/SshSail**. New OneDrive and Baidu Netdisk profiles prefill `SshSail` as a subfolder of their app folders.
+
+Select **Notes** under **Backup content** to include note text, local images, and local files in the encrypted backup. Large attachments uploaded directly to the cloud are stored alongside the backup. The archive stores a reference to each one. GitHub Gist and Gitee keep large attachments in separate private snippets. After restoring, downloading large attachments requires access to the original cloud service.
+
+For Google Drive, add `https://www.googleapis.com/auth/drive.file` in Google Cloud under **Data Access**, then authorize in the browser from SshSail and save. After syncing, you can see the encrypted backup in the selected folder on the Google Drive website. This scope provides access to files and folders the app creates or has been granted access to.
+
+An existing Google Drive profile can still access its hidden backup. To keep that access, leave the existing profile in place and add a new Google Drive profile. Enable the new profile to start syncing to a visible folder.
 
 **Sync now** and **Restore from cloud** use the enabled service. Automatic sync runs when the workspace is unlocked and idle, then checks again every 5 minutes. If a sync fails, look next to **Sync actions** for the reason. To replace the entire cloud backup with this device’s data, select **Overwrite cloud backup** and confirm. The replacement contains only the items you selected on this device.

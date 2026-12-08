@@ -12,19 +12,26 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/zalando/go-keyring"
+	"github.com/zatxm/sshsail/internal/filelock"
 )
 
 const googleDrive = "Google Drive"
 const oneDrive = "OneDrive"
+const baiduDrive = "百度网盘"
+const baiduCallback = "http://127.0.0.1:8787/oauth/callback"
 const defaultDriveFile = "sshsail-backup.ssbak"
-const googleAppScope = "https://www.googleapis.com/auth/drive.appdata"
+const googleFileScope = "https://www.googleapis.com/auth/drive.file"
+const defaultDriveDirectory = "SshSail"
 
 type driveLogin struct {
 	Secret string `json:",omitempty"`
@@ -35,8 +42,16 @@ func (p syncPrefs) validateDrive() error {
 	if strings.TrimSpace(p.User) == "" || strings.ContainsAny(p.User, " /\r\n\t") {
 		return errors.New("请输入OAuth客户端ID")
 	}
-	if !validRemoteFile(p.File) || strings.ContainsAny(p.File, `/:"*?<>|`) || len(p.File) > 200 || strings.HasSuffix(p.File, ".") || strings.HasPrefix(p.File, "~") {
-		return errors.New("请输入有效的文件名")
+	if !validRemoteFile(p.File) || strings.ContainsAny(p.File, `:"*?<>|`) || len(p.File) > 200 {
+		return errors.New("请输入有效的远程文件路径")
+	}
+	for name := range strings.SplitSeq(p.File, "/") {
+		if strings.HasSuffix(name, ".") || strings.HasPrefix(name, "~") || strings.TrimSpace(name) != name {
+			return errors.New("请输入有效的远程文件路径")
+		}
+	}
+	if p.Kind == googleDrive && !p.GoogleVisible && strings.Contains(p.File, "/") {
+		return errors.New("请重新授权Google Drive后设置文件目录")
 	}
 	return nil
 }
@@ -47,14 +62,19 @@ type driveToken struct {
 }
 type driveOAuthConfig struct {
 	ClientID, ClientSecret, AuthURL, TokenURL, Scope string
+	BaiduApp                                         string
 }
 
 func (p syncPrefs) driveOAuth(secret string) driveOAuthConfig {
 	cfg := driveOAuthConfig{ClientID: p.User, ClientSecret: secret}
-	if p.Kind == googleDrive {
+	if p.Kind == baiduDrive {
+		cfg.AuthURL = "https://pan.baidu.com/union/oauth/authorize"
+		cfg.TokenURL = "https://pan.baidu.com/xpan/oauth"
+		cfg.BaiduApp = p.URL
+	} else if p.Kind == googleDrive {
 		cfg.AuthURL = "https://accounts.google.com/o/oauth2/v2/auth"
 		cfg.TokenURL = "https://oauth2.googleapis.com/token"
-		cfg.Scope = googleAppScope
+		cfg.Scope = googleFileScope
 	} else {
 		cfg.AuthURL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
 		cfg.TokenURL = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
@@ -63,6 +83,9 @@ func (p syncPrefs) driveOAuth(secret string) driveOAuthConfig {
 	return cfg
 }
 func (cfg driveOAuthConfig) token(ctx context.Context, client *http.Client, form url.Values) (driveToken, error) {
+	if cfg.BaiduApp != "" {
+		return cfg.baiduToken(ctx, client, form)
+	}
 	var empty driveToken
 	form.Set("client_id", cfg.ClientID)
 	if cfg.ClientSecret != "" {
@@ -80,6 +103,7 @@ func (cfg driveOAuthConfig) token(ctx context.Context, client *http.Client, form
 		Access  string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
 		Type    string `json:"token_type"`
+		Scope   string `json:"scope"`
 		Seconds int64  `json:"expires_in"`
 	}
 	if err = json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(&wire); err != nil {
@@ -87,6 +111,10 @@ func (cfg driveOAuthConfig) token(ctx context.Context, client *http.Client, form
 	}
 	if wire.Access == "" || !strings.EqualFold(wire.Type, "Bearer") || wire.Seconds <= 0 {
 		return empty, errors.New("无效的授权响应")
+	}
+	if cfg.Scope == googleFileScope && form.Get("grant_type") == "authorization_code" &&
+		!slices.Contains(strings.Fields(wire.Scope), googleFileScope) {
+		return empty, errors.New("Google Drive未授予文件访问权限")
 	}
 	return driveToken{wire.Access, wire.Refresh, time.Now().Add(time.Duration(wire.Seconds) * time.Second)}, nil
 }
@@ -112,7 +140,12 @@ func driveAuthorize(ctx context.Context, kind string, cfg driveOAuthConfig, clie
 	var empty driveToken
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	address, callbackPath := "127.0.0.1:0", "/"
+	if kind == baiduDrive {
+		u, _ := url.Parse(baiduCallback)
+		address, callbackPath = u.Host, u.Path
+	}
+	listener, err := net.Listen("tcp4", address)
 	if err != nil {
 		return empty, err
 	}
@@ -120,7 +153,7 @@ func driveAuthorize(ctx context.Context, kind string, cfg driveOAuthConfig, clie
 	if kind == oneDrive {
 		host = fmt.Sprintf("localhost:%d", listener.Addr().(*net.TCPAddr).Port)
 	}
-	redirect := "http://" + host + "/"
+	redirect := "http://" + host + callbackPath
 	state := rand.Text()
 	var random [32]byte
 	rand.Read(random[:])
@@ -133,13 +166,13 @@ func driveAuthorize(ctx context.Context, kind string, cfg driveOAuthConfig, clie
 	done := make(chan reply, 1)
 	server := http.Server{ReadHeaderTimeout: 4 * time.Second, MaxHeaderBytes: 8192, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if r.Method != "GET" || r.Host != host || r.URL.Path != "/" || q.Get("state") != state {
+		if r.Method != "GET" || r.Host != host || r.URL.Path != callbackPath || q.Get("state") != state {
 			http.Error(w, "Invalid callback", 400)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		res := reply{q.Get("code"), q.Get("error") != ""}
+		res := reply{q.Get("code"), q.Get("error") != "" || q.Get("errno") != "" && q.Get("errno") != "0"}
 		if !res.denied && res.code == "" {
 			http.Error(w, "Missing authorization code", 400)
 			return
@@ -157,6 +190,12 @@ func driveAuthorize(ctx context.Context, kind string, cfg driveOAuthConfig, clie
 		query.Set("access_type", "offline")
 		query.Set("prompt", "consent")
 	}
+	if kind == baiduDrive {
+		query.Del("scope")
+		query.Del("code_challenge")
+		query.Del("code_challenge_method")
+		query.Set("show_dir", "1")
+	}
 	if err = open(cfg.AuthURL + "?" + query.Encode()); err != nil {
 		return empty, err
 	}
@@ -167,7 +206,11 @@ func driveAuthorize(ctx context.Context, kind string, cfg driveOAuthConfig, clie
 		if r.denied {
 			return empty, errors.New("已取消授权")
 		}
-		token, err := cfg.token(ctx, client, url.Values{"grant_type": {"authorization_code"}, "code": {r.code}, "redirect_uri": {redirect}, "code_verifier": {verifier}})
+		form := url.Values{"grant_type": {"authorization_code"}, "code": {r.code}, "redirect_uri": {redirect}, "code_verifier": {verifier}}
+		if kind == baiduDrive {
+			form.Set("state", state)
+		}
+		token, err := cfg.token(ctx, client, form)
 		if err != nil {
 			return empty, err
 		}
@@ -181,8 +224,24 @@ func driveAuthorize(ctx context.Context, kind string, cfg driveOAuthConfig, clie
 var driveTokenMu sync.Mutex
 
 func driveAccess(ctx context.Context, p syncPrefs, credential string, client *http.Client) (string, error) {
-	driveTokenMu.Lock()
-	defer driveTokenMu.Unlock()
+	if p.Kind == baiduDrive && p.KeyRef != "" {
+		// Baidu refresh tokens are single-use across all running instances.
+		dir, err := dataDirectory()
+		if err != nil {
+			return "", err
+		}
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return "", err
+		}
+		lease, err := filelock.WriteContext(ctx, filepath.Join(dir, ".baidu-token.lock"))
+		if err != nil {
+			return "", err
+		}
+		defer lease.Close()
+	} else {
+		driveTokenMu.Lock()
+		defer driveTokenMu.Unlock()
+	}
 	if p.KeyRef != "" {
 		var err error
 		credential, err = keyring.Get(credentialsService, p.KeyRef)
@@ -229,12 +288,19 @@ func authorizeDrive(ctx context.Context, p syncPrefs, secret string) (string, st
 	if p.Kind == googleDrive && secret == "" {
 		return "", "", errors.New("请输入OAuth客户端密钥")
 	}
+	if p.Kind == baiduDrive && secret == "" {
+		return "", "", errors.New("请输入SecretKey")
+	}
 	token, err := driveAuthorize(ctx, p.Kind, p.driveOAuth(secret), client, openBrowserURL)
 	if err != nil {
 		return "", "", err
 	}
-	api := driveAPI{kind: p.Kind, client: client, token: token.AccessToken}
-	account, err := api.account(ctx)
+	var account string
+	if p.Kind == baiduDrive {
+		account, err = (baiduAPI{client: client, token: token.AccessToken}).account(ctx)
+	} else {
+		account, err = (driveAPI{kind: p.Kind, client: client, token: token.AccessToken}).account(ctx)
+	}
 	if err != nil {
 		return "", "", err
 	}

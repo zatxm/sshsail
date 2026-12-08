@@ -8,6 +8,7 @@ import (
 )
 
 func (c *notebookCanvas) layoutNoteViewport(viewport ui.Rect, initial bool) {
+	previousRight := c.pageRight
 	c.pageRight, c.pageBottom = 0, 0
 	top := float32(1000000)
 	include := func(b notebookBlock) {
@@ -21,20 +22,33 @@ func (c *notebookCanvas) layoutNoteViewport(viewport ui.Rect, initial bool) {
 	if c.draft != nil {
 		include(*c.draft)
 	}
-	if c.compact && initial && len(c.page.Blocks) > 0 {
-		c.y = max(0, top-12)
-		left := float32(1000000)
+	// Keep the view fixed under the pointer while a block is being moved or resized.
+	contracted := c.pageRight < previousRight && c.drag.id == ""
+	initialFit := initial && len(c.page.Blocks) > 0
+	if c.compact && !c.manualZoom && (initialFit || contracted) {
+		if initialFit {
+			c.y = max(0, top-12)
+		} else {
+			c.y = max(0, min(c.y, c.pageBottom-viewport.H/c.zoom))
+		}
+		left := c.pageRight
 		for _, b := range c.page.Blocks {
 			if float32(b.Y) < c.y+viewport.H/c.zoom {
 				left = min(left, float32(b.X))
 			}
 		}
-		c.x = max(0, left-12)
-		c.zoom = max(.35, min(1, viewport.W/(c.pageRight-c.x)))
+		left = max(0, left-12)
+		zoom := max(.35, min(1, viewport.W/max(1, c.pageRight-left)))
+		if initialFit || zoom > c.zoom {
+			c.x = left
+		}
+		c.zoom = zoom
 		c.zoomTag.SetText(fmt.Sprintf("%.0f%%", c.zoom*100))
 	}
-	if c.compact {
+	if c.compact || contracted {
 		c.x = max(0, min(c.x, c.pageRight-viewport.W/c.zoom))
+	}
+	if c.compact {
 		c.y = max(0, min(c.y, c.pageBottom-viewport.H/c.zoom))
 	}
 	c.horizontalBar.Refresh()

@@ -279,6 +279,10 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(archive, exported) || bytes.Contains(sealed, []byte("fixture-api-key")) {
 		t.Fatal("encrypted backup did not round trip", err)
 	}
+	localPrefs, _, err := restorePortable(scope.part(archive, true), Settings{}, noteLibrary{})
+	if err != nil || localPrefs.Display != settings.Display || !localPrefs.GPU || !localPrefs.AutoCheckUpdates || localPrefs.StartupWindow != settings.StartupWindow {
+		t.Fatal("local backup did not preserve device settings", err)
+	}
 	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
 		if archive[k] == nil {
 			t.Fatalf("missing backup record %s", k)
@@ -337,11 +341,82 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		t.Fatal("AI or MCP settings changed during restoration")
 	}
 	if restored.Terminal != settings.Terminal || !reflect.DeepEqual(restored.Shortcuts, settings.Shortcuts) ||
-		restored.Theme != settings.Theme || restored.Display != settings.Display || !restored.AutoCheckUpdates {
+		restored.Theme != settings.Theme || restored.Display != "" || restored.GPU || restored.AutoCheckUpdates || restored.StartupWindow != "" {
 		t.Fatal("General, Terminal or Keybindings were not restored")
 	}
 	if !validMCPToken(runningDataDir, receiverToken) || validMCPToken(runningDataDir, sourceToken) {
 		t.Fatal("restoring preferences changed the receiving device's MCP token")
+	}
+}
+
+func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
+	const password = "example archive password"
+	base := portable(Settings{Theme: "light", StartupWindow: "last"}, noteLibrary{}, true)
+	local := portable(Settings{Theme: "light", GPU: true, Display: "wayland", StartupWindow: "default", AutoCheckUpdates: true}, noteLibrary{}, true)
+	remote := portable(Settings{Theme: "dark", Display: "x11", StartupWindow: "maximized"}, noteLibrary{}, true)
+	remote["host-group/remote"] = json.RawMessage(`"remote"`)
+	archive, err := sealBackup(remote, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	puts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("ETag", `"cloud"`)
+			_, _ = w.Write(archive)
+			return
+		}
+		archive, _ = io.ReadAll(r.Body)
+		puts++
+	}))
+	defer server.Close()
+	target := syncPrefs{Kind: "WebDAV", URL: server.URL + "/backup"}
+	dir := t.TempDir()
+	encoded, err := sealBackup(base, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(syncBasePath(dir, target), encoded, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, baseline, err := syncBackup(t.Context(), target, "", password, dir, local, nil, backupScope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefs, _, err := restorePortable(result, Settings{}, noteLibrary{})
+	if err != nil || prefs.Theme != "dark" || !prefs.GPU || prefs.Display != "wayland" || prefs.StartupWindow != "default" || !prefs.AutoCheckUpdates || !slices.Contains(prefs.HostGroups, "remote") {
+		t.Fatalf("sync did not preserve local and merge shared settings: %+v (%v)", prefs, err)
+	}
+	cloud, err := unsealBackup(archive, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(cloud["device/preferences"], &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"GPU", "Display", "StartupWindow", "Maximized", "AutoCheckUpdates"} {
+		if _, ok := fields[name]; ok {
+			t.Fatalf("cloud backup included the local %s setting", name)
+		}
+	}
+	if err := os.WriteFile(syncBasePath(dir, target), baseline, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = syncBackup(t.Context(), target, "", password, dir, portable(prefs, noteLibrary{}, true), nil, backupScope{})
+	if err != nil || puts != 1 {
+		t.Fatalf("unchanged shared settings were uploaded again: writes=%d, error=%v", puts, err)
+	}
+	if err := copyBackupDeviceSettings(remote, local); err != nil {
+		t.Fatal(err)
+	}
+	selected, _, _, err := restoreSelection(backupScope{}, remote, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, _, err := restorePortable(selected, Settings{}, noteLibrary{})
+	if err != nil || !reflect.DeepEqual(restored, prefs) {
+		t.Fatal("cloud restore did not honor the receiver's own device settings", err)
 	}
 }
 

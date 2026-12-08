@@ -225,17 +225,7 @@ func (a *workspace) generalSettings() {
 			language.SetSelected(slices.Index(languages, a.cfg.language()))
 			return
 		}
-		a.relabelNavigation()
-		a.refreshControlRows()
-		if a.fileView != nil {
-			a.updateFileSlot()
-			a.fileView.render()
-		}
-		for _, tab := range a.tabs {
-			if tab.remote != nil {
-				tab.remote.localize()
-			}
-		}
+		a.refreshLanguage()
 		a.generalSettings()
 	})
 
@@ -287,6 +277,42 @@ func (a *workspace) generalSettings() {
 	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(windowRows...)), updates)
 	a.preferences.pairLayouts = []func(){layout, fitWindow}
 	a.preferences.refreshUpdate = refreshUpdate
+}
+
+func (a *workspace) resetGeneralSettings() {
+	previous := a.cfg
+	next := previous
+	next.Language, next.Theme, next.StartupWindow, next.Display = "", "", "", ""
+	next.GPU, next.AutoCheckUpdates, next.Maximized = false, false, nil
+	if !a.savePreferences(next) {
+		return
+	}
+	a.update.prompt = false
+	a.w.SetGPUEnabled(false)
+	if previous.language() != next.language() {
+		a.refreshLanguage()
+	}
+	if previous.Theme != next.Theme {
+		a.applyTheme()
+	}
+	a.generalSettings()
+	if runtime.GOOS == "linux" && previous.Display != next.Display {
+		a.confirmRestart()
+	}
+}
+
+func (a *workspace) refreshLanguage() {
+	a.relabelNavigation()
+	a.refreshControlRows()
+	if a.fileView != nil {
+		a.updateFileSlot()
+		a.fileView.render()
+	}
+	for _, tab := range a.tabs {
+		if tab.remote != nil {
+			tab.remote.localize()
+		}
+	}
 }
 
 // displayBackendRow chooses the Linux window system, applied at the next start.
@@ -372,8 +398,36 @@ func (a *workspace) featurePage(id, title string, children ...*ui.Element) {
 }
 
 func (a *workspace) settingsContent(id, title string, back *ui.Element, children ...*ui.Element) {
-	head := ui.Row(back, ui.Text(title).Bold().FontSize(20)).Gap(16)
+	head := ui.Row(back, ui.Text(title).Bold().FontSize(20)).Gap(16).FillWidth()
+	if reset := a.settingsResetButton(id); reset != nil {
+		head.Append(ui.Box().Grow(1), reset)
+	}
 	a.showSettingsPage(id, settingsSurface(append([]*ui.Element{head}, children...)...))
+}
+
+func (a *workspace) settingsResetButton(id string) *ui.Element {
+	var reset func()
+	switch id {
+	case "general":
+		reset = a.resetGeneralSettings
+	case "terminal-settings":
+		reset = func() {
+			if a.saveDisplay(terminalDisplay{}) {
+				a.terminalSettings()
+			}
+		}
+	case "settings-shortcuts":
+		reset = func() {
+			next := a.cfg
+			next.Shortcuts = nil
+			if a.savePreferences(next) {
+				a.shortcutSettings()
+			}
+		}
+	default:
+		return nil
+	}
+	return iconButton("reset", a.tr("恢复默认"), reset)
 }
 
 // Only explicit navigation adds a parent. Refreshing a page or reselecting

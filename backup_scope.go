@@ -116,6 +116,36 @@ func (s backupScope) overlay(original, selected portableRecords) portableRecords
 	return out
 }
 
+// Copy hardware and startup settings from this device. A nil source strips
+// those fields before comparing or uploading cloud records.
+func copyBackupDeviceSettings(records, source portableRecords) error {
+	const key = "device/preferences"
+	if records[key] == nil {
+		return nil
+	}
+	var fields, local map[string]json.RawMessage
+	if json.Unmarshal(records[key], &fields) != nil || fields == nil {
+		return errors.New("备份包含无效记录")
+	}
+	if source[key] != nil && json.Unmarshal(source[key], &local) != nil {
+		return errors.New("备份包含无效记录")
+	}
+	for _, name := range []string{"StartupWindow", "Maximized", "GPU", "Display", "AutoCheckUpdates"} {
+		if value, ok := local[name]; ok {
+			fields[name] = value
+		} else {
+			delete(fields, name)
+		}
+	}
+	if source[key] != nil && maps.EqualFunc(fields, local, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+		records[key] = source[key]
+		return nil
+	}
+	var err error
+	records[key], err = json.Marshal(fields)
+	return err
+}
+
 // Added fields at their defaults are equivalent to their absence in an older archive.
 func sameBackupRecord(key string, a, b json.RawMessage) bool {
 	if bytes.Equal(a, b) {

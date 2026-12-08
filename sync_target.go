@@ -99,7 +99,7 @@ const defaultSnippetFile = "sshsail-backup.ssbak.b64"
 func (p syncPrefs) isSnippet() bool { return p.Kind == "GitHub Gist" || p.Kind == "Gitee" }
 
 func (p syncPrefs) isRepository() bool       { return p.Kind == "Gitea" || p.Kind == "GitLab" }
-func (p syncPrefs) isDrive() bool            { return p.Kind == "Google Drive" || p.Kind == "OneDrive" }
+func (p syncPrefs) isDrive() bool            { return p.Kind == googleDrive || p.Kind == oneDrive }
 func (p syncPrefs) describesObjectURL() bool { return p.Kind == "S3" || p.Kind == "WebDAV" }
 
 func validRemoteFile(s string) bool {
@@ -171,6 +171,12 @@ func (p *syncPrefs) buildObjectURL() error {
 }
 
 func (p syncPrefs) targetLabel() string {
+	if p.Kind == baiduDrive {
+		if p.URL == "" {
+			return p.File
+		}
+		return p.URL + " · " + p.File
+	}
 	if p.isDrive() {
 		if p.Account != "" {
 			return p.Account + " · " + p.File

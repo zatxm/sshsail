@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -275,6 +276,77 @@ func TestNotebookHorizontalThumbScalesWithContent(t *testing.T) {
 	}
 }
 
+func TestNotebookDeletionFitsRemainingContent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		compact bool
+		zoom    float32
+	}{
+		{name: "dialog", zoom: 1},
+		{name: "sidebar auto fit", compact: true, zoom: 1},
+		{name: "sidebar manual zoom", compact: true, zoom: .7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &workspace{w: &fego.Window{}, ctx: t.Context()}
+			a.build()
+			n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+			a.notes = n
+			id := n.newNotebookPage("", nil)
+			keep := notebookBlock{ID: rand.Text(), Kind: "text", X: 20, Y: 24, Width: 180, Height: 112, Text: "保留内容"}
+			remove := notebookBlock{ID: rand.Text(), Kind: "text", X: 2300, Y: 24, Width: 280, Height: 112, Text: "删除内容"}
+			if _, err := saveNotebookPage(n.file, id, notebookPage{Blocks: []notebookBlock{keep, remove}}); err != nil {
+				t.Fatal(err)
+			}
+			host := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1640, Height: 980, Scale: 1}}
+			a.view = a.doc.Mount(host)
+			defer a.view.Close()
+			frame := func() {
+				for range 3 {
+					a.view.Event(fego.Event{Kind: fego.Paint})
+					a.layoutNotebook()
+				}
+			}
+			var c *notebookCanvas
+			if tc.compact {
+				a.active = &tab{}
+				a.noteOwner = a.active
+				n.openCompactCanvas(n.lib.Notes[n.lib.index(id)])
+				c = n.compact
+			} else {
+				n.openNotebook(id)
+				c = n.canvas
+			}
+			frame()
+			if tc.zoom != 1 {
+				c.setZoom(tc.zoom, 0, 0)
+			}
+			_, _, limit := c.horizontalBarMetrics(c.horizontalBar.Bounds().W)
+			if limit <= 0 {
+				t.Fatal("the wide page did not overflow")
+			}
+			c.x = limit
+			c.layout()
+			frame()
+			press := func(label string) {
+				t.Helper()
+				button := host.node(label)
+				if button.ID == 0 || button.Bounds.Empty() {
+					t.Fatalf("missing %q button", label)
+				}
+				a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: button.ID, Action: "press"})
+				frame()
+			}
+			press("删除内容块")
+			press("确定")
+			_, _, limit = c.horizontalBarMetrics(c.horizontalBar.Bounds().W)
+			w := c.widgets[keep.ID]
+			if len(c.page.Blocks) != 1 || limit != 0 || c.x != 0 || c.zoom != tc.zoom || w == nil || w.editor.Bounds().W <= 0 {
+				t.Fatalf("content did not fit after deletion: blocks=%d limit=%v x=%v zoom=%v want zoom=%v", len(c.page.Blocks), limit, c.x, c.zoom, tc.zoom)
+			}
+		})
+	}
+}
+
 func TestNotebookBackupRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, notebookIndex)
@@ -371,6 +443,33 @@ func TestNotebookBackupRoundTrip(t *testing.T) {
 	delete(r, "note-image/"+assetID)
 	if _, _, err = restorePortable(r, Settings{}, noteLibrary{}); err == nil {
 		t.Fatal("accepted a backup with a missing image")
+	}
+}
+
+func TestNotebookCloudAttachmentUsesBackupDirectory(t *testing.T) {
+	const folder = "aaa/备份"
+	for _, p := range []syncPrefs{
+		{Kind: googleDrive, User: "client", GoogleVisible: true},
+		{Kind: oneDrive, User: "client"},
+		{Kind: baiduDrive, User: "app-key", URL: "app"},
+		{Kind: "WebDAV", Endpoint: "https://dav.example/dav"},
+		{Kind: "S3", Endpoint: "https://s3.example", Region: "local", User: "key", Bucket: "test-bucket"},
+		{Kind: "Gitea", URL: "owner/repo"},
+		{Kind: "GitLab", URL: "owner/repo"},
+	} {
+		t.Run(p.Kind, func(t *testing.T) {
+			p.File = folder + "/backup.ssbak"
+			if p.describesObjectURL() {
+				if err := p.buildObjectURL(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b := notebookBlock{Asset: rand.Text(), Cloud: &notebookCloudFile{Target: notebookAttachmentTarget(p)}}
+			target, err := notebookAttachmentObject(p, b)
+			if err != nil || path.Dir(target.File) != folder || notebookAttachmentTarget(p) != notebookAttachmentTarget(target) {
+				t.Fatal("attachment does not share the backup directory", target, err)
+			}
+		})
 	}
 }
 

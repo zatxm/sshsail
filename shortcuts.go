@@ -251,8 +251,6 @@ func (a *workspace) shortcutLabel(action string) string {
 
 func (a *workspace) shortcutSettings() {
 	back := ui.Row(glyph("back"), ui.Text(a.tr("设置"))).Gap(8).Label(a.tr("返回设置")).OnClick(a.settings)
-	title := a.tr("键盘快捷键")
-	header := ui.Row(back, ui.Text(title).FontSize(19).Bold().Grow(1)).Gap(22)
 	rows := make([]*ui.Element, 0, len(bindings))
 	for _, b := range bindings {
 		label := b.nameIn(a.cfg.Language)
@@ -276,9 +274,8 @@ func (a *workspace) shortcutSettings() {
 		row := ui.Row(label.Grow(1), ui.Text(key.keys).Muted()).Height(54).Padding(0, 18).Gap(10).FillWidth()
 		completion = append(completion, row)
 	}
-	a.showSettingsPage("settings-shortcuts", settingsSurface(header, settingsCard(rows...),
-		settingsSection(a.tr("命令补全"), settingsCard(completion...))))
-	a.notice(title)
+	a.settingsContent("settings-shortcuts", a.tr("键盘快捷键"), back, settingsCard(rows...),
+		settingsSection(a.tr("命令补全"), settingsCard(completion...)))
 }
 
 func (a *workspace) editShortcut(b binding) {

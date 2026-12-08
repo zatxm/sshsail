@@ -294,16 +294,41 @@ func TestRepositoryAndCloudSyncForms(t *testing.T) {
 		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: action, Text: value})
 		paint()
 	}
-	for _, kind := range []string{"Gitea", "GitLab", googleDrive, oneDrive} {
+	for _, kind := range []string{"Gitea", "GitLab", googleDrive, oneDrive, baiduDrive} {
 		a.syncForm(a.cfg.activeSync())
 		paint()
 		act("同步服务", "select", fmt.Sprint(slices.Index(syncKinds, kind)))
 		if h.node("代理地址（可选）").ID == 0 || h.node("备份密码").ID == 0 {
 			t.Fatal("common fields", kind)
 		}
+		if kind == googleDrive || kind == oneDrive || kind == baiduDrive {
+			dir, file := h.node("文件目录"), h.node("文件名")
+			if dir.ID == 0 || file.ID == 0 || dir.Bounds.Min.Y != file.Bounds.Min.Y {
+				t.Fatal("expected aligned folder and file name fields", kind, dir.Bounds, file.Bounds)
+			}
+			if kind != googleDrive && dir.Value != "SshSail" {
+				t.Fatal("expected a prefilled SshSail folder", kind, dir.Value)
+			}
+		}
+		if kind == baiduDrive {
+			if h.node("AppKey").ID == 0 || h.node("应用名称").ID == 0 || h.node("浏览器授权").ID == 0 {
+				t.Fatal("missing Baidu app authorization")
+			}
+			if h.node("登录方式").ID != 0 || h.node("网页登录Cookie").ID != 0 {
+				t.Fatal("Baidu offers a removed sign-in method")
+			}
+			act("应用名称", "setValue", "example-app")
+			act("AppKey", "setValue", "example-key")
+			act("保存", "press", "")
+			if h.node("请先授权云盘账号").ID == 0 {
+				t.Fatal("saved unauthorized Baidu drive")
+			}
+			act("取消", "press", "")
+			continue
+		}
 		if kind == googleDrive || kind == oneDrive {
 			status, authorize := h.node("尚未授权").Bounds, h.node("浏览器授权").Bounds
-			if status.Empty() || authorize.Empty() || authorize.Dx() != authorize.Dy() || authorize.Min.X-status.Max.X != 6 ||
+			if status.Empty() || status.Dy() > authorize.Dy() || authorize.Empty() || authorize.Dx() != authorize.Dy() || authorize.Min.X-status.Max.X != 6 ||
 				(status.Min.Y+status.Max.Y)/2 != (authorize.Min.Y+authorize.Max.Y)/2 || (h.node("OAuth客户端密钥").ID != 0) != (kind == googleDrive) {
 				t.Fatal("OAuth authorization icon must sit next to its status", kind, status, authorize)
 			}
@@ -336,5 +361,13 @@ func TestRepositoryAndCloudSyncForms(t *testing.T) {
 		if a.cfg.activeSync().Kind != "" || a.cfg.syncService(s.ActiveSyncID).URL != "group/backup" {
 			t.Fatal("stopping the active repository should retain its saved settings")
 		}
+	}
+	for _, kind := range []string{oneDrive, baiduDrive} {
+		a.syncForm(syncPrefs{ID: "stored", Kind: kind, File: defaultDriveFile})
+		paint()
+		if dir := h.node("文件目录").Value; dir != "/" {
+			t.Fatal("editing an existing root should preserve its location", kind, dir)
+		}
+		act("取消", "press", "")
 	}
 }

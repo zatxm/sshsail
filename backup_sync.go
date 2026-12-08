@@ -24,6 +24,7 @@ type syncPrefs struct {
 	ID                                       string `json:",omitempty"`
 	Kind, URL, User, Region, KeyRef, AutoRef string
 	Account                                  string `json:",omitempty"`
+	GoogleVisible                            bool   `json:",omitempty"`
 	Proxy                                    string `json:",omitempty"`
 	PreferDirect                             bool   `json:",omitempty"`
 	Endpoint                                 string `json:",omitempty"`
@@ -35,7 +36,7 @@ type syncPrefs struct {
 	AllowHTTP                                bool   `json:",omitempty"`
 }
 
-var syncKinds = []string{"WebDAV", "S3", "GitHub Gist", "Gitee", "Gitea", "GitLab", "Google Drive", "OneDrive"}
+var syncKinds = []string{"WebDAV", "S3", "GitHub Gist", "Gitee", "Gitea", "GitLab", googleDrive, oneDrive, baiduDrive}
 
 func (p syncPrefs) validate() error {
 	if _, err := syncProxyURL(p.Proxy); err != nil {
@@ -45,7 +46,18 @@ func (p syncPrefs) validate() error {
 	case "Gitea", "GitLab":
 		_, err := p.repositoryURL()
 		return err
-	case "Google Drive", "OneDrive":
+	case baiduDrive:
+		if !validRemoteFile(p.File) || strings.ContainsAny(p.File, ":*?\"<>|") || len(p.File) > 200 {
+			return errors.New("请输入有效的远程文件路径")
+		}
+		if !validRemoteFile(p.URL) || strings.ContainsAny(p.URL, "/:*?\"<>|") {
+			return errors.New("请输入百度网盘应用名称")
+		}
+		if strings.TrimSpace(p.User) == "" || strings.ContainsAny(p.User, " /\r\n\t") {
+			return errors.New("请输入AppKey")
+		}
+		return nil
+	case googleDrive, oneDrive:
 		return p.validateDrive()
 	case "GitHub Gist", "Gitee":
 		if _, err := p.snippetEndpoint(); err != nil {
@@ -133,6 +145,9 @@ func remoteObject(ctx context.Context, p syncPrefs, secret, method string, data 
 	}
 	if p.isRepository() {
 		return repositoryObject(ctx, p, secret, method, data, previous)
+	}
+	if p.Kind == baiduDrive {
+		return baiduObject(ctx, p, secret, method, data, previous)
 	}
 	if p.isDrive() {
 		return cloudDriveObject(ctx, p, secret, method, data, previous)
@@ -242,6 +257,12 @@ func syncBasePath(dir string, p syncPrefs) string {
 	if p.isDrive() {
 		parts = append(parts, p.Account, p.File)
 	}
+	if p.GoogleVisible && p.Kind == googleDrive {
+		parts = append(parts, "drive.file")
+	}
+	if p.Kind == baiduDrive {
+		parts = append(parts, p.Account, p.File)
+	}
 	if p.isSnippet() && p.File != "" && p.File != defaultSnippetFile {
 		parts = append(parts, p.File)
 	}
@@ -258,7 +279,11 @@ func overwriteCloudBackup(ctx context.Context, p syncPrefs, secret, pass string,
 	if err != nil {
 		return nil, backupFailureAt("read-remote-version", err)
 	}
-	sealed, err := sealBackup(scope.describe(scope.part(local, true)), pass)
+	upload := scope.part(local, true)
+	if err := copyBackupDeviceSettings(upload, nil); err != nil {
+		return nil, backupFailureAt("select-remote-records", err)
+	}
+	sealed, err := sealBackup(scope.describe(upload), pass)
 	if err != nil {
 		return nil, backupFailureAt("encrypt-remote", err)
 	}
@@ -301,16 +326,25 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		scope = opts[0]
 	}
 	merged := scope.part(local, true)
+	if e = copyBackupDeviceSettings(merged, nil); e != nil {
+		return nil, nil, backupFailureAt("select-local-records", e)
+	}
 	if !uploadOnly {
 		ancestor := scope.part(base, true)
+		shared := scope.part(remote, true)
 		defaults := portable(Settings{}, noteLibrary{}, true)
 		defaults["trust/ssh"] = json.RawMessage(`""`)
+		for _, records := range []portableRecords{ancestor, shared, defaults} {
+			if e = copyBackupDeviceSettings(records, nil); e != nil {
+				return nil, nil, backupFailureAt("select-remote-records", e)
+			}
+		}
 		for k, v := range defaults {
-			if scope.enabled(backupCategory(k)) && ancestor[k] == nil && local[k] != nil && remote[k] != nil && (sameBackupRecord(k, local[k], v) || sameBackupRecord(k, remote[k], v)) {
+			if ancestor[k] == nil && merged[k] != nil && shared[k] != nil && (sameBackupRecord(k, merged[k], v) || sameBackupRecord(k, shared[k], v)) {
 				ancestor[k] = v
 			}
 		}
-		merged, e = mergePortable(ancestor, merged, scope.part(remote, true))
+		merged, e = mergePortable(ancestor, merged, shared)
 		if e != nil {
 			return nil, nil, backupFailureAt("merge", e)
 		}
@@ -344,11 +378,14 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		slices.Sort(offered)
 		upload[backupScopeRecord], _ = json.Marshal(offered)
 	}
-	result := scope.overlay(local, merged)
 	baseline := scope.overlay(base, merged)
 	if b := upload[backupScopeRecord]; b != nil {
 		baseline[backupScopeRecord] = b
 	}
+	if e = copyBackupDeviceSettings(merged, local); e != nil {
+		return nil, nil, backupFailureAt("select-local-records", e)
+	}
+	result := scope.overlay(local, merged)
 	var sealed []byte
 	if obj.version != "" && reflect.DeepEqual(upload, remote) {
 		sealed = obj.data

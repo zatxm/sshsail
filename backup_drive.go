@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 
 const googleFiles = "https://www.googleapis.com/drive/v2/files"
 const googleUpload = "https://www.googleapis.com/upload/drive/v2/files"
+const googleFilesV3 = "https://www.googleapis.com/drive/v3/files"
+const googleFolderMIME = "application/vnd.google-apps.folder"
 const graphRoot = "https://graph.microsoft.com/v1.0/me/drive/special/approot"
 const graphItems = "https://graph.microsoft.com/v1.0/me/drive/items/"
 
@@ -79,41 +82,21 @@ func (a driveAPI) account(ctx context.Context) (string, error) {
 
 type driveFile struct{ ID, ETag string }
 
-func (a driveAPI) locate(ctx context.Context, file string) (driveFile, error) {
+func (a driveAPI) locate(ctx context.Context, p syncPrefs) (driveFile, error) {
 	var f driveFile
 	if a.kind == oneDrive {
-		_, err := a.readJSON(ctx, graphRoot+":/"+url.PathEscape(file)+"?$select=id,eTag", &f, true)
+		_, err := a.readJSON(ctx, graphRoot+":/"+escapedDrivePath(p.File)+"?$select=id,eTag", &f, true)
 		if err != nil {
 			return f, err
 		}
 	} else {
-		quoted := strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(file)
-		q := url.Values{"spaces": {"appDataFolder"}, "q": {"trashed = false and title = '" + quoted + "'"}, "fields": {"nextPageToken,items(id,etag)"}, "maxResults": {"2"}}
-		// Drive accepts duplicate names. Never choose one arbitrarily after concurrent first uploads.
-		for {
-			var page struct {
-				Items         []driveFile
-				NextPageToken string
-			}
-			if _, err := a.readJSON(ctx, googleFiles+"?"+q.Encode(), &page, false); err != nil {
-				return f, err
-			}
-			for _, item := range page.Items {
-				if f.ID != "" {
-					return f, errors.New("云盘中存在同名备份，请选择其他文件名")
-				}
-				if item.ID == "" {
-					return f, errors.New("无效的同步版本")
-				}
-				f = item
-			}
-			if page.NextPageToken == "" {
-				break
-			}
-			if page.NextPageToken == q.Get("pageToken") {
-				return f, errors.New("无效的同步版本")
-			}
-			q.Set("pageToken", page.NextPageToken)
+		parent, err := a.googleParent(ctx, p, false)
+		if err != nil || parent == "" {
+			return f, err
+		}
+		f, err = a.googleBackupFile(ctx, p, parent)
+		if err != nil {
+			return f, err
 		}
 	}
 	if f.ID != "" && (!strongTag(f.ETag) || strings.ContainsAny(f.ID, "/\r\n")) {
@@ -147,7 +130,7 @@ func cloudDriveObject(ctx context.Context, p syncPrefs, credential, method strin
 }
 func (a driveAPI) object(ctx context.Context, p syncPrefs, method string, data []byte, previous string) (remoteBackup, error) {
 	var empty remoteBackup
-	f, err := a.locate(ctx, p.File)
+	f, err := a.locate(ctx, p)
 	if err != nil {
 		return empty, err
 	}
@@ -198,7 +181,7 @@ func (a driveAPI) object(ctx context.Context, p syncPrefs, method string, data [
 			return empty, errors.New("远程文件已更改，请重试")
 		}
 		if a.kind == googleDrive {
-			err = a.googlePut(ctx, p.File, f, data)
+			err = a.googlePut(ctx, p, f, data)
 		} else {
 			err = a.microsoftPut(ctx, p.File, f, data)
 		}
@@ -209,15 +192,19 @@ func (a driveAPI) object(ctx context.Context, p syncPrefs, method string, data [
 }
 
 func (a driveAPI) microsoftPut(ctx context.Context, name string, f driveFile, data []byte) error {
-	target := graphRoot + ":/" + url.PathEscape(name) + ":/createUploadSession"
+	target := graphRoot + ":/" + escapedDrivePath(name) + ":/createUploadSession"
 	mode := "fail"
 	h := http.Header{"Content-Type": {"application/json"}}
 	if f.ID != "" {
 		target = graphItems + url.PathEscape(f.ID) + "/createUploadSession"
 		h.Set("If-Match", f.ETag)
 		mode = "replace"
+	} else if dir := path.Dir(name); dir != "." {
+		if err := a.microsoftMakeDirs(ctx, dir); err != nil {
+			return err
+		}
 	}
-	payload, _ := json.Marshal(map[string]any{"item": map[string]string{"name": name, "@microsoft.graph.conflictBehavior": mode}})
+	payload, _ := json.Marshal(map[string]any{"item": map[string]string{"name": path.Base(name), "@microsoft.graph.conflictBehavior": mode}})
 	res, err := a.call(ctx, "POST", target, bytes.NewReader(payload), h)
 	if err != nil {
 		return err
@@ -259,12 +246,30 @@ func (a driveAPI) microsoftPut(ctx context.Context, name string, f driveFile, da
 	}
 	return errors.New("无效的同步版本")
 }
-func (a driveAPI) googlePut(ctx context.Context, name string, f driveFile, data []byte) error {
-	method, target, metadata := "POST", "https://www.googleapis.com/upload/drive/v3/files", map[string]any{"name": name, "parents": []string{"appDataFolder"}, "mimeType": "application/octet-stream"}
+func (a driveAPI) googlePut(ctx context.Context, p syncPrefs, f driveFile, data []byte) error {
+	method, target, metadata := "POST", "https://www.googleapis.com/upload/drive/v3/files", map[string]any{}
 	h := http.Header{"Content-Type": {"application/json"}, "X-Upload-Content-Type": {"application/octet-stream"}, "X-Upload-Content-Length": {strconv.Itoa(len(data))}}
+	var parent string
 	if f.ID != "" {
-		method, target, metadata = "PUT", googleUpload+"/"+url.PathEscape(f.ID), map[string]any{}
+		method, target = "PUT", googleUpload+"/"+url.PathEscape(f.ID)
 		h.Set("If-Match", f.ETag)
+	} else {
+		var err error
+		parent, err = a.googleParent(ctx, p, true)
+		if err != nil {
+			return err
+		}
+		metadata["name"], metadata["parents"], metadata["mimeType"] = path.Base(p.File), []string{parent}, "application/octet-stream"
+		if p.GoogleVisible {
+			metadata["appProperties"] = map[string]string{"sshsailSync": "1"}
+			current, err := a.googleBackupFile(ctx, p, parent)
+			if err != nil {
+				return err
+			}
+			if current.ID != "" {
+				return errors.New("远程文件已更改，请重试")
+			}
+		}
 	}
 	b, err := json.Marshal(metadata)
 	if err != nil {
@@ -296,7 +301,7 @@ func (a driveAPI) googlePut(ctx context.Context, name string, f driveFile, data 
 		return syncHTTPError(a.kind, res.StatusCode)
 	}
 	if f.ID == "" {
-		_, err = a.locate(ctx, name)
+		_, err = a.googleBackupFile(ctx, p, parent)
 	}
 	return err
 }
