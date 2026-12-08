@@ -20,6 +20,7 @@ func (a *workspace) currentDialog() *ui.Element {
 
 func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
 	a.closeChatHistory()
+	a.setNotebookCursor("")
 	if a.completionOwner != nil {
 		a.completionOwner.hideCompletion()
 	}
@@ -30,6 +31,9 @@ func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
 
 func (a *workspace) presentDialog() {
 	entry := a.dialogs[len(a.dialogs)-1]
+	if a.modalBackdrop != nil {
+		a.modalBackdrop.Children().Hidden(true)
+	}
 	a.sessionCaret = image.Rectangle{}
 	a.doc.ShowDialogWithDismiss(entry.panel, func() {
 		// Replacing a panel to show a child suspends its dismiss handler.
@@ -38,6 +42,9 @@ func (a *workspace) presentDialog() {
 		}
 		a.dialogs[len(a.dialogs)-1] = modal{}
 		a.dialogs = a.dialogs[:len(a.dialogs)-1]
+		if a.modalBackdrop != nil {
+			a.modalBackdrop.Children().Hidden(true)
+		}
 		if entry.dismissed != nil {
 			entry.dismissed()
 		}
@@ -46,4 +53,11 @@ func (a *workspace) presentDialog() {
 		}
 		a.showPendingAppUpdate()
 	})
+	if a.modalBackdrop != nil && a.currentDialog() == entry.panel && len(a.dialogs) > 1 {
+		parents := make([]*ui.Element, 0, len(a.dialogs)-1)
+		for _, parent := range a.dialogs[:len(a.dialogs)-1] {
+			parents = append(parents, parent.panel)
+		}
+		a.modalBackdrop.Children(parents...).Hidden(false)
+	}
 }

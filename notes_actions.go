@@ -25,10 +25,20 @@ func (n *notesView) importMenu(folder string) []ui.MenuItem {
 }
 
 func (n *notesView) libraryMenu() []ui.MenuItem {
+	if n.usesNotebook() {
+		return []ui.MenuItem{n.item("打开笔记本", func() { n.openNotebook("") }), n.item("刷新", n.reload)}
+	}
 	return append(n.importMenu(""), n.item("导出ZIP", func() { n.export(true) }), n.item("刷新", n.reload))
 }
 
 func (n *notesView) folderMenu(folder string) []ui.MenuItem {
+	if n.usesNotebook() {
+		return []ui.MenuItem{
+			n.item("打开笔记本", func() { n.openNotebook("") }),
+			{Label: n.a.tr("粘贴"), Disabled: n.copied == nil, Action: func() { n.paste(n.defaultSection(folder)) }},
+			n.item("删除", func() { n.removeFolder(folder) }),
+		}
+	}
 	items := []ui.MenuItem{
 		{Label: n.a.tr("新建文件夹"), Disabled: folderDepth(folder) >= maxFolderLevels, Action: func() { n.folderDialog(folder, false) }},
 		n.item("重命名", func() { n.folderDialog(folder, true) }),
@@ -60,7 +70,7 @@ func (n *notesView) noteMenu(id string) []ui.MenuItem {
 	if n.lib.Notes[i].Pinned {
 		pin = "取消置顶"
 	}
-	return []ui.MenuItem{
+	items := []ui.MenuItem{
 		action("复制", func() { copy := n.base; n.copied = &copy }),
 		action(pin, func() {
 			n.draft.Pinned = !n.base.Pinned
@@ -70,8 +80,11 @@ func (n *notesView) noteMenu(id string) []ui.MenuItem {
 			}
 		}),
 		action("移动", n.moveNote), action("关联", n.associate),
-		action("导出Markdown", func() { n.export(false) }), action("删除", n.remove),
 	}
+	if !n.usesNotebook() {
+		items = append(items, action("导出Markdown", func() { n.export(false) }))
+	}
+	return append(items, action("删除", n.remove))
 }
 
 func (n *notesView) paste(folder string) {
@@ -89,17 +102,31 @@ func (n *notesView) paste(folder string) {
 	base := n.a.trf("%s副本", title)
 	if n.change(func(l *noteLibrary) error {
 		if !l.folderExists(folder) {
-			return errors.New("目标文件夹不存在")
+			if !copy.Canvas || folderDepth(folder) != 2 || !l.folderExists(folderParent(folder)) {
+				return errors.New("目标文件夹不存在")
+			}
+			l.Folders = append(l.Folders, folder)
 		}
 		used := map[string]bool{}
 		for _, x := range l.Notes {
 			if x.Folder == folder {
 				used[x.Title] = true
+				copy.Order = max(copy.Order, x.Order+1)
 			}
 		}
 		copy.Title = base
 		for suffix := 2; used[copy.Title]; suffix++ {
 			copy.Title = base + " " + strconv.Itoa(suffix)
+		}
+		if copy.Canvas {
+			page, err := readNotebookPage(n.file, n.copied.ID)
+			if err != nil {
+				return err
+			}
+			page.Revision = rand.Text()
+			if err := writeNotebookPage(n.file, copy.ID, page); err != nil {
+				return err
+			}
 		}
 		l.Notes = append(l.Notes, copy)
 		return nil
@@ -121,6 +148,19 @@ func (n *notesView) reload() {
 		return
 	}
 	n.lib = lib
+	if n.compact != nil {
+		id := n.compact.id
+		n.compact.close()
+		n.compact = nil
+		if i := lib.index(id); i >= 0 && lib.Notes[i].forSession(n.a.noteSession()) {
+			n.openCompactCanvas(lib.Notes[i])
+		}
+	} else if n.canvas != nil {
+		id := n.canvas.id
+		n.canvas.close()
+		n.canvas = nil
+		n.chooseNotebookPage(id)
+	}
 	n.a.renderSessionNotes()
 	n.a.refreshActions()
 	n.restore(n.base.ID)
@@ -128,7 +168,9 @@ func (n *notesView) reload() {
 		n.folder = ""
 	}
 	n.build()
-	n.refreshLinks()
+	if !n.usesNotebook() {
+		n.refreshLinks()
+	}
 }
 
 func (n *notesView) folderDialog(old string, rename bool) {
@@ -204,6 +246,15 @@ func (n *notesView) removeFolder(f string) {
 		n.restore("")
 		n.build()
 	}
+	if n.usesNotebook() {
+		label := "笔记本「%s」"
+		if folderDepth(f) == 2 {
+			label = "分区「%s」"
+		}
+		detail := ui.WrappedText(a.tr("其中的页面也将删除。")).FillWidth()
+		a.showDialog(a.deleteDialog(a.trf(label, path.Base(f)), detail, a.deleteButton(func() { remove(true) })).Width(430), nil)
+		return
+	}
 	all := ui.Checkbox(a.tr("同时删除其中的笔记和子文件夹"), false)
 	body := ui.Column(all, ui.Text(a.tr("未勾选时，笔记和子文件夹会移到上一级。"))).Gap(6)
 	if n.lib.LinkedFolders[f] != "" {
@@ -262,11 +313,23 @@ func (n *notesView) moveNote() {
 	a := n.a
 	folders := slices.Clone(n.lib.Folders)
 	slices.Sort(folders)
-	folders = append([]string{""}, folders...)
+	label, title := "文件夹", "移动到文件夹"
+	if n.base.Canvas {
+		folders = slices.DeleteFunc(folders, func(f string) bool { return folderDepth(f) != 2 })
+		label = "分区"
+		title = "移动页面"
+	} else {
+		folders = append([]string{""}, folders...)
+	}
+	if len(folders) == 0 {
+		return
+	}
 	names := slices.Clone(folders)
-	names[0] = a.tr("根目录")
-	choice := ui.Select(names, max(0, slices.Index(folders, n.draft.Folder))).FloatingLabel(a.tr("文件夹")).FillWidth()
-	a.showDialog(ui.Dialog(a.tr("移动到文件夹"), choice, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), func() {
+	if names[0] == "" {
+		names[0] = a.tr("根目录")
+	}
+	choice := ui.Select(names, max(0, slices.Index(folders, n.draft.Folder))).FloatingLabel(a.tr(label)).FillWidth()
+	a.showDialog(ui.Dialog(a.tr(title), choice, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), func() {
 		n.draft.Folder = folders[choice.Selected()]
 		n.dirty = true
 		a.doc.CloseDialog()

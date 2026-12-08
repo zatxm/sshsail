@@ -1,4 +1,74 @@
 {
+  "笔记本": ["Notebooks", "筆記本"],
+  "打开笔记本": ["Open notebooks", "開啟筆記本"],
+  "新建笔记本": ["New notebook", "新增筆記本"],
+  "导入笔记本": ["Import notebooks", "匯入筆記本"],
+  "导出笔记本": ["Export notebooks", "匯出筆記本"],
+  "无效的笔记本文件": ["Invalid notebook file", "無效的筆記本檔案"],
+  "重命名笔记本": ["Rename notebook", "重新命名筆記本"],
+  "删除笔记本": ["Delete notebook", "刪除筆記本"],
+  "笔记本「%s」": [" notebook “%s”", "筆記本「%s」"],
+  "选择笔记本": ["Select notebook", "選擇筆記本"],
+  "我的笔记": ["My notes", "我的筆記"],
+  "常规": ["General", "一般"],
+  "暂无笔记本": ["No notebooks", "暫無筆記本"],
+  "分区": ["Section", "分區"],
+  "新建分区": ["New section", "新增分區"],
+  "重命名分区": ["Rename section", "重新命名分區"],
+  "删除分区": ["Delete section", "刪除分區"],
+  "分区「%s」": [" section “%s”", "分區「%s」"],
+  "其中的页面也将删除。": ["The pages it contains will also be deleted.", "其中的頁面也會刪除。"],
+  "页面": ["Pages", "頁面"],
+  "新建页面": ["New page", "新增頁面"],
+  "页面名称": ["Page name", "頁面名稱"],
+  "搜索页面": ["Search pages", "搜尋頁面"],
+  "移动页面": ["Move page", "移動頁面"],
+  "新建或选择一个页面": ["Create or select a page", "新增或選擇一個頁面"],
+  "新建笔记本后添加分区和页面": ["Create a notebook to add sections and pages", "新增筆記本後即可加入分區和頁面"],
+  "输入笔记内容": ["Write a note", "輸入筆記內容"],
+  "笔记画布": ["Note canvas", "筆記畫布"],
+  "内容块": ["Content block", "內容區塊"],
+  "添加文本框": ["Add text box", "加入文字方塊"],
+  "添加标题": ["Add heading", "加入標題"],
+  "添加代码块": ["Add code block", "加入程式碼區塊"],
+  "添加任务": ["Add task", "加入待辦事項"],
+  "完成任务": ["Mark task complete", "完成待辦事項"],
+  "删除内容块": ["Delete block", "刪除區塊"],
+  "文字颜色": ["Text color", "文字顏色"],
+  "缩小画布": ["Zoom out", "縮小畫布"],
+  "放大画布": ["Zoom in", "放大畫布"],
+  "回到页面起点": ["Reset canvas view", "重設畫布檢視"],
+  "添加附件": ["Attach file", "新增附件"],
+  "下载附件": ["Download attachment", "下載附件"],
+  "附件必须是12MiB以内的普通文件": ["Choose a regular file no larger than 12 MiB", "請選擇不超過12MiB的一般檔案"],
+  "无效的附件文件名": ["Invalid attachment filename", "無效的附件檔名"],
+  "无效的笔记附件": ["Invalid notebook attachment", "無效的筆記附件"],
+  "云端附件": ["Cloud attachment", "雲端附件"],
+  "上传云端附件": ["Upload cloud attachment", "上傳雲端附件"],
+  "「%s」超过2MiB。上传到%s后可下载，无法预览。": ["“%s” exceeds 2 MiB. After upload to %s, it will be available for download only.", "「%s」超過2MiB。上傳到%s後可下載，無法預覽。"],
+  "图片或附件超过20MiB，无法上传": ["Images and attachments larger than 20 MiB cannot be uploaded", "圖片或附件超過20MiB，無法上傳"],
+  "附件超过2MiB，请先在备份和同步中启用同步服务": ["Attachments over 2 MiB require an active sync service in Backup and Sync", "附件超過2MiB，請先在備份和同步中啟用同步服務"],
+  "请配置此附件原来使用的同步服务": ["Configure the sync service that stores this attachment", "請設定此附件原來使用的同步服務"],
+  "代码片段文件超过大小限制": ["A snippet file exceeds the size limit", "程式碼片段檔案超過大小限制"],
+  "云端附件不存在": ["Cloud attachment not found", "雲端附件不存在"],
+  "云端附件校验失败": ["Cloud attachment failed verification", "雲端附件驗證失敗"],
+  "请选择普通文件": ["Choose a regular file", "請選擇一般檔案"],
+  "插入图片": ["Insert image", "插入圖片"],
+  "粘贴截图": ["Paste screenshot", "貼上螢幕截圖"],
+  "查看原图": ["View original image", "檢視原始圖片"],
+  "原图": ["Original image", "原始圖片"],
+  "无法读取图片": ["Could not read image", "無法讀取圖片"],
+  "剪贴板没有可读取的图片，可用插入图片打开文件": ["No image could be read from the clipboard. Use Insert image to open a file.", "剪貼簿沒有可讀取的圖片，可用插入圖片開啟檔案。"],
+  "图片大小须在12MiB以内": ["Image must be no larger than 12 MiB", "圖片大小須在 12 MiB 以內"],
+  "图片格式或分辨率不受支持": ["Unsupported image format or resolution", "不支援此圖片格式或解析度"],
+  "页面内容块已达上限": ["This page has reached its block limit", "此頁面已達內容區塊上限"],
+  "已存在同名分区或笔记本": ["A section or notebook with this name already exists", "已存在同名分區或筆記本"],
+  "无效的笔记页面": ["Invalid notebook page", "無效的筆記頁面"],
+  "无效的笔记编号": ["Invalid note ID", "無效的筆記識別碼"],
+  "无效的图片编号": ["Invalid image ID", "無效的圖片識別碼"],
+  "笔记页面已删除": ["The notebook page was deleted", "筆記頁面已刪除"],
+  "笔记页面已在其他窗口修改": ["The page was edited in another window", "筆記頁面已在其他視窗修改"],
+  "笔记页面保存失败，草稿已保留": ["Could not save the notebook page. A draft was kept.", "無法儲存筆記頁面，草稿已保留。"],
   "命令补全": [
     "Command completion",
     "指令補全"
@@ -663,14 +733,6 @@
     "AI",
     "AI"
   ],
-  "AI服务商及模型": [
-    "AI providers and models",
-    "AI服務商及模型"
-  ],
-  "AI服务密钥": [
-    "AI API keys",
-    "AI服務金鑰"
-  ],
   "API地址（可选）": [
     "API URL (optional)",
     "API位址（選填）"
@@ -1018,10 +1080,6 @@
   "主机列表已变更，请重试保存。": [
     "The host list has changed. Try saving again.",
     "主機列表已變更，請重試儲存。"
-  ],
-  "主机及分组": [
-    "Hosts and groups",
-    "主機及分組"
   ],
   "主机名或IP地址": [
     "Hostname or IP address",
@@ -1775,6 +1833,10 @@
     "Sync failed",
     "同步失敗"
   ],
+  "同步失败：%s": [
+    "Sync failed: %s",
+    "同步失敗：%s"
+  ],
   "同步完成": [
     "Sync complete",
     "同步完成"
@@ -2367,10 +2429,6 @@
     "Application",
     "應用"
   ],
-  "应用偏好设置": [
-    "App preferences",
-    "應用偏好設定"
-  ],
   "应用锁": [
     "Application lock",
     "應用鎖"
@@ -2451,10 +2509,6 @@
     "the quick command group “%s”",
     "快捷命令群組「%s」"
   ],
-  "快捷命令及分组": [
-    "Quick commands and groups",
-    "快捷命令及分組"
-  ],
   "恢复": [
     "Restore",
     "恢復"
@@ -2514,10 +2568,6 @@
   "打开所在文件夹": [
     "Open containing folder",
     "開啟所在資料夾"
-  ],
-  "托管SSH私钥": [
-    "Managed SSH private keys",
-    "託管SSH私鑰"
   ],
   "执行命令、写入指定文件或传输文件时仍需确认。": [
     "Running commands, writing to a chosen file, and transferring files require confirmation.",

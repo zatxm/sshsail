@@ -272,6 +272,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 						return
 					}
 					if err != nil {
+						logBackupFailure("configure", "create-target", q.Kind, err)
 						feedback(err.Error(), true)
 						return
 					}
@@ -340,6 +341,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 				return
 			}
 			if err := a.persistSync(q, token, pass.replacement(), saved.AutoRef != "" && q.PassRef != ""); err != nil {
+				logBackupFailure("configure", "save-config", q.Kind, err)
 				feedback(err.Error(), true)
 				return
 			}

@@ -1,0 +1,797 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"math"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/zatxm/fego/v26"
+	"github.com/zatxm/fego/v26/ui"
+)
+
+type notebookWidget struct {
+	slot, editor, picture, grip *ui.Element
+	measuredText                string
+	measuredWidth               float32
+	measuredScale               float32
+	x, y, w, h, scale           float32
+	requested                   bool
+}
+
+type notebookDrag struct {
+	id, mode string
+	x, y     float32
+	start    notebookBlock
+}
+
+type notebookCanvas struct {
+	n                           *notesView
+	id                          string
+	page                        notebookPage
+	draft, clickedAway          *notebookBlock
+	layer, status, zoomTag      *ui.Element
+	horizontalBar               *ui.Element
+	compactToolbar              *ui.Element
+	toolColumns                 int
+	pageRight, pageBottom       float32
+	lastViewport                ui.Rect
+	visible                     []string
+	textHeights                 map[string]float32
+	widgets                     map[string]*notebookWidget
+	zoom, x, y                  float32
+	drag                        notebookDrag
+	stop                        func()
+	dirty, closed, compact      bool
+	loading, importing, viewing bool
+	focus                       string
+	guideX, guideY              float32
+	guides                      *ui.Element
+}
+
+func (c *notebookCanvas) block(id string) *notebookBlock {
+	if c.draft != nil && c.draft.ID == id {
+		return c.draft
+	}
+	i := slices.IndexFunc(c.page.Blocks, func(b notebookBlock) bool { return b.ID == id })
+	if i < 0 {
+		return nil
+	}
+	return &c.page.Blocks[i]
+}
+
+func (c *notebookCanvas) message(text string) {
+	c.status.SetText(text).Hidden(text == "")
+}
+
+func (c *notebookCanvas) changed() {
+	c.dirty = true
+	if c.stop != nil {
+		c.stop()
+	}
+	if c.n.a.app != nil && c.n.a.w != nil {
+		c.stop = c.n.a.w.After(600*time.Millisecond, func() {
+			c.stop = nil
+			c.flush()
+		})
+	}
+}
+
+func (c *notebookCanvas) flush() bool {
+	if c.stop != nil {
+		c.stop()
+		c.stop = nil
+	}
+	if !c.dirty {
+		return true
+	}
+	revision, err := saveNotebookPage(c.n.file, c.id, c.page)
+	if err != nil {
+		c.message(c.n.a.tr(err.Error()))
+		return false
+	}
+	c.page.Revision, c.dirty = revision, false
+	c.message("")
+	return true
+}
+
+func (c *notebookCanvas) close() {
+	c.n.a.setNotebookCursor("")
+	if !c.flush() {
+		if raw, err := json.Marshal(c.page); err == nil {
+			name := "recovered-notebook-" + c.id + "-" + rand.Text() + ".json"
+			if err := writeAtomic(filepath.Join(filepath.Dir(c.n.file), name), strings.NewReader(string(raw))); err == nil {
+				c.n.a.notice(c.n.a.tr("笔记页面保存失败，草稿已保留"))
+			}
+		}
+	}
+	c.closed = true
+	c.layer.Children()
+	c.visible = nil
+	c.widgets, c.textHeights = nil, nil
+	c.page, c.draft, c.clickedAway = notebookPage{}, nil, nil
+}
+
+func (n *notesView) newCanvas(id string, compact bool) (*notebookCanvas, error) {
+	p, err := readNotebookPage(n.file, id)
+	if err != nil {
+		return nil, err
+	}
+	c := &notebookCanvas{n: n, id: id, page: p, zoom: 1, compact: compact, widgets: make(map[string]*notebookWidget)}
+	c.status = ui.WrappedText("").TextColor(n.a.cfg.colorTheme().Danger).Hidden(true)
+
+	c.layer = ui.Stack().Fill().Clip().Background(n.a.cfg.colorTheme().Background).Label(n.a.tr("笔记画布"))
+	c.guides = ui.Canvas(1, 1, func(p *ui.Painter) {
+		if c.guideX >= 0 {
+			p.Line(c.guideX, 0, c.guideX, p.Bounds().H, 1, p.Theme().Accent)
+		}
+		if c.guideY >= 0 {
+			p.Line(0, c.guideY, p.Bounds().W, c.guideY, 1, p.Theme().Accent)
+		}
+	}).Fill().Hidden(true)
+	c.guideX, c.guideY = -1, -1
+	c.horizontalBar = c.newHorizontalBar()
+	return c, nil
+}
+
+func (c *notebookCanvas) insert(b notebookBlock, draft bool) bool {
+	if len(c.page.Blocks) >= 2000 {
+		c.message(c.n.a.tr("页面内容块已达上限"))
+		return false
+	}
+	if c.draft != nil {
+		delete(c.textHeights, c.draft.ID)
+		c.draft = nil
+	}
+	b.ID = rand.Text()
+	b.X, b.Y = min(1000000, max(0, b.X)), min(1000000, max(0, b.Y))
+	if draft {
+		c.draft, c.focus = &b, b.ID
+	} else {
+		c.page.Blocks = append(c.page.Blocks, b)
+		c.changed()
+	}
+	if c.compact && c.lastViewport.W > 0 {
+		c.revealBlock(b)
+	}
+	c.layout()
+	return true
+}
+
+func (c *notebookCanvas) discardDraft() {
+	delete(c.textHeights, c.draft.ID)
+	c.draft, c.focus = nil, ""
+	c.layout()
+}
+
+func (c *notebookCanvas) draftClickedAway(e fego.Event) *notebookBlock {
+	switch e.Kind {
+	case fego.PointerDown:
+		c.clickedAway = nil
+		if c.draft != nil {
+			scale := c.scale()
+			x, y := e.X/scale, e.Y/scale
+			r := c.layer.Bounds()
+			if tabElementHit(c.layer, x, y) {
+				if id, _ := c.blockHit(x-r.X, y-r.Y, r); id == c.draft.ID {
+					return nil
+				}
+			}
+			c.clickedAway = c.draft
+		}
+	case fego.PointerUp:
+		draft := c.clickedAway
+		c.clickedAway = nil
+		return draft
+	case fego.PointerCancel:
+		c.clickedAway = nil
+	}
+	return nil
+}
+
+func (c *notebookCanvas) nextPosition() (float32, float32) {
+	y := float32(20)
+	for _, b := range c.page.Blocks {
+		y = max(y, float32(b.Y)+c.blockHeight(b)+12)
+	}
+	return 20 + c.x, max(20+c.y, y)
+}
+
+func (c *notebookCanvas) toolbarButtons() []*ui.Element {
+	a := c.n.a
+	insert := func(kind string) {
+		x, y := c.nextPosition()
+		if !c.compact && (y-c.y)*c.zoom+120 > c.layer.Bounds().H {
+			c.y = max(0, y-24)
+		}
+		c.insert(notebookBlock{Kind: kind, X: int(x), Y: int(y), Width: 280, Height: 112}, true)
+	}
+	button := func(icon, label string, fn func()) *ui.Element {
+		return iconButton(icon, a.tr(label), fn).Size(28, 30)
+	}
+	return []*ui.Element{
+		button("plus", "添加文本框", func() { insert("text") }),
+		button("format-heading", "添加标题", func() { insert("heading") }),
+		button("format-fence", "添加代码块", func() { insert("code") }),
+		button("check-list", "添加任务", func() { insert("task") }),
+		button("image", "插入图片", c.pickImage),
+		button("paperclip", "添加附件", c.pickAttachment),
+		button("copy", "粘贴截图", c.pasteImage),
+	}
+}
+
+func (c *notebookCanvas) zoomButtons() []*ui.Element {
+	a := c.n.a
+	width := float32(45)
+	if c.compact {
+		width = 28
+	}
+	c.zoomTag = ui.Text(fmt.Sprintf("%.0f%%", c.zoom*100))
+	if c.compact {
+		c.zoomTag.FontSize(11)
+	}
+	return []*ui.Element{
+		ui.Button("−", func() { c.setZoom(c.zoom/1.2, 0, 0) }).Size(28, 30).Label(a.tr("缩小画布")),
+		ui.Box(c.zoomTag).Size(width, 30).Center(),
+		ui.Button("+", func() { c.setZoom(c.zoom*1.2, 0, 0) }).Size(28, 30).Label(a.tr("放大画布")),
+		iconButton("canvas-origin", a.tr("回到页面起点"), func() { c.x, c.y = 0, 0; c.setZoom(1, 0, 0) }).Size(28, 30),
+	}
+}
+
+func (c *notebookCanvas) toolbar() *ui.Element {
+	if c.compact {
+		c.toolColumns = 7
+		c.compactToolbar = ui.Box(c.compactTools(c.toolColumns)).FillWidth()
+		return c.compactToolbar
+	}
+	return ui.Row(c.toolbarButtons()...).Gap(2).FillWidth().Append(
+		ui.Box().Grow(1), ui.Row(c.zoomButtons()...).Gap(2))
+}
+
+func (c *notebookCanvas) compactTools(columns int) *ui.Element {
+	tools := ui.Grid(columns, c.toolbarButtons()...).Gap(2)
+	zoom := ui.Grid(min(4, columns), c.zoomButtons()...).Gap(2)
+	return ui.Column(tools, ui.Row(ui.Box().Grow(1), zoom).Gap(0).FillWidth()).Gap(4).FillWidth()
+}
+
+func (c *notebookCanvas) layoutCompactToolbar() {
+	width := c.compactToolbar.Bounds().W
+	if width <= 0 {
+		return
+	}
+	columns := min(7, max(1, int((width+2)/30)))
+	if columns != c.toolColumns {
+		c.toolColumns = columns
+		c.compactToolbar.Children(c.compactTools(columns))
+	}
+}
+
+func (c *notebookCanvas) content() *ui.Element {
+	surface := ui.Column(c.layer.Grow(1), c.horizontalBar).Gap(0).Fill()
+	return ui.Column(c.toolbar(), c.status, surface.Grow(1)).Gap(6).Fill()
+}
+
+func (c *notebookCanvas) setZoom(z, atX, atY float32) {
+	minZoom := float32(.5)
+	if c.compact {
+		minZoom = .35
+	}
+	z = min(2, max(minZoom, z))
+	c.x = max(0, c.x+atX/c.zoom-atX/z)
+	c.y = max(0, c.y+atY/c.zoom-atY/z)
+	c.zoom = z
+	c.zoomTag.SetText(fmt.Sprintf("%.0f%%", z*100))
+	c.layout()
+}
+
+func noteBlockColor(theme ui.Theme, color int) ui.Color {
+	switch color {
+	case 1:
+		return theme.Accent
+	case 2:
+		return theme.Danger
+	case 3:
+		return ui.RGB(34, 128, 94)
+	case 4:
+		return theme.Muted
+	default:
+		return theme.Text
+	}
+}
+
+func (c *notebookCanvas) widget(b notebookBlock) *notebookWidget {
+	a := c.n.a
+	w := &notebookWidget{}
+	size := 14 * c.zoom
+	if b.Kind == "heading" {
+		size = 20 * c.zoom
+	}
+	draft := c.draft != nil && c.draft.ID == b.ID
+	if c.compact {
+		size = max(11, size)
+	}
+	header := ui.Row().Height(c.blockHeaderHeight()).Gap(2).FillWidth().Hidden(draft)
+	w.grip = ui.Row(ui.Canvas(18, 18, func(p *ui.Painter) {
+		for y := float32(5); y <= 13; y += 4 {
+			for x := float32(6); x <= 10; x += 4 {
+				p.RoundRect(ui.Rect{X: x, Y: y, W: 2, H: 2}, 1, p.Theme().Muted)
+			}
+		}
+	})).AlignItems(ui.Center).Grow(1).FillHeight()
+	header.Append(w.grip)
+	tools := func(icon, label string, fn func()) *ui.Element {
+		size := min(22, c.blockHeaderHeight())
+		return sizedIconButton(icon, a.tr(label), size*.59, fn).Size(size, size)
+	}
+	remove := func() {
+		if c.draft != nil && c.draft.ID == b.ID {
+			c.discardDraft()
+			return
+		}
+		i := slices.IndexFunc(c.page.Blocks, func(v notebookBlock) bool { return v.ID == b.ID })
+		if i < 0 {
+			return
+		}
+		c.page.Blocks = slices.Delete(c.page.Blocks, i, i+1)
+		delete(c.textHeights, b.ID)
+		delete(c.widgets, b.ID)
+		c.changed()
+		c.layout()
+	}
+	var body *ui.Element
+	if b.Kind == "image" {
+		body = ui.Box(ui.Text(a.tr("图片")).Muted()).Center().Fill()
+		w.picture = body
+		header.Append(tools("eye", "查看原图", func() { c.viewImage(b.Asset) }))
+	} else if b.Kind == "file" || b.Kind == "cloud-file" {
+		body = ui.WrappedText(b.Text).FillWidth()
+		if b.Cloud != nil {
+			body = ui.Column(body, ui.Text(a.tr("云端附件")).Muted().FontSize(12)).Gap(4).FillWidth()
+		}
+		header.Append(tools("import", "下载附件", func() { c.downloadAttachment(b) }))
+	} else {
+		editor := ui.FitTextArea(b.Text).Fill().FontSize(size).Label(a.tr("内容块"))
+		if c.compact {
+			editor.Placeholder(a.tr("输入笔记内容"))
+		}
+		if b.Kind == "code" {
+			editor.Label(a.tr("代码块"))
+			header.Append(tools("copy", "复制代码", func() { a.w.SetClipboard(editor.Text()) }))
+		}
+		editor.TextColor(noteBlockColor(a.cfg.colorTheme(), b.Color))
+		if b.Bold || b.Kind == "heading" {
+			editor.Bold()
+		}
+		w.editor = editor
+		editor.OnChange(func(value string) {
+			if current := c.block(b.ID); current != nil {
+				current.Text = value
+				if current == c.draft {
+					if strings.TrimSpace(value) == "" {
+						return
+					}
+					c.page.Blocks = append(c.page.Blocks, *current)
+					c.draft = nil
+					header.Hidden(false)
+					c.layout()
+				}
+				c.changed()
+			}
+		})
+		body = editor
+		if b.Kind == "task" {
+			check := ui.Checkbox("", b.Checked).Label(a.tr("完成任务")).OnToggle(func(on bool) {
+				if current := c.block(b.ID); current != nil {
+					current.Checked = on
+					if current != c.draft {
+						c.changed()
+					}
+				}
+			})
+			body = ui.Row(check, editor.Grow(1)).Gap(4).Fill()
+		}
+		if b.Kind != "code" {
+			header.Append(tools("format-bold", "加粗", func() {
+				if current := c.block(b.ID); current != nil {
+					current.Bold = !current.Bold
+					delete(c.widgets, b.ID)
+					if current != c.draft {
+						c.changed()
+					}
+					c.layout()
+				}
+			}), tools("theme", "文字颜色", func() {
+				if current := c.block(b.ID); current != nil {
+					current.Color = (current.Color + 1) % 5
+					editor.TextColor(noteBlockColor(a.cfg.colorTheme(), current.Color))
+					if current != c.draft {
+						c.changed()
+					}
+				}
+			}))
+		}
+	}
+	header.Append(tools("trash", "删除内容块", func() {
+		a.showDialog(a.deleteDialog(a.tr("内容块"), nil, a.deleteButton(func() {
+			a.doc.CloseDialog()
+			remove()
+		})).Width(360), nil)
+	}))
+	content := ui.Column(header, body.Grow(1)).Gap(0).Fill().Grow(1)
+	resize := ui.Canvas(1, 1, func(p *ui.Painter) {
+		if c.draft != nil && c.draft.ID == b.ID {
+			return
+		}
+		r := p.Bounds()
+		x, y := r.W-5, min(r.H-5, c.blockHeaderHeight()+11)
+		ink := p.Theme().Muted
+		p.Line(x-3, y, x+3, y, 1, ink)
+		p.Line(x-3, y, x-1, y-2, 1, ink)
+		p.Line(x-3, y, x-1, y+2, 1, ink)
+		p.Line(x+3, y, x+1, y-2, 1, ink)
+		p.Line(x+3, y, x+1, y+2, 1, ink)
+	}).Fill()
+	content = ui.Stack(content, resize).Fill().Grow(1)
+	w.slot = ui.Box(content).Clip()
+	return w
+}
+
+func (c *notebookCanvas) blockHeaderHeight() float32 {
+	if c.compact {
+		return max(18, 24*c.zoom)
+	}
+	return 24 * c.zoom
+}
+
+func (c *notebookCanvas) blockHeight(b notebookBlock) float32 {
+	body := c.textHeights[b.ID]
+	if body <= 0 {
+		return float32(b.Height)
+	}
+	if c.draft == nil || c.draft.ID != b.ID {
+		body += c.blockHeaderHeight() / c.zoom
+	}
+	return body
+}
+
+// Fit the mounted editors using the same wrapping and font metrics as their painter.
+func (c *notebookCanvas) fitTextBlocks() {
+	changed := false
+	scale := c.scale()
+	for _, id := range c.visible {
+		w := c.widgets[id]
+		if w.editor == nil {
+			continue
+		}
+		width, source := w.editor.Bounds().W, w.editor.Text()
+		if width <= 0 || w.measuredWidth == width && w.measuredText == source && w.measuredScale == scale {
+			continue
+		}
+		height := w.editor.WrappedContentHeight()
+		if height <= 0 {
+			continue
+		}
+		w.measuredWidth, w.measuredText, w.measuredScale = width, source, scale
+		height /= c.zoom
+		if c.textHeights[id] != height {
+			if c.textHeights == nil {
+				c.textHeights = make(map[string]float32)
+			}
+			c.textHeights[id] = height
+			changed = true
+		}
+	}
+	if changed {
+		c.layout()
+	}
+}
+
+func (c *notebookCanvas) layout() {
+	if c.closed {
+		return
+	}
+	viewport := c.layer.Bounds()
+	previous := c.lastViewport
+	c.lastViewport = viewport
+	if viewport.W <= 0 || viewport.H <= 0 {
+		return
+	}
+	c.layoutNoteViewport(viewport, previous.W == 0)
+	var visible []string
+	var children []*ui.Element
+	replaced := false
+	blocks := c.page.Blocks
+	if c.draft != nil {
+		blocks = append(blocks[:len(blocks):len(blocks)], *c.draft)
+	}
+	for _, b := range blocks {
+		x, y := (float32(b.X)-c.x)*c.zoom, (float32(b.Y)-c.y)*c.zoom
+		width, height := float32(b.Width)*c.zoom, c.blockHeight(b)*c.zoom
+		if x >= viewport.W || y >= viewport.H || x+width <= 0 || y+height <= 0 {
+			continue
+		}
+		w := c.widgets[b.ID]
+		if w == nil || w.scale != c.zoom {
+			w = c.widget(b)
+			c.widgets[b.ID] = w
+			w.scale = c.zoom
+			replaced = true
+		}
+		if w.x != x || w.y != y || w.w != width || w.h != height || previous.W != viewport.W || previous.H != viewport.H {
+			w.slot.Size(x+width, y+height).Padding(y, min(0, viewport.W-x-width), min(0, viewport.H-y-height), x)
+			w.x, w.y, w.w, w.h = x, y, width, height
+		}
+		visible = append(visible, b.ID)
+		children = append(children, w.slot)
+	}
+	if replaced || !slices.Equal(visible, c.visible) {
+		for _, id := range c.visible {
+			if !slices.Contains(visible, id) {
+				delete(c.widgets, id)
+			}
+		}
+		c.visible = visible
+		children = append(children, c.guides)
+		c.layer.Children(children...)
+	}
+	c.loadVisibleThumbnail()
+}
+
+func (a *workspace) setNotebookCursor(cursor string) {
+	if a.notebookCursor == cursor {
+		return
+	}
+	a.notebookCursor = cursor
+	if a.app == nil || a.w == nil {
+		return
+	}
+	if cursor == "" {
+		a.restoreUICursor()
+	} else {
+		a.w.SetCursor(cursor)
+	}
+}
+
+func (c *notebookCanvas) blockHit(x, y float32, viewport ui.Rect) (id, mode string) {
+	for i := len(c.visible) - 1; i >= 0; i-- {
+		id := c.visible[i]
+		w := c.widgets[id]
+		if x < w.x || x >= w.x+w.w || y < w.y || y >= w.y+w.h {
+			continue
+		}
+		if x >= w.x+w.w-10 && y >= w.y+c.blockHeaderHeight() && (c.draft == nil || c.draft.ID != id) {
+			return id, "resize"
+		}
+		if tabElementHit(w.grip, x+viewport.X, y+viewport.Y) {
+			return id, "move"
+		}
+		return id, ""
+	}
+	return "", ""
+}
+
+func (c *notebookCanvas) updateGripCursor(x, y float32, viewport ui.Rect) {
+	cursor := ""
+	if x >= 0 && x < viewport.W && y >= 0 && y < viewport.H {
+		switch _, mode := c.blockHit(x, y, viewport); mode {
+		case "move":
+			cursor = "pointer"
+		case "resize":
+			cursor = horizontalResizeCursor()
+		}
+	}
+	c.n.a.setNotebookCursor(cursor)
+}
+
+func (c *notebookCanvas) pointer(e fego.Event) bool {
+	if e.Kind == fego.Focus && !e.Focused {
+		c.pointer(fego.Event{Kind: fego.PointerCancel})
+		return false
+	}
+	if e.Kind == fego.PointerCancel {
+		c.n.a.setNotebookCursor("")
+	}
+	switch e.Kind {
+	case fego.PointerDown, fego.PointerMove, fego.PointerUp, fego.PointerCancel, fego.Scroll:
+	default:
+		return false
+	}
+	if c.horizontalBarPointer(e) {
+		return true
+	}
+	scale := c.scale()
+	r := c.layer.Bounds()
+	x, y := e.X/scale-r.X, e.Y/scale-r.Y
+	inside := x >= 0 && y >= 0 && x < r.W && y < r.H
+	if !inside && c.drag.mode == "" {
+		if e.Kind == fego.PointerMove {
+			c.n.a.setNotebookCursor("")
+		}
+		return false
+	}
+	switch e.Kind {
+	case fego.Scroll:
+		if e.Control || e.Super {
+			c.setZoom(c.zoom*float32(math.Pow(1.0025, -float64(e.DY/scale))), x, y)
+		} else {
+			dx, dy := e.DX, e.DY
+			if e.Shift && dx == 0 {
+				dx, dy = dy, 0
+			}
+			c.x = min(1000000, max(0, c.x+dx/(c.zoom*scale)))
+			c.y = min(1000000, max(0, c.y+dy/(c.zoom*scale)))
+			c.layout()
+		}
+		return true
+	case fego.PointerDown:
+		if e.Button == 2 {
+			c.drag = notebookDrag{mode: "pan", x: x, y: y}
+			return true
+		}
+		if e.Button != 1 {
+			return false
+		}
+		if id, mode := c.blockHit(x, y, r); id != "" {
+			if mode == "" {
+				return false
+			}
+			c.drag = notebookDrag{id: id, mode: mode, x: x, y: y, start: *c.block(id)}
+			if mode == "move" {
+				cursor := "pointer"
+				if runtime.GOOS == "linux" {
+					cursor = "move"
+				}
+				c.n.a.setNotebookCursor(cursor)
+			}
+			return true
+		}
+		if c.draft == nil {
+			c.drag = notebookDrag{mode: "new", x: x, y: y}
+		}
+		return true
+	case fego.PointerMove:
+		d := c.drag
+		if d.mode == "" {
+			c.updateGripCursor(x, y, r)
+			return false
+		}
+		dx, dy := (x-d.x)/c.zoom, (y-d.y)/c.zoom
+		if d.mode == "pan" {
+			c.x = min(1000000, max(0, c.x-dx))
+			c.y = min(1000000, max(0, c.y-dy))
+			c.drag.x, c.drag.y = x, y
+		} else if b := c.block(d.id); b != nil {
+			if d.mode == "resize" {
+				b.Width = min(2400, max(120, d.start.Width+int(dx)))
+			} else {
+				b.X = min(1000000, max(0, d.start.X+int(dx)))
+				b.Y = min(1000000, max(0, d.start.Y+int(dy)))
+				if !e.Alt {
+					c.snap(b)
+				}
+			}
+		}
+		c.layout()
+		return true
+	case fego.PointerUp, fego.PointerCancel:
+		d := c.drag
+		c.drag = notebookDrag{}
+		if d.mode == "" {
+			return false
+		}
+		c.guides.Hidden(true)
+		if d.id != "" && e.Kind == fego.PointerUp && (x != d.x || y != d.y) {
+			c.drag = d
+			e.Kind = fego.PointerMove
+			c.pointer(e)
+			c.drag = notebookDrag{}
+			c.guides.Hidden(true)
+		}
+		if (d.mode == "move" || d.mode == "resize") && e.Kind != fego.PointerCancel {
+			c.updateGripCursor(x, y, r)
+		}
+		if d.mode == "new" && e.Kind != fego.PointerCancel && math.Hypot(float64(x-d.x), float64(y-d.y)) < 6 {
+			c.insert(notebookBlock{Kind: "text", X: int(c.x + x/c.zoom), Y: int(c.y + y/c.zoom), Width: 280, Height: 112}, true)
+		}
+		if b := c.block(d.id); b != nil {
+			if e.Kind == fego.PointerCancel {
+				*b = d.start
+				c.layout()
+			} else if *b != d.start && b != c.draft {
+				c.changed()
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (c *notebookCanvas) snap(b *notebookBlock) {
+	c.guideX, c.guideY = -1, -1
+	for _, other := range c.page.Blocks {
+		if other.ID == b.ID {
+			continue
+		}
+		if c.guideX < 0 && math.Abs(float64(b.X-other.X))*float64(c.zoom) < 6 {
+			b.X = other.X
+			c.guideX = (float32(b.X) - c.x) * c.zoom
+		}
+		if c.guideY < 0 && math.Abs(float64(b.Y-other.Y))*float64(c.zoom) < 6 {
+			b.Y = other.Y
+			c.guideY = (float32(b.Y) - c.y) * c.zoom
+		}
+	}
+	c.guides.Hidden(c.guideX < 0 && c.guideY < 0).Refresh()
+}
+
+func (c *notebookCanvas) focusEditor() {
+	if c.focus == "" || c.n.a.view == nil {
+		return
+	}
+	w := c.widgets[c.focus]
+	if w == nil || w.editor == nil {
+		return
+	}
+	r, view := w.editor.Bounds(), c.layer.Bounds()
+	left, top := max(r.X, view.X), max(r.Y, view.Y)
+	right, bottom := min(r.X+r.W, view.X+view.W), min(r.Y+r.H, view.Y+view.H)
+	if right <= left || bottom <= top {
+		return
+	}
+	c.focus = ""
+	a := c.n.a
+	scale := c.scale()
+	e := fego.Event{Kind: fego.PointerDown, Button: 1, X: (left + min(16, (right-left)/2)) * scale,
+		Y: (top + min(14, (bottom-top)/2)) * scale}
+	a.view.Event(e)
+	e.Kind = fego.PointerUp
+	a.view.Event(e)
+}
+
+func (c *notebookCanvas) scale() float32 {
+	if w := c.n.a.w; w != nil {
+		if _, _, scale := w.Size(); scale > 0 {
+			return scale
+		}
+	}
+	return 1
+}
+
+func (c *notebookCanvas) key(e fego.Event) bool {
+	if c.pointer(e) {
+		return true
+	}
+	if c.draft != nil && e.Kind == fego.KeyDown && e.Key == "Escape" {
+		c.discardDraft()
+		return true
+	}
+	if (e.Kind != fego.KeyDown && e.Kind != fego.KeyUp) || !(e.Control || e.Super) || e.Alt || e.Shift {
+		return false
+	}
+	switch strings.ToLower(e.Key) {
+	case "s":
+		if e.Kind == fego.KeyDown {
+			c.flush()
+		}
+		return true
+	case "v":
+		if n := c.n.notebook; n != nil && (n.query.ContainsFocus() || n.title != nil && n.title.ContainsFocus()) {
+			return false
+		}
+		for _, w := range c.widgets {
+			if w.editor != nil && w.editor.ContainsFocus() {
+				return false
+			}
+		}
+		if e.Kind == fego.KeyDown {
+			c.pasteImage()
+		}
+		return true
+	}
+	return false
+}

@@ -647,7 +647,7 @@ func (a *workspace) layoutCompletion() {
 	}
 	rightEdge := r.W
 	if a.noteOwner == t.tab {
-		rightEdge -= sessionNoteWidth(r.W)
+		rightEdge -= a.sessionNoteWidth(r.W)
 	}
 	w := min(420, rightEdge-16)
 	h := float32(8 + 28*min(completionPage, len(s.items)+len(s.passwords)))

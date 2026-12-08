@@ -6,15 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/zatxm/sshsail/internal/keyidentity"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/zalando/go-keyring"
+	"github.com/zatxm/sshsail/internal/keyidentity"
 	"github.com/zatxm/sshsail/internal/otp"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 type backupIdentity struct {
@@ -46,7 +47,7 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 	}
 	scope := opts[0]
 	put := func(k string, v any) { r[k], _ = json.Marshal(v) }
-	if scope.ProviderKeys {
+	if scope.enabled("api-keys") {
 		for _, p := range s.Providers {
 			if p.KeyRef == "" || p.cli() {
 				continue
@@ -126,6 +127,59 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 	}
 	return r, nil
 }
+
+// On first enablement, the two devices may each have accepted different hosts.
+// Keep ambiguous address patterns and mismatched fingerprints as conflicts.
+func mergeInitialSSHTrust(local, remote json.RawMessage) (json.RawMessage, bool) {
+	var current, other string
+	if json.Unmarshal(local, &current) != nil || json.Unmarshal(remote, &other) != nil {
+		return nil, false
+	}
+	type hostAlgorithm struct{ host, algorithm string }
+	keys := make(map[hostAlgorithm]string)
+	comments := make(map[string]bool)
+	var added strings.Builder
+	for file, data := range []string{current, other} {
+		for line := range strings.SplitSeq(data, "\n") {
+			row := strings.TrimSpace(line)
+			if row == "" {
+				continue
+			}
+			if strings.HasPrefix(row, "#") {
+				if file == 1 && !comments[row] {
+					added.WriteString(line + "\n")
+				}
+				comments[row] = true
+				continue
+			}
+			marker, names, key, _, _, err := ssh.ParseKnownHosts([]byte(row))
+			if err != nil || marker != "" || len(names) != 1 || strings.ContainsAny(names[0], "*?!|") {
+				return nil, false
+			}
+			id := hostAlgorithm{strings.ToLower(knownhosts.Normalize(names[0])), key.Type()}
+			wire := string(key.Marshal())
+			if previous, ok := keys[id]; ok {
+				if previous != wire {
+					return nil, false
+				}
+				continue
+			}
+			keys[id] = wire
+			if file == 1 {
+				added.WriteString(line + "\n")
+			}
+		}
+	}
+	if added.Len() == 0 {
+		return local, true
+	}
+	if current != "" && !strings.HasSuffix(current, "\n") {
+		current += "\n"
+	}
+	combined, err := json.Marshal(current + added.String())
+	return combined, err == nil
+}
+
 func validateExtra(k string, v json.RawMessage) error {
 	kind, id, _ := strings.Cut(k, "/")
 	bad := errors.New("备份包含无效记录")
@@ -345,7 +399,7 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 			}
 		}
 	}
-	if scope.ProviderKeys {
+	if scope.enabled("api-keys") {
 		for i := range s.Providers {
 			p := &s.Providers[i]
 			k := "api-key/" + p.ID

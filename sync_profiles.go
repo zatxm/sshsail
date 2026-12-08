@@ -20,6 +20,9 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = Settings(wire.plain)
+	if slices.Contains(s.BackupScope.Omit, "ai") {
+		s.BackupScope.AI = false
+	}
 	if p := wire.Sync; p.Kind != "" && len(s.SyncServices) == 0 {
 		p.ID = legacySyncID
 		if p.PassRef == "" {

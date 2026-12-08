@@ -121,7 +121,7 @@ func TestPortableBackupRestoreAndStaleEdit(t *testing.T) {
 	if got, _ := loadSettings(); got.Theme != "dark" {
 		t.Fatal(got)
 	}
-	if l, _ := readNoteLibrary(filepath.Join(dir, "notes.json")); len(l.Folders) != 1 {
+	if l, _ := readNoteLibrary(filepath.Join(dir, notebookIndex)); len(l.Folders) != 1 {
 		t.Fatal(l)
 	}
 }

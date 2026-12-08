@@ -112,6 +112,21 @@ type remoteBackup struct {
 	version string
 }
 
+type backupStageError struct {
+	stage string
+	error
+}
+
+func (e backupStageError) Unwrap() error { return e.error }
+
+func backupFailureAt(stage string, err error) error {
+	var failure backupStageError
+	if err == nil || errors.As(err, &failure) {
+		return err
+	}
+	return backupStageError{stage: stage, error: err}
+}
+
 func remoteObject(ctx context.Context, p syncPrefs, secret, method string, data []byte, previous string) (remoteBackup, error) {
 	if e := p.validate(); e != nil {
 		return remoteBackup{}, e
@@ -241,14 +256,14 @@ func syncBasePath(dir string, p syncPrefs) string {
 func overwriteCloudBackup(ctx context.Context, p syncPrefs, secret, pass string, local portableRecords, scope backupScope) ([]byte, error) {
 	current, err := remoteObject(ctx, p, secret, "version", nil, "")
 	if err != nil {
-		return nil, err
+		return nil, backupFailureAt("read-remote-version", err)
 	}
 	sealed, err := sealBackup(scope.describe(scope.part(local, true)), pass)
 	if err != nil {
-		return nil, err
+		return nil, backupFailureAt("encrypt-remote", err)
 	}
 	if _, err = remoteObject(ctx, p, secret, "PUT", sealed, current.version); err != nil {
-		return nil, err
+		return nil, backupFailureAt("write-remote", err)
 	}
 	return sealed, nil
 }
@@ -260,26 +275,26 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 	if b, e := readBackupFile(file); e == nil {
 		base, e = unsealBackup(b, pass)
 		if e != nil {
-			return nil, nil, e
+			return nil, nil, backupFailureAt("decrypt-baseline", e)
 		}
 	} else if !os.IsNotExist(e) {
-		return nil, nil, e
+		return nil, nil, backupFailureAt("read-baseline", e)
 	}
 	obj, e := remoteObject(ctx, p, secret, "GET", nil, "")
 	if e != nil {
-		return nil, nil, e
+		return nil, nil, backupFailureAt("read-remote", e)
 	}
 	if uploadOnly && obj.version != *uploadVersion {
-		return nil, nil, errors.New("远程文件已更改，请重试")
+		return nil, nil, backupFailureAt("check-remote-version", errors.New("远程文件已更改，请重试"))
 	}
 	remote := portableRecords{}
 	if obj.version != "" {
 		remote, e = unsealBackup(obj.data, pass)
 		if e != nil {
-			return nil, nil, e
+			return nil, nil, backupFailureAt("decrypt-remote", e)
 		}
 	} else if len(base) > 0 && !uploadOnly {
-		return nil, nil, errors.New("远程备份已移除，请重新配置同步目标")
+		return nil, nil, backupFailureAt("check-remote-version", errors.New("远程备份已移除，请重新配置同步目标"))
 	}
 	scope := backupScope{}
 	if len(opts) > 0 {
@@ -291,19 +306,19 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		defaults := portable(Settings{}, noteLibrary{}, true)
 		defaults["trust/ssh"] = json.RawMessage(`""`)
 		for k, v := range defaults {
-			if scope.enabled(backupCategory(k)) && ancestor[k] == nil && local[k] != nil && remote[k] != nil && (bytes.Equal(local[k], v) || bytes.Equal(remote[k], v)) {
+			if scope.enabled(backupCategory(k)) && ancestor[k] == nil && local[k] != nil && remote[k] != nil && (sameBackupRecord(k, local[k], v) || sameBackupRecord(k, remote[k], v)) {
 				ancestor[k] = v
 			}
 		}
 		merged, e = mergePortable(ancestor, merged, scope.part(remote, true))
 		if e != nil {
-			return nil, nil, e
+			return nil, nil, backupFailureAt("merge", e)
 		}
 		if _, present := merged["device/preferences"]; present && len(opts) == 0 {
-			return nil, nil, errors.New("备份包含无效记录")
+			return nil, nil, backupFailureAt("validate-merged", errors.New("备份包含无效记录"))
 		}
 		if _, _, e = restorePortable(merged, Settings{}, noteLibrary{}); e != nil {
-			return nil, nil, e
+			return nil, nil, backupFailureAt("validate-merged", e)
 		}
 	}
 	upload := scope.overlay(remote, merged)
@@ -312,7 +327,7 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		var offered []string
 		if b := remote[backupScopeRecord]; b != nil {
 			if e = json.Unmarshal(b, &offered); e != nil {
-				return nil, nil, e
+				return nil, nil, backupFailureAt("validate-remote-scope", e)
 			}
 		} else {
 			for k := range remote {
@@ -321,9 +336,9 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 				}
 			}
 		}
-		for _, c := range backupSections {
-			if scope.enabled(c.id) && !slices.Contains(offered, c.id) {
-				offered = append(offered, c.id)
+		for _, c := range scope.categories() {
+			if !slices.Contains(offered, c) {
+				offered = append(offered, c)
 			}
 		}
 		slices.Sort(offered)
@@ -340,14 +355,14 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 	} else {
 		sealed, e = sealBackup(upload, pass)
 		if e != nil {
-			return nil, nil, e
+			return nil, nil, backupFailureAt("encrypt-remote", e)
 		}
 		if _, e = remoteObject(ctx, p, secret, "PUT", sealed, obj.version); e != nil {
-			return nil, nil, e
+			return nil, nil, backupFailureAt("write-remote", e)
 		}
 	}
 	if !reflect.DeepEqual(baseline, upload) {
 		sealed, e = sealBackup(baseline, pass)
 	}
-	return result, sealed, e
+	return result, sealed, backupFailureAt("encrypt-baseline", e)
 }

@@ -234,9 +234,6 @@ func sizedGlyph(name string, size float32) *ui.Element {
 		case "search":
 			ring(8.5, 8.5, 5.5)
 			line(12.6, 12.6, 17, 17)
-		case "pin":
-			path(8, 2, 16, 6, 13, 8, 12, 13, 5, 10, 8, 7, 8, 2)
-			line(8, 12, 5, 18)
 		case "export":
 			path(3, 9, 3, 17, 17, 17, 17, 9)
 			line(10, 12, 10, 2)
@@ -246,10 +243,6 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(3, 11, 11, 3, 17, 9, 9, 17, 7, 17, 3, 13, 3, 11)
 			line(7, 8, 13, 14)
 			line(10, 17, 18, 17)
-		case "unlink":
-			path(3, 8, 6, 5, 9, 5)
-			path(11, 15, 14, 15, 18, 11)
-			line(3, 2, 17, 18)
 		case "replace":
 			path(3, 6, 16, 6, 13, 3)
 			path(17, 14, 4, 14, 7, 17)
@@ -294,6 +287,10 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			yellow := tone(ui.RGB(245, 180, 42))
 			roundRect(2, 4, 8, 5, 1.4, yellow)
 			roundRect(2, 6, 16, 10, 1.7, yellow)
+		case "image":
+			path(2.5, 3.5, 17.5, 3.5, 17.5, 16.5, 2.5, 16.5, 2.5, 3.5)
+			circle(7, 8, 1.5, ink)
+			path(3, 15, 7, 11.5, 9.5, 13.5, 13.5, 9.5, 17.5, 13.5)
 		case "file-item":
 			ink = tone(ui.RGB(60, 143, 210))
 			path(4, 2, 12, 2, 16, 6, 16, 17, 4, 17, 4, 2)
@@ -323,6 +320,10 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			arc(10, 10, 7, 25, 315)
 			to(17, 8)
 			path(17, 3.5, 17, 8, 12.5, 8)
+		case "canvas-origin":
+			path(2.5, 9, 10, 2.5, 17.5, 9)
+			path(4.5, 8.5, 4.5, 17, 15.5, 17, 15.5, 8.5)
+			path(8.5, 17, 8.5, 12, 11.5, 12, 11.5, 17)
 		case "follow-dir":
 			ring(10, 10, 6)
 			circle(10, 10, 2, ink)
@@ -435,10 +436,6 @@ func sizedGlyph(name string, size float32) *ui.Element {
 				line(x, 8, x+.5, 8)
 			}
 			line(6, 12, 14, 12)
-		case "models":
-			path(2, 6, 10, 2, 18, 6, 10, 10, 2, 6)
-			path(2, 10, 10, 14, 18, 10)
-			path(2, 14, 10, 18, 18, 14)
 		case "login":
 			path(10, 3, 17, 3, 17, 17, 10, 17)
 			line(2, 10, 12, 10)
@@ -454,8 +451,6 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			line(9, 11, 18, 2)
 		case "stop":
 			roundRect(4, 4, 12, 12, 2, ink)
-		case "left":
-			path(13, 5, 8, 10, 13, 15)
 		case "right":
 			path(7, 5, 12, 10, 7, 15)
 		case "folder":
@@ -496,8 +491,6 @@ func sizedGlyph(name string, size float32) *ui.Element {
 		case "edit":
 			path(4, 13, 13, 4, 16, 7, 7, 16, 3, 17, 4, 13)
 			line(11, 6, 14, 9)
-		case "check":
-			path(3.5, 10, 8, 14.5, 16.5, 5.5)
 		case "sweep":
 			path(15, 2, 10, 9, 13, 11, 18, 4)
 			path(10, 8, 5, 10, 2, 15, 10, 18, 14, 12, 10, 8)

@@ -34,7 +34,24 @@ type sessionNoteEdit struct {
 	preview              *ui.MarkdownPreviewView
 }
 
-func sessionNoteWidth(workspaceWidth float32) float32 { return min(400, workspaceWidth/2) }
+const (
+	defaultSessionNoteWidth = 400
+	minSessionNoteWidth     = 260
+)
+
+func (a *workspace) sessionNoteWidth(workspaceWidth float32) float32 {
+	width := a.preferredNoteWidth
+	if width == 0 {
+		width = defaultSessionNoteWidth
+	}
+	return min(workspaceWidth/2, max(minSessionNoteWidth, width))
+}
+
+func (a *workspace) updateSessionNoteWidth() {
+	if width := a.sessionNoteWidth(a.body.Bounds().W); width > 0 && a.noteLayer.Bounds().W != width {
+		a.noteLayer.Width(width)
+	}
+}
 
 type notesView struct {
 	a                             *workspace
@@ -53,7 +70,14 @@ type notesView struct {
 	preview                       *ui.MarkdownPreviewView
 	sessionDetail                 *sessionNoteFields
 	sessionEditing                *sessionNoteEdit
+	notebook                      *notebookWindow
+	canvas, compact               *notebookCanvas
+	searchQuery                   string
+	searchHits                    map[string]bool
+	searchStop                    func()
 }
+
+func (n *notesView) usesNotebook() bool { return filepath.Base(n.file) == notebookIndex }
 
 func (a *workspace) openSessionNotes() {
 	if a.noteOwner != nil {
@@ -66,13 +90,19 @@ func (a *workspace) openSessionNotes() {
 	// A tab switch can hide a draft after a failed save. Let its owner reopen and correct it.
 	n := a.notes
 	session := a.noteSession()
-	linked := func(note libraryNote) bool { return note.forSession(session) }
+	linked := func(note libraryNote) bool {
+		return (!n.usesNotebook() || note.Canvas) && note.forSession(session)
+	}
 	if n == nil || !n.dirty || !linked(n.draft) {
 		n = a.loadNotes()
 		if n == nil {
 			return
 		}
-		if !slices.ContainsFunc(n.lib.Notes, linked) && !n.change(func(book *noteLibrary) error {
+		if n.usesNotebook() && !slices.ContainsFunc(n.lib.Notes, linked) {
+			if n.newNotebookPage("", session) == "" {
+				return
+			}
+		} else if !slices.ContainsFunc(n.lib.Notes, linked) && !n.change(func(book *noteLibrary) error {
 			// Another window may have created a note before we acquired the library lock.
 			if slices.ContainsFunc(book.Notes, linked) {
 				return nil
@@ -100,10 +130,16 @@ func (a *workspace) closeSessionNotes() {
 }
 
 func (a *workspace) hideSessionNotes() {
+	a.endNoteResize()
 	a.noteOwner, a.noteDrag = nil, false
 	a.notes.sessionDetail = nil
 	a.notes.sessionEditing = nil
+	if n := a.notes; n.compact != nil {
+		n.compact.close()
+		n.compact = nil
+	}
 	a.noteLayer.Children().Hidden(true)
+	a.releaseIdleNotes()
 }
 
 func (a *workspace) renderSessionNotes() {
@@ -112,6 +148,13 @@ func (a *workspace) renderSessionNotes() {
 	}
 	n := a.notes
 	session := a.noteSession()
+	if c := n.compact; c != nil {
+		if i := n.lib.index(c.id); i >= 0 && n.lib.Notes[i].forSession(session) {
+			return
+		}
+		c.close()
+		n.compact = nil
+	}
 	if f := n.sessionDetail; f != nil {
 		if i := n.lib.index(f.note.ID); i >= 0 && n.lib.Notes[i].forSession(session) {
 			// Autosave must keep the current inputs, selection and undo history mounted.
@@ -130,7 +173,7 @@ func (a *workspace) renderSessionNotes() {
 
 	var linked []libraryNote
 	for _, note := range n.lib.Notes {
-		if note.forSession(session) {
+		if (!n.usesNotebook() || note.Canvas) && note.forSession(session) {
 			linked = append(linked, note)
 		}
 	}
@@ -141,7 +184,7 @@ func (a *workspace) renderSessionNotes() {
 	slices.SortStableFunc(linked, compareNoteTitles)
 	open := func(i int) { n.openSessionNote(linked[i].ID) }
 	list := ui.VirtualList(ui.VirtualListOptions{
-		Count: len(linked), EstimatedHeight: 36,
+		Count: len(linked), EstimatedHeight: 36, ScrollbarLeft: true,
 		Name: func(i int) string { return n.displayTitle(linked[i]) },
 	}, func(i int) *ui.Element {
 		note := linked[i]
@@ -166,6 +209,12 @@ func (n *notesView) openSessionNote(id string) {
 		a.renderSessionNotes()
 		return
 	}
+	if note := n.lib.Notes[i]; note.Canvas {
+		if n.flush() {
+			n.openCompactCanvas(note)
+		}
+		return
+	}
 	f := &sessionNoteFields{note: n.lib.Notes[i]}
 	note := f.note
 	if n.dirty && n.draft.ID == id {
@@ -182,8 +231,17 @@ func (n *notesView) openSessionNote(id string) {
 func (a *workspace) showSessionNotePanel(content *ui.Element) {
 	n := a.notes
 	header := ui.Row().Gap(6).FillWidth()
-	if n.sessionDetail != nil {
+	if n.sessionDetail != nil || n.compact != nil {
 		header.Append(iconButton("back", a.tr("返回笔记列表"), func() {
+			if n.compact != nil {
+				if !n.flush() {
+					return
+				}
+				n.compact.close()
+				n.compact = nil
+				a.renderSessionNotes()
+				return
+			}
 			if n.finishSessionEdit() {
 				n.sessionDetail = nil
 				a.renderSessionNotes()
@@ -192,9 +250,7 @@ func (a *workspace) showSessionNotePanel(content *ui.Element) {
 	}
 	header.Append(ui.Text(a.tr("笔记")).Bold().Grow(1),
 		iconButton("close", a.tr("关闭笔记"), a.closeSessionNotes).Size(26, 26))
-	if w := a.body.Bounds().W; w > 0 {
-		a.noteLayer.Width(sessionNoteWidth(w))
-	}
+	a.updateSessionNoteWidth()
 	a.noteLayer.Children(header, content).Hidden(false)
 }
 
@@ -277,6 +333,80 @@ func (n *notesView) finishSessionEdit() bool {
 	return true
 }
 
+func (a *workspace) endNoteResize() {
+	if a.noteResizing {
+		a.noteResizing = false
+		a.noteLayer.Refresh()
+	}
+	if a.noteResizeCursor {
+		a.noteResizeCursor = false
+		a.setNotebookCursor("")
+	}
+}
+
+func (a *workspace) handleNoteResize(e fego.Event) bool {
+	if a.noteOwner == nil || a.doc.OverlayOpen() || e.Kind == fego.PointerCancel || e.Kind == fego.Focus && !e.Focused {
+		a.endNoteResize()
+		return false
+	}
+	switch e.Kind {
+	case fego.PointerDown, fego.PointerMove, fego.PointerUp:
+	default:
+		return false
+	}
+	terminal := a.noteOwner.term
+	if !a.noteResizing && (a.panelDragging || a.noteDrag ||
+		a.notes != nil && a.notes.compact != nil && a.notes.compact.drag.mode != "" ||
+		terminal != nil && (terminal.dragging || terminal.mouse != term.MouseButtonNone)) {
+		return false
+	}
+	_, _, scale := a.w.Size()
+	if scale <= 0 {
+		scale = 1
+	}
+	r := a.noteLayer.Bounds()
+	x, y := e.X/scale, e.Y/scale
+	edge := x >= r.X && x < r.X+dividerHitWidth && y >= r.Y && y < r.Y+r.H
+	if !a.noteResizing && !edge {
+		a.endNoteResize()
+		return false
+	}
+	if !a.noteResizeCursor {
+		a.view.Event(fego.Event{Kind: fego.PointerMove, X: e.X, Y: e.Y})
+		a.setTextCursor(false)
+		a.setNotebookCursor(horizontalResizeCursor())
+		a.noteResizeCursor = true
+	}
+	switch e.Kind {
+	case fego.PointerDown:
+		if e.Button != 1 {
+			return false
+		}
+		a.noteResizing = true
+		a.noteResizeOffset = x - r.X
+		if a.notes != nil && a.notes.compact != nil {
+			a.notes.compact.clickedAway = nil
+		}
+	case fego.PointerMove, fego.PointerUp:
+		if !a.noteResizing {
+			return e.Kind == fego.PointerMove
+		}
+		if e.Kind == fego.PointerUp && e.Button != 1 {
+			return false
+		}
+		limit := a.body.Bounds().W / 2
+		width := min(limit, max(minSessionNoteWidth, r.X+r.W-x+a.noteResizeOffset))
+		if width > 0 && width != a.sessionNoteWidth(a.body.Bounds().W) {
+			a.preferredNoteWidth = width
+			a.updateSessionNoteWidth()
+		}
+		if e.Kind == fego.PointerUp {
+			a.endNoteResize()
+		}
+	}
+	return true
+}
+
 // The PTY receives pointer events directly. Let the top layer own hits and
 // retain a selection drag until release, even if it crosses the layer edge.
 func (a *workspace) handleNoteLayerPointer(e fego.Event) bool {
@@ -289,13 +419,20 @@ func (a *workspace) handleNoteLayerPointer(e fego.Event) bool {
 		return false
 	}
 	t := a.noteOwner.term
-	if t.dragging || t.mouse != term.MouseButtonNone {
+	if t != nil && (t.dragging || t.mouse != term.MouseButtonNone) {
 		return false
 	}
 	_, _, scale := a.w.Size()
+	if scale <= 0 {
+		scale = 1
+	}
 	r := a.noteLayer.Bounds()
 	x, y := e.X/scale, e.Y/scale
-	if !a.noteDrag && (x < r.X || y < r.Y || x >= r.X+r.W || y >= r.Y+r.H) {
+	var canvas *notebookCanvas
+	if a.notes != nil {
+		canvas = a.notes.compact
+	}
+	if !a.noteDrag && (canvas == nil || canvas.drag.mode == "") && (x < r.X || y < r.Y || x >= r.X+r.W || y >= r.Y+r.H) {
 		return false
 	}
 	switch e.Kind {
@@ -305,7 +442,9 @@ func (a *workspace) handleNoteLayerPointer(e fego.Event) bool {
 		a.noteDrag = false
 	}
 	a.setTextCursor(false)
-	a.view.Event(e)
+	if canvas == nil || !canvas.pointer(e) {
+		a.view.Event(e)
+	}
 	return true
 }
 
@@ -324,9 +463,12 @@ func (a *workspace) openPanelNotes() *notesView {
 	a.setFilesExpanded(false)
 	a.setHostPanel(true)
 	a.panelSection, a.notesExpanded = notesSection, true
+	n.searchNotebook(a.controlQueries[notesSection])
 	n.build()
 	a.refreshRail()
-	n.refreshLinks()
+	if !n.usesNotebook() {
+		n.refreshLinks()
+	}
 	return n
 }
 
@@ -337,7 +479,7 @@ func (a *workspace) loadNotes() *notesView {
 			a.notice(e.Error())
 			return nil
 		}
-		a.notes = &notesView{a: a, file: filepath.Join(dir, "notes.json"), folded: map[string]bool{}}
+		a.notes = &notesView{a: a, file: filepath.Join(dir, notebookIndex), folded: map[string]bool{}}
 	}
 	n := a.notes
 	if !n.flush() {
@@ -346,6 +488,7 @@ func (a *workspace) loadNotes() *notesView {
 	lib, e := readNoteLibrary(n.file)
 	if e != nil {
 		a.notice(e.Error())
+		a.releaseIdleNotes()
 		return nil
 	}
 	n.lib = lib
@@ -396,6 +539,9 @@ func (n *notesView) change(fn func(*noteLibrary) error) bool {
 	return true
 }
 func (n *notesView) flush() bool {
+	if n.canvas != nil && !n.canvas.flush() || n.compact != nil && !n.compact.flush() {
+		return false
+	}
 	if n.timer != nil {
 		n.timer()
 		n.timer = nil
@@ -418,12 +564,19 @@ func (n *notesView) flush() bool {
 		n.build()
 		n.message(n.a.tr("笔记已被其他窗口或文件修改，当前编辑已保存为冲突副本"))
 	}
+	if n.notebook != nil && !conflict {
+		n.renderNotebookSidebar()
+	}
 	return true
 }
 func (n *notesView) changed() {
 	n.dirty = true
 	if n.timer != nil {
 		n.timer()
+	}
+	if n.usesNotebook() && (n.a.app == nil || n.a.w == nil) {
+		n.timer = nil
+		return
 	}
 	n.timer = n.a.w.After(550*time.Millisecond, func() {
 		n.timer = nil
@@ -433,6 +586,15 @@ func (n *notesView) changed() {
 	})
 }
 func (n *notesView) close() {
+	n.searchNotebook("")
+	if n.canvas != nil {
+		n.canvas.close()
+		n.canvas = nil
+	}
+	if n.compact != nil {
+		n.compact.close()
+		n.compact = nil
+	}
 	if n.flush() {
 		return
 	}
@@ -466,6 +628,12 @@ func (n *notesView) revealFolder(folder string) {
 }
 
 func (n *notesView) newNote(folder string) {
+	if n.usesNotebook() {
+		if id := n.newNotebookPage(folder, nil); id != "" {
+			n.openNotebook(id)
+		}
+		return
+	}
 	if !n.flush() {
 		return
 	}
@@ -512,7 +680,7 @@ func (n *notesView) treeRows(query string) []noteRow {
 	hits := map[string]bool{}
 	matches := noteSearch(query)
 	for _, x := range n.lib.Notes {
-		if !matches(x) {
+		if n.usesNotebook() && !x.Canvas || !matches(x) && (query != n.searchQuery || !n.searchHits[x.ID]) {
 			continue
 		}
 		entries[x.Folder] = append(entries[x.Folder], x)
@@ -581,6 +749,10 @@ func (n *notesView) treeRow(r noteRow) *ui.Element {
 }
 
 func (n *notesView) openEditor() {
+	if n.base.Canvas || n.usesNotebook() {
+		n.openNotebook(n.base.ID)
+		return
+	}
 	if n.base.ID == "" || n.dialog != nil {
 		return
 	}
@@ -612,6 +784,17 @@ func (n *notesView) openEditor() {
 
 func (n *notesView) build() {
 	n.a.refreshControlRows()
+	if n.notebook != nil {
+		if n.canvas != nil && (n.base.ID == "" || n.lib.index(n.canvas.id) < 0) {
+			n.chooseNotebookPage("")
+		} else {
+			if n.base.Canvas {
+				n.notebook.section, n.notebook.book = n.base.Folder, folderParent(n.base.Folder)
+			}
+			n.renderNotebookSidebar()
+		}
+		return
+	}
 	if n.dialog == nil {
 		return
 	}

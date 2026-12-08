@@ -138,12 +138,12 @@ func initializeDirectory(dir, previous string) error {
 }
 
 func importData(src, dst string) error {
-	for _, name := range []string{"settings.json", "notes.json", "app-lock.json", "session-history.json", "assistant-chats.json", "known_hosts", "sshsail.log"} {
+	for _, name := range []string{"settings.json", notebookIndex, "app-lock.json", "session-history.json", "assistant-chats.json", "known_hosts", "sshsail.log"} {
 		if err := importFile(filepath.Join(src, name), filepath.Join(dst, name)); err != nil {
 			return err
 		}
 	}
-	for _, name := range []string{"keys", "identities"} {
+	for _, name := range []string{"keys", "identities", notebookPages, notebookImages, notebookFiles} {
 		source := filepath.Join(src, name)
 		entries, err := os.ReadDir(source)
 		if errors.Is(err, os.ErrNotExist) {

@@ -93,7 +93,6 @@ func (a *workspace) startRecording(t *terminalTab) {
 		t.recordingPath = path
 		a.refreshTabs()
 		a.refreshActions()
-		a.notice("正在录制")
 	}, zenity.FileFilter{Name: "asciicast", Patterns: []string{"*.cast"}})
 }
 

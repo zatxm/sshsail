@@ -113,7 +113,9 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 						return
 					}
 					a.reloadControlKeys()
-					a.notice(a.tr("已关联证书"))
+					if k.Certificate != "" {
+						a.notice(a.tr("已关联证书"))
+					}
 				})
 			}()
 		})
@@ -193,7 +195,6 @@ func (a *workspace) confirmDeleteKey(k Identity) {
 					a.doc.CloseDialog()
 				}
 				a.reloadControlKeys()
-				a.notice(a.trf("已删除密钥 · %s", k.Name))
 			})
 		}()
 	})

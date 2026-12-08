@@ -394,13 +394,19 @@ func TestSessionNotesWrapTerminalAtVisibleEdge(t *testing.T) {
 	a.noteOwner = tm.tab
 	tm.layout(1)
 	cols, height := tm.screen.Size()
-	want := int(1024-sessionNoteWidth(1024)-2*termPad) / a.termFace.cellWidth
+	want := int(1024-a.sessionNoteWidth(1024)-2*termPad) / a.termFace.cellWidth
 	if cols != want || link.cols != want || cols >= full || height != rows {
 		t.Fatalf("visible grid %dx%d, PTY %d, want %dx%d", cols, height, link.cols, want, rows)
 	}
 	tm.screen.Write([]byte(strings.Repeat("x", cols) + "AB"))
 	if c := tm.screen.Cursor(); c.X != 2 || c.Y != 1 || !tm.screen.Row(0).Wrapped {
 		t.Fatal("long input did not wrap at the edge of the notes", c)
+	}
+	a.preferredNoteWidth = 620
+	tm.layout(1)
+	half := int(512-2*termPad) / a.termFace.cellWidth
+	if cols, _ := tm.screen.Size(); cols != half || link.cols != half {
+		t.Fatalf("terminal width did not follow the widened note: grid=%d PTY=%d want=%d", cols, link.cols, half)
 	}
 	a.noteOwner = nil
 	tm.layout(1)

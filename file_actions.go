@@ -56,7 +56,7 @@ func (b *browser) renderCrumbs() {
 			}
 			continue
 		}
-		parts = append(parts, glyph("right").Size(13, 16))
+		parts = append(parts, sizedGlyph("right", 14))
 		add(v, p, i == len(sub)-1)
 	}
 	var book *ui.Element

@@ -1,25 +1,36 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 )
 
 type backupScope struct {
-	Omit                                          []string `json:",omitempty"`
-	PrivateKeys, Credentials, Trust, ProviderKeys bool     `json:",omitempty"`
+	Omit                                 []string `json:",omitempty"`
+	PrivateKeys, Credentials, Trust, MCP bool     `json:",omitempty"`
+	// Old settings opted into API keys separately. Reuse that consent for the combined AI category.
+	AI bool `json:"ProviderKeys,omitempty"`
 }
 
 var backupSections = []struct{ id, title, icon string }{
-	{"hosts", "主机及分组", "hosts"}, {"commands", "快捷命令及分组", "snippets"}, {"notes", "笔记及文件夹", "notes"}, {"preferences", "应用偏好设置", "settings"}, {"bookmarks", "SFTP书签", "star"}, {"ai", "AI服务商及模型", "ai"}, {"api-keys", "AI服务密钥", "keychain"}, {"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "托管SSH私钥", "copy-private"},
+	{"hosts", "主机", "hosts"}, {"commands", "快捷命令", "snippets"}, {"notes", "笔记", "notes"},
+	{"preferences", "设置", "settings"}, {"ai", "AI", "ai"}, {"mcp", "MCP", "mcp"}, {"bookmarks", "SFTP书签", "star"},
+	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "copy-private"},
 }
 
 func (s backupScope) enabled(id string) bool {
+	if slices.Contains(s.Omit, id) {
+		return false
+	}
 	switch id {
-	case "api-keys":
-		return s.ProviderKeys
+	case "ai", "api-keys":
+		return s.AI
+	case "mcp":
+		return s.MCP
 	case "keys":
 		return s.PrivateKeys
 	case "credentials":
@@ -27,23 +38,28 @@ func (s backupScope) enabled(id string) bool {
 	case "trust":
 		return s.Trust
 	}
-	return !slices.Contains(s.Omit, id)
+	return true
 }
 func (s *backupScope) set(id string, on bool) {
 	switch id {
-	case "api-keys":
-		s.ProviderKeys = on
+	case "mcp":
+		s.MCP = on
+		return
 	case "keys":
 		s.PrivateKeys = on
+		return
 	case "credentials":
 		s.Credentials = on
+		return
 	case "trust":
 		s.Trust = on
-	default:
-		s.Omit = slices.DeleteFunc(slices.Clone(s.Omit), func(v string) bool { return v == id })
-		if !on {
-			s.Omit = append(s.Omit, id)
-		}
+		return
+	case "ai":
+		s.AI = on
+	}
+	s.Omit = slices.DeleteFunc(slices.Clone(s.Omit), func(v string) bool { return v == id })
+	if !on {
+		s.Omit = append(s.Omit, id)
 	}
 }
 func backupCategory(key string) string {
@@ -53,7 +69,7 @@ func backupCategory(key string) string {
 		return "hosts"
 	case "command", "command-group":
 		return "commands"
-	case "note", "folder":
+	case "note", "note-image", "note-file", "folder":
 		return "notes"
 	case "device":
 		return "preferences"
@@ -61,6 +77,8 @@ func backupCategory(key string) string {
 		return "api-keys"
 	case "provider", "ai":
 		return "ai"
+	case "mcp":
+		return "mcp"
 	case "bookmark":
 		return "bookmarks"
 	case "trust":
@@ -97,13 +115,51 @@ func (s backupScope) overlay(original, selected portableRecords) portableRecords
 	}
 	return out
 }
+
+// Added fields at their defaults are equivalent to their absence in an older archive.
+func sameBackupRecord(key string, a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if a == nil || b == nil || key != "device/preferences" && !strings.HasPrefix(key, "provider/") {
+		return false
+	}
+	var left, right map[string]json.RawMessage
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil || left == nil || right == nil {
+		return false
+	}
+	for _, fields := range []map[string]json.RawMessage{left, right} {
+		if key == "device/preferences" {
+			if string(fields["AutoCheckUpdates"]) == "false" {
+				delete(fields, "AutoCheckUpdates")
+			}
+		} else {
+			for _, name := range []string{"Proxy", "CLIPath"} {
+				if string(fields[name]) == `""` {
+					delete(fields, name)
+				}
+			}
+		}
+	}
+	return maps.EqualFunc(left, right, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+}
+
 func portableProvider(p aiProvider) aiProvider { p.KeyRef = ""; p.Proxy = ""; p.CLIPath = ""; return p }
+
+// Pointers distinguish an explicitly cleared value from a legacy archive without these fields.
+type backupProvider struct {
+	aiProvider
+	Proxy   *string `json:",omitempty"`
+	CLIPath *string `json:",omitempty"`
+}
+
 func restoreProvider(raw json.RawMessage, id string, previous []aiProvider) (aiProvider, error) {
-	var p aiProvider
-	if e := json.Unmarshal(raw, &p); e != nil || p.ID != id || !safeID(id) || p.Name == "" || (p.Kind != "OpenAI" && p.Kind != "Anthropic" && !p.cli()) {
+	var stored backupProvider
+	e := json.Unmarshal(raw, &stored)
+	p := portableProvider(stored.aiProvider)
+	if e != nil || p.ID != id || !safeID(id) || p.Name == "" || (p.Kind != "OpenAI" && p.Kind != "Anthropic" && !p.cli()) {
 		return p, errors.New("无效的服务商配置")
 	}
-	p = portableProvider(p)
 	if _, e := endpointURL(p.Endpoint); e != nil && !p.cli() {
 		return p, e
 	}
@@ -125,19 +181,45 @@ func restoreProvider(raw json.RawMessage, id string, previous []aiProvider) (aiP
 			break
 		}
 	}
+	if stored.Proxy != nil {
+		p.Proxy = *stored.Proxy
+		if p.Proxy != "" {
+			if _, err := p.client(); err != nil {
+				return p, err
+			}
+		}
+	}
+	if stored.CLIPath != nil {
+		value := *stored.CLIPath
+		// Backups can move between Windows and Unix without resolving a path on the source machine.
+		slash := strings.ReplaceAll(value, `\`, "/")
+		windowsDrive := len(slash) >= 3 && slash[1:3] == ":/" && (slash[0] >= 'A' && slash[0] <= 'Z' || slash[0] >= 'a' && slash[0] <= 'z')
+		if value != "" && (strings.ContainsRune(value, 0) || !strings.HasPrefix(slash, "/") && !windowsDrive) {
+			return p, errors.New("请选择可执行文件")
+		}
+		p.CLIPath = value
+	}
 	return p, nil
 }
 
 const backupScopeRecord = "scope/categories"
 
-func (s backupScope) describe(r portableRecords) portableRecords {
+func (s backupScope) categories() []string {
 	var ids []string
 	for _, cat := range backupSections {
 		if s.enabled(cat.id) {
 			ids = append(ids, cat.id)
 		}
 	}
-	r[backupScopeRecord], _ = json.Marshal(ids)
+	// Archives keep the old boundary so a config-only backup preserves local API keys.
+	if s.enabled("api-keys") {
+		ids = append(ids, "api-keys")
+	}
+	return ids
+}
+
+func (s backupScope) describe(r portableRecords) portableRecords {
+	r[backupScopeRecord], _ = json.Marshal(s.categories())
 	return r
 }
 func restoreSelection(wanted backupScope, archive, local portableRecords) (portableRecords, backupScope, int, error) {
@@ -155,9 +237,11 @@ func restoreSelection(wanted backupScope, archive, local portableRecords) (porta
 			}
 		}
 	}
-	for _, c := range backupSections {
-		if !slices.Contains(present, c.id) {
-			wanted.set(c.id, false)
+	selectedCategories := wanted.categories()
+	wanted.Omit = slices.Clone(wanted.Omit)
+	for _, c := range selectedCategories {
+		if !slices.Contains(present, c) {
+			wanted.Omit = append(wanted.Omit, c)
 		}
 	}
 	selected := wanted.part(archive, true)

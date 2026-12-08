@@ -174,10 +174,17 @@ func (a *workspace) chatContextDialog(edit *ui.Element) {
 	for _, s := range a.cfg.Snippets {
 		add(a.tr("快捷命令")+" · "+s.Name, s.Command)
 	}
+	var noteFile string
+	noteIDs := make(map[int]string)
 	if n := a.loadNotes(); n != nil {
+		noteFile = n.file
 		for _, v := range n.lib.Notes {
+			if v.Canvas {
+				noteIDs[len(labels)] = v.ID
+			}
 			add(a.tr("笔记")+" · "+n.displayTitle(v), v.Body)
 		}
+		a.releaseIdleNotes()
 	}
 	add(a.tr("命令草稿"), a.tr("只生成命令草稿并解释用途，交给用户自行检查。"))
 	if a.validChatTarget(a.aiTarget) {
@@ -190,6 +197,14 @@ func (a *workspace) chatContextDialog(edit *ui.Element) {
 			return
 		}
 		s := bodies[i]
+		if id, ok := noteIDs[i]; ok {
+			page, err := readNotebookPage(noteFile, id)
+			if err != nil {
+				a.problem(err)
+				return
+			}
+			s = page.text()
+		}
 		if !a.cfg.AI.ShowSecrets {
 			s = redactSensitive(s)
 		}

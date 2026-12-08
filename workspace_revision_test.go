@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -21,7 +22,49 @@ import (
 
 	"github.com/zalando/go-keyring"
 	"github.com/zatxm/sshsail/internal/keyidentity"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+func TestFirstSSHTrustSyncMergesCompatibleHostKeys(t *testing.T) {
+	newKey := func() ssh.PublicKey {
+		t.Helper()
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := ssh.NewPublicKey(pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	key, different := newKey(), newKey()
+	line := func(host string, key ssh.PublicKey) string { return knownhosts.Line([]string{host}, key) + "\n" }
+	trust := func(text string) portableRecords {
+		data, _ := json.Marshal(text)
+		return portableRecords{"trust/ssh": data}
+	}
+	shared := line("shared.example:22", key)
+	localText := shared + line("local.example:22", key)
+	local := trust(localText)
+	local["identity/local-key"] = json.RawMessage(`"local only"`)
+	for _, extra := range []string{"", line("remote.example:22", different)} {
+		merged, err := mergePortable(nil, local, trust(shared+extra))
+		if err != nil || !bytes.Equal(merged["trust/ssh"], trust(localText + extra)["trust/ssh"]) ||
+			!bytes.Equal(merged["identity/local-key"], local["identity/local-key"]) {
+			t.Fatalf("first sync did not retain both devices' records: %v", err)
+		}
+	}
+	for _, conflicting := range []string{line("shared.example:22", different), line("*.example:22", different)} {
+		if _, err := mergePortable(nil, local, trust(conflicting)); err == nil || err.Error() != "同步冲突 · trust/ssh" {
+			t.Fatalf("expected a conflict for incompatible trust records: %v", err)
+		}
+	}
+	if _, err := mergePortable(trust(shared), local, trust(shared+line("remote.example:22", different))); err == nil {
+		t.Fatal("previously synced hosts bypassed conflict detection")
+	}
+}
 
 func TestLocalTerminalSharedNoteAcrossWriters(t *testing.T) {
 	dir := t.TempDir()
@@ -183,6 +226,173 @@ func TestSelectedSecretBackupAcrossDevices(t *testing.T) {
 		if e != nil || bytes.Contains(b, []byte("fixture-password")) || bytes.Contains(b, generated.Private) {
 			t.Fatal("plaintext in persisted state", name, e)
 		}
+	}
+}
+
+func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
+	old := runningDataDir
+	t.Cleanup(func() { runningDataDir = old })
+	keyring.MockInit()
+	runningDataDir = t.TempDir()
+	providerID, cliID := strings.Repeat("A", 26), strings.Repeat("B", 26)
+	keyRef := "ai-" + rand.Text()
+	settings := Settings{
+		Language: "zh-TW", Theme: "dark", StartupWindow: "last", GPU: true, Display: "wayland", AutoCheckUpdates: true,
+		Terminal:  terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
+		Shortcuts: map[string]shortcutKey{"new": {Key: "j", Control: true}},
+		AI:        aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: 15},
+		Providers: []aiProvider{
+			{ID: providerID, Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Model: "chat", Models: []string{"chat", "fast"}, KeyRef: keyRef, Proxy: "socks5://localhost:3066"},
+			{ID: cliID, Kind: "Codex CLI", Name: "CLI", Model: "default", CLIPath: `C:\Tools\codex.exe`},
+		},
+		MCP: mcpPrefs{Enabled: true, Port: 21890, Client: "codex", Transport: "http", Access: "ask", Ask: true,
+			Terminal: true, Notes: true, Standalone: true, RemoteJobs: true, Reports: true, Hosts: []string{"lab"}, Roots: []string{"/shared"}},
+		Hosts:         []Profile{{Name: "lab", Protocol: "SSH", Address: "localhost", Port: 22, Group: "Lab"}},
+		HostGroups:    []string{"Lab", "Empty"},
+		Snippets:      []snippet{{Name: "Example", Command: "pwd", Group: "Examples"}},
+		SnippetGroups: []string{"Examples"},
+	}
+	if err := saveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyring.Set(credentialsService, keyRef, "fixture-api-key"); err != nil {
+		t.Fatal(err)
+	}
+	sourceToken, err := mcpToken(runningDataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := backupScope{}
+	scope.set("ai", true)
+	scope.set("mcp", true)
+	local, err := loadPortable(true, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const password = "example archive password"
+	exported := scope.describe(scope.part(local, true))
+	sealed, err := sealBackup(exported, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := unsealBackup(sealed, password)
+	if err != nil || !reflect.DeepEqual(archive, exported) || bytes.Contains(sealed, []byte("fixture-api-key")) {
+		t.Fatal("encrypted backup did not round trip", err)
+	}
+	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
+		if archive[k] == nil {
+			t.Fatalf("missing backup record %s", k)
+		}
+	}
+	scope.set("ai", false)
+	scope.set("mcp", false)
+	skipped := scope.part(local, true)
+	for _, k := range []string{"ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
+		if skipped[k] != nil {
+			t.Fatalf("disabled backup section included %s", k)
+		}
+	}
+	scope.set("ai", true)
+	scope.set("mcp", true)
+	var uploaded []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		uploaded, _ = io.ReadAll(r.Body)
+	}))
+	defer server.Close()
+	target := syncPrefs{Kind: "WebDAV", URL: server.URL + "/backup.ssbak"}
+	if _, _, err := syncBackup(t.Context(), target, "", password, runningDataDir, local, nil, scope); err != nil {
+		t.Fatal(err)
+	}
+	cloud, err := unsealBackup(uploaded, password)
+	if err != nil || !bytes.Equal(cloud["api-key/"+providerID], archive["api-key/"+providerID]) || !bytes.Equal(cloud["mcp/preferences"], archive["mcp/preferences"]) {
+		t.Fatal("cloud sync omitted the AI key or MCP preferences", err)
+	}
+	runningDataDir = t.TempDir()
+	receiverToken, err := mcpToken(runningDataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := loadPortable(true, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, _, _, err := restoreSelection(scope, cloud, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := applyPortable(selected, current, true, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := providerKey(restored.Providers[0])
+	if err != nil || secret != "fixture-api-key" || restored.Providers[0].KeyRef == keyRef {
+		t.Fatal("failed to restore the protected provider key", err)
+	}
+	if restored.Providers[0].Proxy != settings.Providers[0].Proxy || restored.Providers[1].CLIPath != settings.Providers[1].CLIPath ||
+		!reflect.DeepEqual(restored.AI, settings.AI) || !reflect.DeepEqual(restored.MCP, settings.MCP) {
+		t.Fatal("AI or MCP settings changed during restoration")
+	}
+	if restored.Terminal != settings.Terminal || !reflect.DeepEqual(restored.Shortcuts, settings.Shortcuts) ||
+		restored.Theme != settings.Theme || restored.Display != settings.Display || !restored.AutoCheckUpdates {
+		t.Fatal("General, Terminal or Keybindings were not restored")
+	}
+	if !validMCPToken(runningDataDir, receiverToken) || validMCPToken(runningDataDir, sourceToken) {
+		t.Fatal("restoring preferences changed the receiving device's MCP token")
+	}
+}
+
+func TestLegacyBackupSelectionPreservesLocalUnrecordedSettings(t *testing.T) {
+	provider := aiProvider{ID: rand.Text(), Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Proxy: "http://localhost:3066", KeyRef: "ai-" + rand.Text()}
+	apiKey := "api-key/" + provider.ID
+	local := Settings{AutoCheckUpdates: true, MCP: mcpPrefs{Enabled: true, Port: 31980}, Providers: []aiProvider{provider}}
+	records := portable(local, noteLibrary{}, true)
+	records[apiKey] = json.RawMessage(`{"Endpoint":"https://example.invalid/v1","Kind":"OpenAI","Value":"fixture-key"}`)
+	legacy := portableRecords{
+		backupScopeRecord:    json.RawMessage(`["ai","preferences"]`),
+		"device/preferences": json.RawMessage(`{"Theme":"dark"}`),
+	}
+	legacy["provider/"+provider.ID], _ = json.Marshal(portableProvider(provider))
+	scope := backupScope{AI: true, MCP: true}
+	chosen, effective, _, err := restoreSelection(scope, legacy, records)
+	if err != nil || effective.enabled("api-keys") || effective.enabled("mcp") || !bytes.Equal(chosen[apiKey], records[apiKey]) {
+		t.Fatal("legacy restore did not preserve categories absent from the archive", err)
+	}
+	got, _, err := restorePortable(chosen, local, noteLibrary{})
+	if err != nil || len(got.Providers) != 1 || got.Providers[0].KeyRef != provider.KeyRef || got.Providers[0].Proxy != provider.Proxy ||
+		!got.AutoCheckUpdates || got.Theme != "dark" || !reflect.DeepEqual(got.MCP, local.MCP) {
+		t.Fatal("legacy restore overwrote settings missing from the archive", err)
+	}
+	var prior Settings
+	if err = json.Unmarshal([]byte(`{"BackupScope":{"ProviderKeys":true,"Omit":["ai"]}}`), &prior); err != nil ||
+		prior.BackupScope.enabled("ai") || prior.BackupScope.enabled("api-keys") {
+		t.Fatal("an unchecked legacy AI category was enabled without consent", err)
+	}
+}
+
+func TestCloudMergeIgnoresAddedDefaultFieldsInLegacyBackup(t *testing.T) {
+	base := portableRecords{
+		"device/preferences": json.RawMessage(`{"Theme":"light"}`),
+		"provider/example":   json.RawMessage(`{"Model":"old"}`),
+	}
+	local := portableRecords{
+		"device/preferences": json.RawMessage(`{"Theme":"light","AutoCheckUpdates":false}`),
+		"provider/example":   json.RawMessage(`{"Model":"old","Proxy":"","CLIPath":""}`),
+	}
+	remote := portableRecords{
+		"device/preferences": json.RawMessage(`{"Theme":"dark"}`),
+		"provider/example":   json.RawMessage(`{"Model":"new"}`),
+	}
+	got, err := mergePortable(base, local, remote)
+	if err != nil || !reflect.DeepEqual(got, remote) {
+		t.Fatal("legacy cloud edits conflicted with default settings", err)
+	}
+	local["device/preferences"] = json.RawMessage(`{"Theme":"light","AutoCheckUpdates":true}`)
+	if _, err := mergePortable(base, local, remote); err == nil {
+		t.Fatal("a real local settings edit was ignored")
 	}
 }
 func TestAssistantModelListStreamingAndDocument(t *testing.T) {

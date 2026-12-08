@@ -18,7 +18,7 @@ func TestHostGroupSubtree(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, _ := dataDirectory()
-	file := filepath.Join(dir, "notes.json")
+	file := filepath.Join(dir, notebookIndex)
 	if _, err := changeNotes(file, func(l *noteLibrary) error {
 		l.Notes = []libraryNote{{ID: "n", Groups: []string{"A/team/ops", "C/team"}, Hosts: []string{"api"}}}
 		return nil

@@ -11,7 +11,7 @@ require (
 	github.com/ncruces/zenity v0.10.14
 	github.com/pkg/sftp v1.13.11
 	github.com/zalando/go-keyring v0.2.8
-	github.com/zatxm/fego/v26 v26.1204.105821
+	github.com/zatxm/fego/v26 v26.1208.104004
 	go.uber.org/zap v1.28.0
 	go.uber.org/zap/exp v0.3.0
 	golang.org/x/crypto v0.59.0

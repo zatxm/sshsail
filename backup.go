@@ -33,13 +33,14 @@ type backupEnvelope struct {
 	Records portableRecords
 }
 type backupDevice struct {
-	Terminal        terminalDisplay `json:",omitzero"`
-	Language, Theme string
-	Shortcuts       map[string]shortcutKey
-	StartupWindow   string `json:",omitempty"`
-	Maximized       *bool
-	GPU             bool
-	Display         string `json:",omitempty"`
+	Terminal         terminalDisplay `json:",omitzero"`
+	Language, Theme  string
+	Shortcuts        map[string]shortcutKey
+	StartupWindow    string `json:",omitempty"`
+	Maximized        *bool
+	GPU              bool
+	Display          string `json:",omitempty"`
+	AutoCheckUpdates *bool  `json:",omitempty"`
 }
 
 func sealBackup(records portableRecords, pass string) ([]byte, error) {
@@ -115,6 +116,12 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 			put("note", n.ID, n)
 		}
 	}
+	for id, data := range l.Images {
+		put("note-image", id, data)
+	}
+	for id, data := range l.Files {
+		put("note-file", id, data)
+	}
 	for _, f := range l.Folders {
 		linked := false
 		for root := range l.LinkedFolders {
@@ -131,11 +138,15 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 		put("bookmark", id, marks)
 	}
 	for _, p := range s.Providers {
-		put("provider", p.ID, portableProvider(p))
+		put("provider", p.ID, backupProvider{aiProvider: portableProvider(p), Proxy: &p.Proxy, CLIPath: &p.CLIPath})
 	}
 	put("ai", "preferences", s.AI)
 	if device {
-		put("device", "preferences", backupDevice{Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow, Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal})
+		put("device", "preferences", backupDevice{
+			Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow,
+			Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal, AutoCheckUpdates: &s.AutoCheckUpdates,
+		})
+		put("mcp", "preferences", s.MCP)
 	}
 	return r
 }
@@ -149,10 +160,16 @@ func mergePortable(base, local, remote portableRecords) (portableRecords, error)
 	}
 	for k := range keys {
 		b, x, y := base[k], local[k], remote[k]
-		if bytes.Equal(x, y) || bytes.Equal(y, b) {
+		if sameBackupRecord(k, x, y) || sameBackupRecord(k, y, b) {
 			continue
 		}
-		if !bytes.Equal(x, b) {
+		if !sameBackupRecord(k, x, b) {
+			if k == "trust/ssh" && b == nil {
+				if combined, ok := mergeInitialSSHTrust(x, y); ok {
+					out[k] = combined
+					continue
+				}
+			}
 			return nil, fmt.Errorf("同步冲突 · %s", k)
 		}
 		if y == nil {
@@ -177,6 +194,7 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 	s.HostGroups = nil
 	s.SnippetGroups = nil
 	l.Notes = slices.DeleteFunc(slices.Clone(l.Notes), func(n libraryNote) bool { return n.Link == "" })
+	l.Images, l.Files = nil, nil
 	var folders []string
 	for _, f := range l.Folders {
 		if slices.ContainsFunc(l.Notes, func(n libraryNote) bool { return noteInFolder(n.Folder, f) }) || l.LinkedFolders[f] != "" {
@@ -210,6 +228,12 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			if id != "preferences" || json.Unmarshal(v, &s.AI) != nil {
 				return s, l, bad
 			}
+		case "mcp":
+			var prefs mcpPrefs
+			if id != "preferences" || json.Unmarshal(v, &prefs) != nil || prefs.Port < 0 || prefs.Port > 65535 {
+				return s, l, bad
+			}
+			s.MCP = prefs
 		case "trust", "identity", "key-link", "credential", "login", "api-key":
 			if err := validateExtra(k, v); err != nil {
 				return s, l, err
@@ -256,7 +280,31 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			if json.Unmarshal(v, &n) != nil || n.ID != id || n.Link != "" || len(n.Body) > maxNoteBody || !validNoteFolder(n.Folder) || l.index(id) >= 0 {
 				return s, l, bad
 			}
+			if n.Canvas && (!safeID(id) || n.Document == nil || n.Document.validate() != nil) || !n.Canvas && n.Document != nil {
+				return s, l, bad
+			}
 			l.Notes = append(l.Notes, n)
+		case "note-image":
+			var raw []byte
+			if !safeID(id) || json.Unmarshal(v, &raw) != nil {
+				return s, l, bad
+			}
+			if _, err := notebookImageConfig(raw); err != nil {
+				return s, l, err
+			}
+			if l.Images == nil {
+				l.Images = make(map[string][]byte)
+			}
+			l.Images[id] = raw
+		case "note-file":
+			var raw []byte
+			if !safeID(id) || json.Unmarshal(v, &raw) != nil || len(raw) > notebookMaxFileBytes {
+				return s, l, bad
+			}
+			if l.Files == nil {
+				l.Files = make(map[string][]byte)
+			}
+			l.Files[id] = raw
 		case "device":
 			var d backupDevice
 			if id != "preferences" || json.Unmarshal(v, &d) != nil {
@@ -266,11 +314,27 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			s.StartupWindow = d.StartupWindow
 			s.Theme, s.Language, s.GPU, s.Maximized, s.Shortcuts = d.Theme, d.Language, d.GPU, d.Maximized, d.Shortcuts
 			s.Display = d.Display
+			if d.AutoCheckUpdates != nil {
+				s.AutoCheckUpdates = *d.AutoCheckUpdates
+			}
 		default:
 			return s, l, bad
 		}
 	}
 	for _, n := range l.Notes {
+		if n.Document != nil {
+			for _, b := range n.Document.Blocks {
+				if b.Asset != "" && b.Cloud == nil {
+					assets := l.Images
+					if b.Kind == "file" {
+						assets = l.Files
+					}
+					if _, ok := assets[b.Asset]; !ok {
+						return s, l, bad
+					}
+				}
+			}
+		}
 		for f := n.Folder; f != ""; f = folderParent(f) {
 			if !slices.Contains(l.Folders, f) {
 				l.Folders = append(l.Folders, f)
@@ -296,7 +360,12 @@ func loadPortable(device bool, opts ...backupScope) (portableRecords, error) {
 	if e != nil {
 		return nil, e
 	}
-	l, e := readNoteLibrary(filepath.Join(dir, "notes.json"))
+	lock, e := filelock.Acquire(filepath.Join(dir, ".library-write.lock"), filelock.Read)
+	if e != nil {
+		return nil, e
+	}
+	l, e := loadNotebookBackup(filepath.Join(dir, notebookIndex))
+	lock.Close()
 	if e != nil {
 		return nil, e
 	}
@@ -342,10 +411,37 @@ func finishRestore(dir string) error {
 			return e
 		}
 	}
+	notes := filepath.Join(dir, notebookIndex)
+	for id, data := range j.Notes.Images {
+		if !safeID(id) {
+			return errors.New("无效的图片编号")
+		}
+		if e = writeNotebookFile(notes, notebookImages, id, data); e != nil {
+			return e
+		}
+	}
+	for id, data := range j.Notes.Files {
+		if !safeID(id) || len(data) > notebookMaxFileBytes {
+			return errors.New("无效的笔记附件")
+		}
+		if e = writeNotebookFile(notes, notebookFiles, id, data); e != nil {
+			return e
+		}
+	}
+	j.Notes.Images, j.Notes.Files = nil, nil
+	for i := range j.Notes.Notes {
+		n := &j.Notes.Notes[i]
+		if n.Document != nil {
+			if e = writeNotebookPage(notes, n.ID, *n.Document); e != nil {
+				return e
+			}
+			n.Document = nil
+		}
+	}
 	for _, v := range []struct {
 		name string
 		data any
-	}{{"notes.json", j.Notes}, {"settings.json", j.Settings}} {
+	}{{notebookIndex, j.Notes}, {"settings.json", j.Settings}} {
 		b, e := json.Marshal(v.data)
 		if e != nil {
 			return e
@@ -391,7 +487,7 @@ func applyPortable(r, expected portableRecords, device bool, opts ...backupScope
 	if e != nil {
 		return s, e
 	}
-	l, e := readNoteLibrary(filepath.Join(dir, "notes.json"))
+	l, e := loadNotebookBackup(filepath.Join(dir, notebookIndex))
 	if e != nil {
 		return s, e
 	}
@@ -429,7 +525,7 @@ func applyPortable(r, expected portableRecords, device bool, opts ...backupScope
 			}
 		}
 	}
-	if e == nil && len(opts) > 0 && opts[0].ProviderKeys {
+	if e == nil && len(opts) > 0 && opts[0].enabled("api-keys") {
 		for _, p := range previous.Providers {
 			if strings.HasPrefix(p.KeyRef, "ai-") && !slices.ContainsFunc(j.Settings.Providers, func(v aiProvider) bool { return v.KeyRef == p.KeyRef }) {
 				_ = keyring.Delete(credentialsService, p.KeyRef)

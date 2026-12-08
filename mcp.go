@@ -431,7 +431,8 @@ func queryNotes(req rpcRequest) (any, int, string) {
 	if e != nil {
 		return nil, -32603, "Notes unavailable"
 	}
-	l, e := readNoteLibrary(filepath.Join(filepath.Dir(file), "notes.json"))
+	index := filepath.Join(filepath.Dir(file), notebookIndex)
+	l, e := readNoteLibrary(index)
 	if e != nil {
 		return nil, -32603, "Notes unavailable"
 	}
@@ -443,7 +444,15 @@ func queryNotes(req rpcRequest) (any, int, string) {
 			return nil, -32602, "Unknown note"
 		}
 		n := l.Notes[i]
-		payload = map[string]any{"id": n.ID, "title": n.Title, "body": n.Body}
+		body := n.Body
+		if n.Canvas {
+			p, err := readNotebookPage(index, n.ID)
+			if err != nil {
+				return nil, -32603, "Notes unavailable"
+			}
+			body = p.text()
+		}
+		payload = map[string]any{"id": n.ID, "title": n.Title, "body": body}
 	} else {
 		items := []map[string]string{}
 		matches := noteSearch(q)

@@ -1,0 +1,255 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"image"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/zatxm/fego/v26/ui"
+)
+
+const notebookFiles = "notebook-files"
+const notebookLocalAttachmentLimit = 2 << 20
+const notebookCloudAttachmentLimit = 20 << 20
+const notebookMaxFileBytes = 12 << 20 // Existing local attachments and archives.
+
+var errNotebookAttachmentTooLarge = errors.New("图片或附件超过20MiB，无法上传")
+
+func validNotebookFilename(name string) bool {
+	return name != "" && name != "." && name != ".." && len(name) <= 255 &&
+		!strings.ContainsAny(name, "/\\:") && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+func readNotebookFile(path string) ([]byte, error) {
+	return readNotebookFileLimit(path, notebookMaxFileBytes)
+}
+
+func readNotebookFileLimit(path string, limit int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("请选择普通文件")
+	}
+	tooLarge := errNotebookAttachmentTooLarge
+	if limit == notebookMaxFileBytes {
+		tooLarge = errors.New("附件必须是12MiB以内的普通文件")
+	}
+	if info.Size() > int64(limit) {
+		return nil, tooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if len(data) > limit {
+		return nil, tooLarge
+	}
+	return data, err
+}
+
+func (c *notebookCanvas) importFile(path string, picture bool) {
+	if c.closed || c.importing {
+		return
+	}
+	a := c.n.a
+	info, err := os.Stat(path)
+	if err != nil {
+		c.message(a.tr(err.Error()))
+		return
+	}
+	name := filepath.Base(path)
+	read := func(context.Context) ([]byte, error) {
+		return readNotebookFileLimit(path, notebookCloudAttachmentLimit)
+	}
+	switch {
+	case !info.Mode().IsRegular():
+		c.message(a.tr("请选择普通文件"))
+	case info.Size() > notebookCloudAttachmentLimit:
+		c.message(a.tr(errNotebookAttachmentTooLarge.Error()))
+	case info.Size() > notebookLocalAttachmentLimit:
+		c.confirmCloudAttachment(name, read)
+	default:
+		c.importAttachment(name, picture, read)
+	}
+}
+
+func (c *notebookCanvas) importAttachment(name string, picture bool, read func(context.Context) ([]byte, error)) {
+	if c.closed || c.importing {
+		return
+	}
+	a := c.n.a
+	if !validNotebookFilename(name) {
+		c.message(a.tr("无效的附件文件名"))
+		return
+	}
+	if len(c.page.Blocks) >= 2000 {
+		c.message(a.tr("页面内容块已达上限"))
+		return
+	}
+	c.importing = true
+	c.message("")
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		defer cancel()
+		raw, err := read(ctx)
+		if err == nil && len(raw) > notebookCloudAttachmentLimit {
+			err = errNotebookAttachmentTooLarge
+		}
+		if err == nil && len(raw) > notebookLocalAttachmentLimit {
+			a.post(func() {
+				c.importing = false
+				if !c.closed {
+					c.confirmCloudAttachment(name, func(context.Context) ([]byte, error) {
+						return raw, nil
+					})
+				}
+			})
+			return
+		}
+		b := notebookBlock{Kind: "file", Text: name, Asset: rand.Text(), Width: 280, Height: 90}
+		dir := notebookFiles
+		if err == nil && picture {
+			var cfg image.Config
+			cfg, err = notebookImageConfig(raw)
+			b.Kind, b.Text, dir = "image", "", notebookImages
+			b.Width = min(460, max(120, cfg.Width))
+			if err == nil {
+				b.Height = min(900, max(86, 24+b.Width*cfg.Height/cfg.Width))
+			}
+		}
+		if err == nil {
+			err = writeNotebookFile(c.n.file, dir, b.Asset, raw)
+		}
+		a.post(func() {
+			c.importing = false
+			if err != nil {
+				if !c.closed {
+					c.message(a.tr(err.Error()))
+				}
+				return
+			}
+			if c.closed || !c.placeAttachment(b) {
+				_ = os.Remove(notebookPath(c.n.file, dir, b.Asset))
+			}
+		})
+	}()
+}
+
+func (c *notebookCanvas) placeAttachment(b notebookBlock) bool {
+	x, y := c.nextPosition()
+	b.X, b.Y = int(x), int(y)
+	if !c.compact {
+		c.y = max(0, y-20)
+	}
+	return c.insert(b, false)
+}
+
+func (c *notebookCanvas) pickAttachment() {
+	a := c.n.a
+	a.filePicker(a.tr("添加附件"), a.tr("打开"), "", false, func(path string) {
+		c.importFile(path, false)
+	})
+}
+
+func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.Context) ([]byte, error)) {
+	a := c.n.a
+	if !validNotebookFilename(name) {
+		c.message(a.tr("无效的附件文件名"))
+		return
+	}
+	if len(c.page.Blocks) >= 2000 {
+		c.message(a.tr("页面内容块已达上限"))
+		return
+	}
+	target := a.cfg.activeSync()
+	if target.Kind == "" {
+		c.message(a.tr("附件超过2MiB，请先在备份和同步中启用同步服务"))
+		return
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	body := ui.WrappedText(a.trf("「%s」超过2MiB。上传到%s后可下载，无法预览。", name, a.tr(target.Kind))).FillWidth()
+	problem := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
+	upload := ui.PrimaryButton(a.tr("上传"), nil)
+	panel := ui.Dialog(a.tr("上传云端附件"), ui.Column(body, problem).Gap(8),
+		ui.Button(a.tr("取消"), a.doc.CloseDialog), upload).Width(460)
+	c.importing = true
+	upload.OnClick(func() {
+		upload.Busy(true).Disabled(true)
+		problem.Hidden(true)
+		go func() {
+			var b notebookBlock
+			raw, err := read(ctx)
+			if err == nil && ctx.Err() == nil {
+				b, err = uploadNotebookAttachment(ctx, target, name, raw)
+			}
+			logBackupFailure("notebook-upload", "upload-attachment", target.Kind, err)
+			a.post(func() {
+				if c.closed || a.currentDialog() != panel {
+					return
+				}
+				if err != nil {
+					problem.SetText(a.tr(redactSensitive(redactTransport(err).Error()))).Hidden(false)
+					upload.Busy(false).Disabled(false)
+					return
+				}
+				a.doc.CloseDialog()
+				c.placeAttachment(b)
+			})
+		}()
+	})
+	a.showDialog(panel, func() {
+		cancel()
+		c.importing = false
+	})
+}
+
+func (c *notebookCanvas) downloadAttachment(b notebookBlock) {
+	a := c.n.a
+	var target syncPrefs
+	if b.Cloud != nil {
+		for _, p := range a.cfg.SyncServices {
+			if notebookAttachmentTarget(p) == b.Cloud.Target {
+				target = p
+				break
+			}
+		}
+		if target.Kind == "" {
+			c.message(a.tr("请配置此附件原来使用的同步服务"))
+			return
+		}
+	}
+	a.filePicker(a.tr("下载附件"), a.tr("保存"), b.Text, true, func(path string) {
+		go func() {
+			var raw []byte
+			var err error
+			if b.Cloud != nil {
+				raw, err = downloadNotebookAttachment(a.ctx, target, b)
+				logBackupFailure("notebook-download", "download-attachment", target.Kind, err)
+			} else {
+				raw, err = readNotebookFile(notebookPath(c.n.file, notebookFiles, b.Asset))
+			}
+			if err == nil {
+				err = writeAtomic(path, bytes.NewReader(raw))
+			}
+			if err != nil {
+				a.post(func() {
+					if !c.closed {
+						c.message(a.tr(redactSensitive(redactTransport(err).Error())))
+					}
+				})
+			}
+		}()
+	})
+}

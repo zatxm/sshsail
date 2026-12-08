@@ -61,6 +61,7 @@ func (a *workspace) toggleControlSection(section controlKind) {
 	a.keysExpanded = section == keySection
 	a.snippetsExpanded = section == snippetSection
 	a.notesExpanded = section == notesSection
+	a.releaseIdleNotes()
 	if a.keysExpanded {
 		a.reloadControlKeys()
 	}
@@ -97,6 +98,11 @@ func (a *workspace) setHostPanel(open bool) {
 		return
 	}
 	a.hostPanelOpen = open
+	if !open {
+		a.notesExpanded = false
+		a.releaseIdleNotes()
+		a.refreshControlRows()
+	}
 	a.endPanelResize()
 	if a.stopSlide != nil {
 		a.stopSlide()
@@ -180,6 +186,7 @@ func (a *workspace) buildControlPanel() {
 func (a *workspace) collapseControlSections() {
 	a.setFilesExpanded(false)
 	a.notesExpanded = false
+	a.releaseIdleNotes()
 	a.hostsCollapsed, a.keysExpanded, a.snippetsExpanded = true, false, false
 	for _, group := range a.cfg.HostGroups {
 		a.collapsedGroups[group] = true
@@ -189,6 +196,13 @@ func (a *workspace) collapseControlSections() {
 	}
 	a.refreshControlRows()
 	a.controlList.ScrollTo(0)
+}
+
+func horizontalResizeCursor() string {
+	if runtime.GOOS == "linux" {
+		return "ew-resize"
+	}
+	return "resize-ew"
 }
 
 func (a *workspace) endPanelResize() {
@@ -225,11 +239,7 @@ func (a *workspace) handlePanelResize(e fego.Event) bool {
 		// Let Fego dismiss the previous hover before taking over the divider.
 		a.view.Event(fego.Event{Kind: fego.PointerMove, X: e.X, Y: e.Y})
 		a.setTextCursor(false)
-		cursor := "resize-ew"
-		if runtime.GOOS == "linux" {
-			cursor = "ew-resize"
-		}
-		a.w.SetCursor(cursor)
+		a.w.SetCursor(horizontalResizeCursor())
 		a.panelResizeCursor = true
 	}
 	switch e.Kind {
@@ -412,6 +422,28 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 	row := a.controlRows[i]
 	switch row.kind {
 	case notesSection:
+		if a.notes == nil || a.notes.usesNotebook() {
+			open := func() {
+				if n := a.openPanelNotes(); n != nil {
+					n.openNotebook("")
+				}
+			}
+			header := a.controlSection(row.text, "notes", a.notesExpanded, func() {
+				if a.notesExpanded {
+					a.notesExpanded = false
+					a.releaseIdleNotes()
+					a.refreshControlRows()
+				} else {
+					a.openPanelNotes()
+				}
+			}, iconButton("open", a.tr("打开笔记本"), open).Size(28, 30),
+				iconButton("plus", a.tr("新建页面"), func() {
+					if n := a.openPanelNotes(); n != nil {
+						n.newNote("")
+					}
+				}).Size(28, 30))
+			return ui.Column(header).Padding(12, 0, 0, 0)
+		}
 		more := a.controlMenu(a.tr("更多操作"), func() []ui.MenuItem {
 			if n := a.openPanelNotes(); n != nil {
 				return n.libraryMenu()
@@ -425,6 +457,7 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 		header := a.controlSection(row.text, "notes", a.notesExpanded, func() {
 			if a.notesExpanded {
 				a.notesExpanded = false
+				a.releaseIdleNotes()
 				a.refreshControlRows()
 			} else {
 				a.openPanelNotes()
@@ -433,9 +466,10 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			if n := a.openPanelNotes(); n != nil {
 				n.newNote("")
 			}
-		}).Size(28, 30), iconButton("folder-add", a.tr("新建文件夹"), func() {
+		}).Size(28, 30), iconButton("folder-add", a.tr("新建笔记本"), func() {
 			if n := a.openPanelNotes(); n != nil {
-				n.folderDialog("", false)
+				n.openNotebook("")
+				n.notebookFolder(false, false)
 			}
 		}).Size(28, 30), more)
 		return ui.Column(header).Padding(12, 0, 0, 0)
@@ -444,6 +478,9 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 		label := a.tr(labels[row.section])
 		field := ui.TextInput(a.controlQueries[row.section]).Placeholder(label).Label(label).FillWidth().OnChange(func(query string) {
 			a.controlQueries[row.section] = query
+			if row.section == notesSection && a.notes != nil {
+				a.notes.searchNotebook(query)
+			}
 			a.refreshSearchResults(i)
 		})
 		return ui.Box(field).FillWidth().Padding(8, 0)
@@ -615,7 +652,6 @@ func (a *workspace) confirmDeleteHost(p Profile, done func()) {
 			done()
 		}
 		a.refreshControlRows()
-		a.notice(a.trf("已删除主机 · %s", p.Name))
 	})
 	a.showDialog(a.deleteDialog(a.trf("主机「%s」", p.Name), message, remove), nil)
 }

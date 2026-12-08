@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -472,9 +473,18 @@ func TestControlPanelNoteEditing(t *testing.T) {
 }
 
 func TestNewSessionNoteLinksToHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir, err := dataDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	a := &workspace{}
 	a.build()
-	a.notes = &notesView{a: a, file: filepath.Join(t.TempDir(), "notes.json")}
 	host := Profile{Name: "server", Group: "ops", Protocol: "SSH"}
 	key := fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "n"}
 	for range 2 {
@@ -483,13 +493,16 @@ func TestNewSessionNoteLinksToHost(t *testing.T) {
 			t.Fatal("notes shortcut should open the existing list for the current connection")
 		}
 		a.closeSessionNotes()
+		if a.notes != nil {
+			t.Fatal("the closed notebook must release its library state")
+		}
 	}
-	book, err := readNoteLibrary(a.notes.file)
+	book, err := readNoteLibrary(filepath.Join(dir, notebookIndex))
 	if err != nil || len(book.Notes) != 1 {
 		t.Fatalf("reconnecting should reuse the linked note: %+v, %v", book.Notes, err)
 	}
 	note := book.Notes[0]
-	if !slices.Equal(note.Hosts, []string{host.Name}) || note.LocalTerminal || len(note.Groups) != 0 || note.Body != "" {
+	if !slices.Equal(note.Hosts, []string{host.Name}) || note.LocalTerminal || len(note.Groups) != 0 || !note.Canvas {
 		t.Fatalf("note should be blank and linked only to the host: %+v", note)
 	}
 }

@@ -165,6 +165,8 @@ func (g *appGuard) switchLock(on bool) {
 }
 func (a *workspace) isLocked() bool { return a.guard != nil && a.guard.locked }
 func (a *workspace) blockWorkspace() {
+	a.setNotebookCursor("")
+	a.dismissNotice()
 	a.closeChatHistory()
 	if a.active != nil && a.active.term != nil {
 		a.active.term.endSelectionDrag()

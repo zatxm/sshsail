@@ -163,22 +163,76 @@ func snippetAPI(ctx context.Context, p syncPrefs, endpoint, token, method string
 	if filename != defaultSnippetFile {
 		prefix = "sshsail.rev." + shaText([]byte(filename))[:16] + "."
 	}
-	load := func() (string, snippetFile, error) {
+	loadFiles := func(limit int64) (map[string]snippetFile, error) {
 		res, e := request("GET", endpoint, nil, true)
 		if e != nil {
-			return "", snippetFile{}, e
+			return nil, e
 		}
 		defer res.Body.Close()
 		var s remoteSnippet
-		e = json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&s)
-		if e != nil {
-			return "", snippetFile{}, e
+		if err := json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&s); err != nil {
+			return nil, err
 		}
 		if s.Public {
-			return "", snippetFile{}, errors.New("同步目标需要设为私密")
+			return nil, errors.New("同步目标需要设为私密")
 		}
-		id, rev, err := snippetTip(s.Files, prefix)
-		if named, ok := s.Files[filename]; ok && (id == "" || prefix != "sshsail-") {
+		return s.Files, nil
+	}
+	readFile := func(f snippetFile, limit int64) ([]byte, error) {
+		var src io.Reader = strings.NewReader(f.Content)
+		if f.Truncated || f.Content == "" {
+			u, e := url.Parse(f.RawURL)
+			api, _ := url.Parse(endpoint)
+			sameAPI := u != nil && strings.EqualFold(u.Host, api.Host)
+			if e != nil || u.Scheme != "https" || u.User != nil || !(sameAPI || p.Kind == "GitHub Gist" && u.Host == "gist.githubusercontent.com") {
+				return nil, errors.New("无效的代码片段文件地址")
+			}
+			res, e := request("GET", u.String(), nil, sameAPI)
+			if e != nil {
+				return nil, e
+			}
+			defer res.Body.Close()
+			src = res.Body
+		}
+		reader := base64.NewDecoder(base64.StdEncoding, src)
+		raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
+		if int64(len(raw)) > limit {
+			return nil, errors.New("代码片段文件超过大小限制")
+		}
+		return raw, err
+	}
+	if method == "notebook-attachment" {
+		files, err := loadFiles(maxBackup)
+		if err != nil {
+			return remoteBackup{}, err
+		}
+		if len(files) == 0 || len(files) > notebookCloudAttachmentLimit/notebookSnippetPart+1 {
+			return remoteBackup{}, errors.New("无效的笔记附件")
+		}
+		raw := make([]byte, 0, min(len(files)*notebookSnippetPart, notebookCloudCipherLimit))
+		for part := range len(files) {
+			f, ok := files[notebookSnippetName(part)]
+			if !ok {
+				return remoteBackup{}, errors.New("云端附件不存在")
+			}
+			chunk, err := readFile(f, notebookSnippetPart)
+			if err != nil {
+				return remoteBackup{}, err
+			}
+			if len(raw)+len(chunk) > cap(raw) {
+				return remoteBackup{}, errors.New("无效的笔记附件")
+			}
+			raw = append(raw, chunk...)
+		}
+		return remoteBackup{data: raw}, nil
+	}
+	load := func() (string, snippetFile, error) {
+		files, err := loadFiles(16 << 20)
+		if err != nil {
+			return "", snippetFile{}, err
+		}
+		id, rev, err := snippetTip(files, prefix)
+		if named, ok := files[filename]; ok && (id == "" || prefix != "sshsail-") {
 			rev = named
 		}
 		return id, rev, err
@@ -195,31 +249,12 @@ func snippetAPI(ctx context.Context, p syncPrefs, endpoint, token, method string
 			return remoteBackup{}, nil
 		}
 	} else {
-		src := f.Content
-		if f.Truncated || src == "" {
-			u, e := url.Parse(f.RawURL)
-			api, _ := url.Parse(endpoint)
-			sameAPI := u != nil && strings.EqualFold(u.Host, api.Host)
-			if e != nil || u.Scheme != "https" || u.User != nil || !(sameAPI || p.Kind == "GitHub Gist" && u.Host == "gist.githubusercontent.com") {
-				return remoteBackup{}, errors.New("无效的代码片段文件地址")
-			}
-			res, e := request("GET", u.String(), nil, sameAPI)
-			if e != nil {
-				return remoteBackup{}, e
-			}
-			defer res.Body.Close()
-			b, e := io.ReadAll(io.LimitReader(res.Body, int64(base64.StdEncoding.EncodedLen(maxBackup))+1))
-			if e != nil {
-				return remoteBackup{}, e
-			}
-			src = string(b)
+		b, e := readFile(f, maxBackup)
+		if e != nil {
+			return remoteBackup{}, e
 		}
-		if len(src) > base64.StdEncoding.EncodedLen(maxBackup) {
-			return remoteBackup{}, errors.New("备份超过64MiB")
-		}
-		b, e := base64.StdEncoding.DecodeString(src)
 		digest := shaText(b)[:32]
-		if e != nil || id != "" && digest != id {
+		if id != "" && digest != id {
 			return remoteBackup{}, errors.New("无效的同步版本")
 		}
 		id = digest
@@ -253,10 +288,10 @@ func snippetAPI(ctx context.Context, p syncPrefs, endpoint, token, method string
 	res.Body.Close()
 	tip, _, e := load()
 	if e != nil {
-		return remoteBackup{}, e
+		return remoteBackup{}, backupFailureAt("verify-remote", e)
 	}
 	if tip != next {
-		return remoteBackup{}, errors.New("远程文件已更改，请重试")
+		return remoteBackup{}, backupFailureAt("verify-remote", errors.New("远程文件已更改，请重试"))
 	}
 	return remoteBackup{}, nil
 }
@@ -269,6 +304,10 @@ func redactTransport(err error) error {
 }
 
 func createSnippet(ctx context.Context, p syncPrefs, token string) (string, error) {
+	return createSnippetFiles(ctx, p, token, "SshSail", map[string]map[string]any{"sshsail.txt": {"content": "SshSail encrypted backup"}})
+}
+
+func createSnippetFiles(ctx context.Context, p syncPrefs, token, description string, files map[string]map[string]any) (string, error) {
 	endpoint, e := p.snippetEndpoint()
 	if e != nil {
 		return "", e
@@ -278,7 +317,7 @@ func createSnippet(ctx context.Context, p syncPrefs, token string) (string, erro
 		return "", e
 	}
 	kind := p.Kind
-	body := map[string]any{"public": false, "description": "SshSail", "files": map[string]any{"sshsail.txt": map[string]string{"content": "SshSail encrypted backup"}}}
+	body := map[string]any{"public": false, "description": description, "files": files}
 	if kind == "Gitee" {
 		body["access_token"] = token
 	} else if kind != "GitHub Gist" {
@@ -312,7 +351,7 @@ func createSnippet(ctx context.Context, p syncPrefs, token string) (string, erro
 		ID     string
 		Public bool
 	}
-	if e = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&v); e != nil {
+	if e = json.NewDecoder(io.LimitReader(res.Body, int64(len(data))+1<<20)).Decode(&v); e != nil {
 		return "", e
 	}
 	if v.ID == "" {

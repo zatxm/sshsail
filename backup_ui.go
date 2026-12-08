@@ -7,11 +7,13 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/zalando/go-keyring"
 	"github.com/zatxm/fego/v26/ui"
+	"go.uber.org/zap"
 )
 
 type syncConnectionTest struct {
@@ -23,10 +25,39 @@ type syncConnectionTest struct {
 func testSyncTarget(ctx context.Context, p syncPrefs, entered string) error {
 	credential, err := p.credential(entered)
 	if err != nil {
+		logBackupFailure("test", "read-credential", p.Kind, err)
 		return err
 	}
 	_, err = remoteObject(ctx, p, credential, "probe", nil, "")
+	logBackupFailure("test", "connect", p.Kind, err)
 	return err
+}
+
+func logBackupFailure(operation, stage, provider string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	var failure backupStageError
+	if errors.As(err, &failure) {
+		stage = failure.stage
+	}
+	zap.L().Warn("备份和同步操作失败", zap.String("operation", operation), zap.String("stage", stage),
+		zap.String("provider", provider), zap.String("error", redactSensitive(redactTransport(err).Error())))
+}
+
+func (a *workspace) backupProblem(mode, stage string, p syncPrefs, err error) {
+	logBackupFailure(mode, stage, p.Kind, err)
+	if mode == "sync" || mode == "auto" {
+		reason := redactSensitive(redactTransport(err).Error())
+		if record, ok := strings.CutPrefix(reason, "同步冲突 · "); ok {
+			reason = a.trf("同步冲突 · %s", record)
+		} else {
+			reason = a.tr(reason)
+		}
+		a.syncStatus = a.trf("同步失败：%s", reason)
+		return
+	}
+	a.notice(err.Error())
 }
 
 func (a *workspace) syncTestResult(err error) string {
@@ -54,7 +85,7 @@ func (a *workspace) backupPage() {
 	})
 	hint := a.tr("工作区解锁且没有备份任务时，开启后首次检查即同步，随后每5分钟同步一次。")
 	autoRow := ui.Row(glyph("refresh"), ui.Column(ui.Text(a.tr("自动同步")),
-		ui.Text(hint).Muted().FontSize(13).FillWidth()).Gap(4).Grow(1), auto).
+		ui.WrappedText(hint).Muted().FontSize(13)).Gap(4).Grow(1), auto).
 		Gap(10).Padding(12, 18).FillWidth()
 	var categories []*ui.Element
 	for _, c := range backupSections {
@@ -84,10 +115,13 @@ func (a *workspace) backupPage() {
 		rows = append(rows, ui.Box(ui.Text(a.tr("暂无记录")).Muted()).Height(56).Center().FillWidth())
 	}
 	list := settingsCard(rows...)
-	sync := settingsRow("sync", a.tr("同步操作"), ui.Text(a.syncStatus).Muted().Clip(),
+	syncInfo := ui.Column(ui.Text(a.tr("同步操作")).FillWidth(),
+		ui.WrappedText(a.syncStatus).Muted().FontSize(13).Hidden(a.syncStatus == "")).Gap(4).Grow(1)
+	sync := ui.Row(glyph("sync"), syncInfo,
 		action("sync", "立即同步", ready, func() { a.remoteBackupAction("sync", p) }).Busy(a.backupBusy && a.backupMode == "sync"),
 		action("cloud-upload", "覆盖云端备份", ready, func() { a.confirmCloudOverwrite(p) }).Busy(a.backupBusy && a.backupMode == "overwrite"),
-		action("cloud-download", "从云端恢复", ready, func() { a.remoteBackupAction("remote", p) }).Busy(a.backupBusy && a.backupMode == "remote"))
+		action("cloud-download", "从云端恢复", ready, func() { a.remoteBackupAction("remote", p) }).Busy(a.backupBusy && a.backupMode == "remote")).
+		MinHeight(52).Padding(8, 18).Gap(10).FillWidth()
 	add := action("plus", "添加同步服务", !a.backupBusy, func() { a.syncForm(syncPrefs{}) })
 	a.featurePage("backup", "备份和同步", settingsSection(a.tr("本地备份"), settingsCard(local)),
 		settingsSection(a.tr("云备份"), ui.Column(list, settingsCard(autoRow, sync)).Gap(10).FillWidth(), add),
@@ -257,7 +291,8 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 	}
 	dir, e := dataDirectory()
 	if e != nil {
-		a.notice(e.Error())
+		a.backupProblem(mode, "data-directory", settings, e)
+		a.refreshBackupPage()
 		return
 	}
 	scope := a.cfg.BackupScope
@@ -267,6 +302,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 	a.backupBusy, a.backupMode = true, mode
 	a.refreshBackupPage()
 	go func() {
+		stage := "read-local"
 		local, err := loadPortable(device, scope)
 		var imported portableRecords
 		var encrypted []byte
@@ -274,34 +310,43 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 		if err == nil {
 			switch mode {
 			case "export":
+				stage = "encrypt"
 				encrypted, err = sealBackup(scope.describe(scope.part(local, true)), pass)
 				if err == nil && ctx.Err() == nil {
+					stage = "write-local"
 					err = writeAtomic(file, bytes.NewReader(encrypted))
 				}
 			case "restore":
 				var raw []byte
+				stage = "read-backup"
 				raw, err = readBackupFile(file)
 				if err == nil {
+					stage = "decrypt"
 					imported, err = unsealBackup(raw, pass)
 				}
 
 			case "sync", "auto", "remote", "upload", "overwrite":
 				var credential string
 				if settings.KeyRef != "" {
+					stage = "read-credential"
 					credential, err = keyring.Get(credentialsService, settings.KeyRef)
 				}
 				if err == nil {
 					if pass == "" {
+						stage = "read-password"
 						pass, err = keyring.Get(credentialsService, settings.PassRef)
 					}
 					if err == nil {
+						stage = "sync"
 						if mode == "remote" {
 							var obj remoteBackup
+							stage = "read-remote"
 							obj, err = remoteObject(ctx, settings, credential, "GET", nil, "")
 							if err == nil && obj.version == "" {
 								err = errors.New("远程服务尚无备份")
 							}
 							if err == nil {
+								stage = "decrypt-remote"
 								imported, err = unsealBackup(obj.data, pass)
 							}
 						} else if mode == "overwrite" {
@@ -309,10 +354,12 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						} else if mode == "upload" {
 							if uploadVersion == "" {
 								var current remoteBackup
+								stage = "read-remote-version"
 								current, err = remoteObject(ctx, settings, credential, "version", nil, "")
 								existingVersion = current.version
 							}
 							if err == nil && existingVersion == "" {
+								stage = "sync"
 								imported, encrypted, err = syncBackup(ctx, settings, credential, pass, dir, local, &uploadVersion, scope)
 							}
 						} else {
@@ -332,10 +379,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 				return
 			}
 			if err != nil {
-				if mode == "sync" || mode == "auto" {
-					a.syncStatus = a.tr("同步失败")
-				}
-				a.notice(err.Error())
+				a.backupProblem(mode, stage, settings, err)
 				return
 			}
 			if existingVersion != "" {
@@ -350,7 +394,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 			case "restore", "remote":
 				restored, effective, count, e := restoreSelection(scope, imported, local)
 				if e != nil {
-					a.notice(e.Error())
+					a.backupProblem(mode, "select-restore-records", settings, e)
 					return
 				}
 				imported = restored
@@ -362,14 +406,13 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						}
 					})).Width(500), nil)
 			case "sync", "auto", "upload", "overwrite":
-				if mode == "upload" || mode == "overwrite" || reflect.DeepEqual(local, imported) || a.applyImport(imported, local, true, scope) {
+				if mode == "upload" || mode == "overwrite" || reflect.DeepEqual(local, imported) || a.applyImport(imported, local, true, scope, mode, settings) {
 					if e := writeAtomic(syncBasePath(dir, settings), bytes.NewReader(encrypted)); e != nil {
-						a.notice(e.Error())
+						a.backupProblem(mode, "write-baseline", settings, e)
 						return
 					}
 					if mode == "overwrite" {
 						a.syncStatus = time.Now().Format("01-02 15:04") + " · " + a.tr("云端备份已覆盖")
-						a.notice("云端备份已覆盖")
 						return
 					}
 					if mode == "upload" {
@@ -377,9 +420,6 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						return
 					}
 					a.syncStatus = time.Now().Format("01-02 15:04") + " · " + a.tr("同步完成")
-					if mode != "auto" {
-						a.notice("同步完成")
-					}
 				}
 			default:
 				a.notice("备份已保存")
@@ -418,14 +458,16 @@ func (a *workspace) confirmRestore(imported, local portableRecords, dir, pass st
 					a.backupCancel = nil
 					cancel()
 					a.refreshBackupPage()
-					a.notice(e.Error())
+					a.backupProblem("remote", "encrypt-baseline", syncSettings, e)
 				})
 				return
 			}
 		}
 		original, e := sealBackup(scope.describe(scope.part(local, true)), pass)
+		stage := "encrypt-safety-backup"
 		file := filepath.Join(dir, "before-restore-"+time.Now().Format("20060102-150405")+"-"+rand.Text()[:6]+".ssbak")
 		if e == nil && ctx.Err() == nil {
+			stage = "write-safety-backup"
 			e = writeAtomic(file, bytes.NewReader(original))
 		}
 		a.post(func() {
@@ -438,13 +480,13 @@ func (a *workspace) confirmRestore(imported, local portableRecords, dir, pass st
 				return
 			}
 			if e != nil {
-				a.notice(e.Error())
+				a.backupProblem(a.backupMode, stage, syncSettings, e)
 				return
 			}
-			if a.applyImport(imported, local, true, scope) {
+			if a.applyImport(imported, local, true, scope, a.backupMode, syncSettings) {
 				if remote {
 					if e := writeAtomic(basePath, bytes.NewReader(baseline)); e != nil {
-						a.notice(e.Error())
+						a.backupProblem("remote", "write-baseline", syncSettings, e)
 						return
 					}
 				}
@@ -453,18 +495,28 @@ func (a *workspace) confirmRestore(imported, local portableRecords, dir, pass st
 		})
 	}()
 }
-func (a *workspace) applyImport(records, local portableRecords, device bool, scope backupScope) bool {
+func (a *workspace) applyImport(records, local portableRecords, device bool, scope backupScope, mode string, target syncPrefs) bool {
 	if !a.flushNotes() {
 		return false
 	}
 	cfg, e := applyPortable(records, local, device, scope)
 	if e != nil {
-		a.notice(e.Error())
+		a.backupProblem(mode, "apply-local", target, e)
 		return false
 	}
-	a.cfg = cfg
+	mcpListenerChanged := a.cfg.MCP.Enabled != cfg.MCP.Enabled || a.cfg.MCP.listenPort() != cfg.MCP.listenPort()
+	if mcpListenerChanged {
+		a.stopMCP()
+	}
+	gpuChanged := a.cfg.GPU != cfg.GPU
+	a.applyPreferences(cfg)
+	if gpuChanged && a.w != nil {
+		a.w.SetGPUEnabled(cfg.GPU)
+	}
+	if mcpListenerChanged {
+		a.ensureMCP()
+	}
 	a.relabelNavigation()
-	a.updateTerminalFont()
 	a.applyTheme()
 	a.refreshControlRows()
 	for w := range a.guard.windows {
@@ -493,7 +545,7 @@ func (a *workspace) enableAutoSync(pass string) {
 		return
 	}
 	if err := a.persistSync(cfg.activeSync(), "", pass, true); err != nil {
-		a.notice(err.Error())
+		a.backupProblem("enable-auto", "save-config", cfg.activeSync(), err)
 	}
 	a.nextSync = time.Now()
 	a.backupPage()
@@ -517,7 +569,7 @@ func (a *workspace) createFirstSyncSnippet(p syncPrefs, mode, pass string) {
 				return
 			}
 			if err != nil {
-				a.notice(err.Error())
+				a.backupProblem(mode, "create-target", p, err)
 				a.refreshBackupPage()
 				return
 			}

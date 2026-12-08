@@ -360,7 +360,7 @@ func (t *terminalTab) layout(scale float32) {
 	t.screen.SetCellPixels(int(float32(cellW)*scale+.5), int(float32(cellH)*scale+.5))
 	r := t.panel.Bounds()
 	if t.tab != nil && t.a.noteOwner == t.tab {
-		r.W -= sessionNoteWidth(r.W)
+		r.W -= t.a.sessionNoteWidth(r.W)
 	}
 	if r.W <= 2*termPad || r.H <= 2*termPad {
 		return
@@ -1085,7 +1085,10 @@ func (a *workspace) setTextCursor(on bool) {
 }
 
 func (a *workspace) restoreUICursor() {
-	cursor := a.uiCursor
+	cursor := a.notebookCursor
+	if cursor == "" {
+		cursor = a.uiCursor
+	}
 	if cursor == "" {
 		cursor = "default"
 	}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
+	"github.com/zatxm/sshsail/internal/term"
 	"go.uber.org/zap"
 )
 
@@ -60,6 +61,7 @@ type workspace struct {
 	toolbox                                        *toolboxTab
 	toolboxNav                                     *ui.Element
 	update                                         appUpdateState
+	toast                                          noticeToast
 	caretPeriod                                    time.Duration
 	caretChecked                                   time.Time
 	termFace, systemFace                           terminalFontStyle
@@ -103,9 +105,11 @@ type workspace struct {
 	backupMode                                     string
 	notes                                          *notesView
 	notesExpanded                                  bool
+	modalBackdrop                                  *ui.Element
 	noteLayer                                      *ui.Element
 	noteOwner                                      *tab
-	noteDrag                                       bool
+	noteDrag, noteResizing, noteResizeCursor       bool
+	preferredNoteWidth, noteResizeOffset           float32
 	restartPath                                    string
 	restartPipe                                    *os.File
 	restartHandoff                                 *os.File
@@ -171,7 +175,7 @@ type workspace struct {
 	fileDialogOpen                                 bool
 	blinking                                       *terminalTab
 	stopBlink                                      func()
-	uiCursor                                       string
+	uiCursor, notebookCursor                       string
 	textCursor, closed                             bool
 	sessionCaret                                   image.Rectangle
 	visibleRemote                                  *tab
@@ -387,7 +391,7 @@ type workspaceUIHost struct {
 func (h workspaceUIHost) SetCursor(cursor string) {
 	a := h.workspace
 	a.uiCursor = cursor
-	if !a.textCursor && !a.panelResizeCursor {
+	if !a.textCursor && !a.panelResizeCursor && a.notebookCursor == "" {
 		h.Window.SetCursor(cursor)
 	}
 }
@@ -450,6 +454,21 @@ func (a *workspace) Event(e fego.Event) {
 		a.cancelTabDrag()
 		return
 	}
+	if n := a.notes; n != nil && (e.Kind == fego.PointerDown || e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel) {
+		canvas := n.compact
+		if n.canvas != nil && a.currentDialog() == n.dialog {
+			canvas = n.canvas
+		}
+		if canvas != nil {
+			if draft := canvas.draftClickedAway(e); draft != nil {
+				defer func() {
+					if canvas.draft == draft {
+						canvas.discardDraft()
+					}
+				}()
+			}
+		}
+	}
 	if a.aiHistory != nil && a.chatHistoryEvent(e) {
 		return
 	}
@@ -457,6 +476,10 @@ func (a *workspace) Event(e fego.Event) {
 		a.focused = e.Focused
 		if !e.Focused {
 			a.completionToggleHeld = ""
+			a.noteDrag = false
+			if a.notes != nil && a.notes.compact != nil {
+				a.notes.compact.pointer(e)
+			}
 		}
 		if e.Focused {
 			a.refreshSystemCaret()
@@ -467,15 +490,17 @@ func (a *workspace) Event(e fego.Event) {
 		a.sessionCaret = image.Rectangle{}
 		a.updateCursorBlink()
 	}
-	// Route the entire left drag to its terminal, including motion over neighboring panels.
-	if a.active != nil && a.active.term != nil && a.active.term.dragging {
-		t := a.active.term
-		switch {
-		case e.Kind == fego.PointerCancel || e.Kind == fego.Focus && !e.Focused || a.doc.OverlayOpen():
-			t.endSelectionDrag()
-		case e.Kind == fego.PointerMove || e.Kind == fego.PointerUp:
-			t.pointer(e)
-			return
+	// Preserve the terminal's pointer capture until release or cancellation.
+	if a.active != nil && a.active.term != nil {
+		if t := a.active.term; t.dragging || t.mouse != term.MouseButtonNone {
+			switch {
+			case e.Kind == fego.PointerCancel || e.Kind == fego.Focus && !e.Focused || a.doc.OverlayOpen():
+				t.endSelectionDrag()
+				t.mouse = term.MouseButtonNone
+			case t.dragging && (e.Kind == fego.PointerMove || e.Kind == fego.PointerUp):
+				t.pointer(e)
+				return
+			}
 		}
 	}
 	if record := a.recordShortcut; record != nil && record.panel == a.currentDialog() {
@@ -490,7 +515,7 @@ func (a *workspace) Event(e fego.Event) {
 	if a.handleTitleEdit(e) || a.handleTabPointer(e) {
 		return
 	}
-	if a.handlePanelResize(e) {
+	if a.handleNoteResize(e) || a.handlePanelResize(e) {
 		return
 	}
 	if a.doc.OverlayOpen() {
@@ -499,6 +524,9 @@ func (a *workspace) Event(e fego.Event) {
 		}
 		a.setTextCursor(false)
 		a.view.Event(e)
+		if e.Kind == fego.Paint || e.Kind == fego.Resize {
+			a.layoutNotebook()
+		}
 		return
 	}
 	if a.handleAppUpdateProgressPointer(e) {
@@ -540,7 +568,7 @@ func (a *workspace) Event(e fego.Event) {
 	if a.uiTyping || a.update.progress.shown && a.update.progress.card.ContainsFocus() ||
 		a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() {
 		switch e.Kind {
-		case fego.KeyDown, fego.KeyUp, fego.Text, fego.TextEdit, fego.TextSelection:
+		case fego.KeyDown, fego.KeyUp, fego.Text, fego.TextEdit, fego.TextSelection, fego.TextPreedit:
 			if e.Kind == fego.KeyDown && (e.Control || e.Super) &&
 				(e.Key == "c" || e.Key == "C" || e.Key == "x" || e.Key == "X") && a.noteReaderFocus() != nil {
 				// Publish the latest selection before Fego copies it.
@@ -579,6 +607,7 @@ func (a *workspace) Event(e fego.Event) {
 
 }
 func (a *workspace) Close() {
+	a.dismissNotice()
 	a.saveWindowState()
 	a.stopMCP()
 	if a.aiCancel != nil {
@@ -636,7 +665,7 @@ func (a *workspace) build() {
 		Width(46).FillHeight().Padding(10, 5).Gap(5).AlignItems(ui.Center)
 	a.bar = ui.Row().Height(49).Gap(4).Padding(5, 10).Clip()
 	a.body = ui.Box().Fill().Clip()
-	a.noteLayer = ui.Column().Width(360).FillHeight().Padding(12).Gap(8).Radius(0).Clip().Hidden(true)
+	a.noteLayer = ui.Column().Width(defaultSessionNoteWidth).FillHeight().Padding(12).Gap(8).Radius(0).Clip().Hidden(true)
 	a.canvas = ui.Canvas(1, 1, func(p *ui.Painter) {
 		if a.active != nil && a.active.remote != nil && a.active.remote.surface != nil {
 			a.active.remote.surface.paint(p)
@@ -653,7 +682,9 @@ func (a *workspace) build() {
 	right := ui.Column(a.bar, ui.Separator(), a.aiRow, a.footer).Gap(0).Grow(1).FillHeight()
 	a.hostPanel = ui.Box().Width(0).FillHeight().Clip().Hidden(true)
 	content := ui.Row(a.rail, rule(), a.hostPanel, right).Gap(0).Fill()
-	a.doc = ui.View(ui.Stack(content, a.buildAppUpdateProgress()).AlignItems(ui.End).Justify(ui.End).Fill())
+	overlays := ui.Column(a.buildNotice(), a.buildAppUpdateProgress()).AlignItems(ui.End).Gap(0)
+	a.modalBackdrop = ui.Stack().AlignItems(ui.Center).Justify(ui.Center).Fill().Padding(16).Hidden(true)
+	a.doc = ui.View(ui.Stack(content, overlays, a.modalBackdrop).AlignItems(ui.End).Justify(ui.End).Fill())
 	a.updateTerminalFont()
 	a.applyTheme()
 }
@@ -712,10 +743,11 @@ func (a *workspace) applyTheme() {
 	}
 }
 func (a *workspace) notice(msg string) {
-	if a.visiblePageTab() != nil {
-		if msg != "" {
-			a.doc.ShowToast(a.tr(msg))
-		}
+	if msg == "" {
+		a.dismissNotice()
+	}
+	if a.visiblePageTab() != nil && msg != "" {
+		a.showNotice(a.tr(msg))
 		return
 	}
 	a.status.SetText(a.tr(msg))
@@ -844,6 +876,9 @@ func (a *workspace) activeFileSession() bool {
 	return a.page == "" && t != nil && t.term != nil && t.profile != nil && t.profile.supportsFiles()
 }
 func (a *workspace) showPage(id string, e *ui.Element) {
+	if a.page != id {
+		a.dismissNotice()
+	}
 	if edit := a.tabEdit; edit != nil && (id != "" || a.active != edit.tab) {
 		a.endTitleEdit(true)
 	}
@@ -1015,6 +1050,7 @@ func (a *workspace) layoutTerminal() {
 		return
 	}
 	a.layoutAssistant()
+	a.layoutNotebook()
 	a.layoutCompletion()
 	if p := a.toolbox; a.page == "toolbox" && p != nil && p.selected == toolboxPasswordTool && p.layoutPasswordOptions != nil {
 		p.layoutPasswordOptions()
@@ -1027,14 +1063,12 @@ func (a *workspace) layoutTerminal() {
 	_, _, scale := a.w.Size()
 	overlay := a.doc.OverlayOpen()
 	if a.noteOwner != nil {
-		if width := sessionNoteWidth(a.body.Bounds().W); width > 0 && a.noteLayer.Bounds().W != width {
-			a.noteLayer.Width(width)
-		}
+		a.updateSessionNoteWidth()
 		a.notes.layoutSessionFormats()
 	}
 	if a.active != nil && a.active.term != nil && a.page == "" {
 		t := a.active.term
-		if a.stopSlide == nil && !a.panelDragging {
+		if a.stopSlide == nil && !a.panelDragging && !a.noteResizing {
 			t.layout(scale)
 		}
 	}
@@ -1064,7 +1098,7 @@ func (a *workspace) layoutTerminal() {
 		next.remote.resizeView()
 	}
 	next.remote.surface.layout(rect, true)
-	next.remote.surface.clipAppOverlay(a.update.progress.bounds(scale))
+	next.remote.surface.clipAppOverlay(a.update.progress.bounds(scale).Union(a.toast.bounds(scale)))
 	next.visible = true
 	a.visibleRemote = next
 }

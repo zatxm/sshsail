@@ -28,11 +28,14 @@ type libraryNote struct {
 	Body          string
 	Folder        string
 	Updated       time.Time
-	Hosts         []string `json:",omitempty"`
-	Groups        []string `json:",omitempty"`
-	LocalTerminal bool     `json:",omitempty"`
-	Pinned        bool     `json:",omitempty"`
-	Link          string   `json:",omitempty"`
+	Hosts         []string      `json:",omitempty"`
+	Groups        []string      `json:",omitempty"`
+	LocalTerminal bool          `json:",omitempty"`
+	Pinned        bool          `json:",omitempty"`
+	Link          string        `json:",omitempty"`
+	Canvas        bool          `json:",omitempty"`
+	Document      *notebookPage `json:",omitempty"`
+	Order         int           `json:",omitempty"`
 }
 
 type noteLibrary struct {
@@ -40,6 +43,8 @@ type noteLibrary struct {
 	Folders       []string          `json:",omitempty"`
 	LinkedFolders map[string]string `json:",omitempty"`
 	Ignored       []string          `json:",omitempty"`
+	Images        map[string][]byte `json:",omitempty"`
+	Files         map[string][]byte `json:",omitempty"`
 }
 
 const maxNoteBody = 1 << 20

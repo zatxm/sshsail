@@ -172,7 +172,7 @@ func persistHostGroup(old, dest string, remove bool) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
-	notes, err := readNoteLibrary(filepath.Join(dir, "notes.json"))
+	notes, err := readNoteLibrary(filepath.Join(dir, notebookIndex))
 	if err != nil {
 		return s, err
 	}

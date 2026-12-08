@@ -290,7 +290,7 @@ func (a *workspace) restartAfterUpdate() {
 	}
 	a.saveWindowState()
 	if err := a.beginRestart(a.update.installedExe); err != nil {
-		a.doc.ShowToast(a.trf("重启应用失败：%s", err.Error()))
+		a.showNotice(a.trf("重启应用失败：%s", err.Error()))
 	}
 }
 
@@ -300,5 +300,5 @@ func (a *workspace) appUpdateFailed(err error) {
 	u.phase, u.installErr = updateIdle, err
 	zap.L().Warn("应用更新失败", zap.Error(err))
 	a.refreshAppUpdate()
-	a.doc.ShowToast(a.tr("更新失败，请在通用设置中查看。"))
+	a.showNotice(a.tr("更新失败，请在通用设置中查看。"))
 }
