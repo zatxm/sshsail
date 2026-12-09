@@ -48,10 +48,12 @@ Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to move between tabs, or `Ctrl+1` through `C
 ## Use notebooks
 
 1. Choose **Notes** in the sidebar, then **Open notebooks**. Organize your notes into notebooks, sections, and pages. Use the search box in the control panel to find notes by title or contents.
-2. Click an empty spot on the page to start typing. The toolbar also lets you insert headings, code blocks, tasks, images, and files. Use the handle at the top of a block to move it, or drag the right edge to resize it. Text wraps automatically, and changes are saved as you work.
+2. Click an empty spot on the page to start typing. While editing, use the toolbar to insert code blocks, tasks, images, or files at the caret. Press `Ctrl+V` (`⌘V` on Mac) to paste text or a screenshot. Use the handle at the top of a block to move it, or drag the right edge to resize it. Text wraps automatically, and changes are saved as you work.
 3. Choose **Link hosts or groups** next to the page title to link a note to a host, a host group, or the local terminal. Select **Notes** in the session toolbar to open and edit linked pages in the sidebar. If there are none, SshSail creates one. You can widen the sidebar, zoom, or scroll horizontally.
 
 Images can be viewed on the page. Other files can be downloaded. Attachments larger than 2 MiB can be encrypted and uploaded to the enabled sync service for download. The limit is 20 MiB per attachment. Use the import and export buttons at the top of the notebook window to move notebooks between devices.
+
+Pasting screenshots on Linux requires `wl-clipboard` on Wayland or `xclip` on X11. The Ubuntu package recommends both.
 
 ## Your data and backups
 

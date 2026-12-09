@@ -36,7 +36,9 @@ type backupDevice struct {
 	Terminal         terminalDisplay `json:",omitzero"`
 	Language, Theme  string
 	Shortcuts        map[string]shortcutKey
-	StartupWindow    string `json:",omitempty"`
+	StartupWindow    string       `json:",omitempty"`
+	WindowSizes      []windowSize `json:",omitzero"`
+	WindowPreset     windowSize   `json:",omitzero"`
 	Maximized        *bool
 	GPU              bool
 	Display          string `json:",omitempty"`
@@ -144,6 +146,7 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 	if device {
 		put("device", "preferences", backupDevice{
 			Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow,
+			WindowSizes: s.WindowSizes, WindowPreset: s.WindowPreset,
 			Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal, AutoCheckUpdates: &s.AutoCheckUpdates,
 		})
 		put("mcp", "preferences", s.MCP)
@@ -312,6 +315,8 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			}
 			s.Terminal = d.Terminal
 			s.StartupWindow = d.StartupWindow
+			s.WindowSizes, s.WindowPreset = d.WindowSizes, d.WindowPreset
+			s.normalizeWindowPresets()
 			s.Theme, s.Language, s.GPU, s.Maximized, s.Shortcuts = d.Theme, d.Language, d.GPU, d.Maximized, d.Shortcuts
 			s.Display = d.Display
 			if d.AutoCheckUpdates != nil {
@@ -323,7 +328,7 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 	}
 	for _, n := range l.Notes {
 		if n.Document != nil {
-			for _, b := range n.Document.Blocks {
+			for b := range n.Document.contents {
 				if b.Asset != "" && b.Cloud == nil {
 					assets := l.Images
 					if b.Kind == "file" {

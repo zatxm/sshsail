@@ -561,7 +561,7 @@ func (b *browser) handleEvent(e fego.Event) bool {
 	}
 	a := b.app
 	if e.Kind == fego.PointerDown || e.Kind == fego.PointerUp && e.Button == 3 {
-		_, _, scale := a.w.Size()
+		scale := a.contentScale()
 		x, y := e.X/scale, e.Y/scale
 		r := b.list.Bounds()
 		inside := x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H

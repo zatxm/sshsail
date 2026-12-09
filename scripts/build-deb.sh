@@ -40,7 +40,7 @@ Maintainer: zatxm <zatxm120@gmail.com>
 Section: net
 Priority: optional
 Depends: libc6, libx11-6, libxrender1, libwayland-client0, libxkbcommon0, fontconfig, openssh-client, xdg-utils, zenity
-Recommends: fonts-noto-cjk, libxext6, polkitd | policykit-1
+Recommends: fonts-noto-cjk, libxext6, polkitd | policykit-1, wl-clipboard, xclip
 Installed-Size: $(du -sk "$pkg/usr" | cut -f1)
 Description: Native Linux terminal and remote desktop workspace
  Tabbed local shells, SSH, Telnet, serial, Mosh, FTP, SFTP, VNC and RDP.

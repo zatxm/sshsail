@@ -15,6 +15,8 @@ type windowState struct {
 	Maximized     bool
 }
 
+const defaultWindowWidth, defaultWindowHeight = 1120, 720
+
 func (s Settings) windowMode() string {
 	switch s.StartupWindow {
 	case "last", "default", "maximized":
@@ -28,7 +30,7 @@ func (s Settings) windowMode() string {
 
 func (s Settings) initialWindow(dir string, windowed bool) windowState {
 	mode := s.windowMode()
-	state := windowState{Width: 1120, Height: 720, Maximized: !windowed && mode == "maximized"}
+	state := windowState{Width: defaultWindowWidth, Height: defaultWindowHeight, Maximized: !windowed && mode == "maximized"}
 	if mode == "last" {
 		var last windowState
 		data, err := os.ReadFile(filepath.Join(dir, "window.json"))

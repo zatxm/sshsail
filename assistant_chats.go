@@ -334,7 +334,7 @@ func (a *workspace) chatHistoryEvent(e fego.Event) bool {
 			a.closeChatHistory()
 		}
 	case fego.PointerDown:
-		_, _, scale := a.w.Size()
+		scale := a.contentScale()
 		x, y := e.X/scale, e.Y/scale
 		inside := func(r ui.Rect) bool { return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H }
 		if !inside(a.aiHistory.card.Bounds()) && !inside(a.aiHistory.anchor.Bounds()) {

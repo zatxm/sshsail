@@ -40,10 +40,7 @@ func (a *workspace) titleHit(field *ui.Element, e fego.Event) bool {
 	if field == nil {
 		return false
 	}
-	_, _, scale := a.w.Size()
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := a.contentScale()
 	return tabElementHit(field, e.X/scale, e.Y/scale)
 }
 
@@ -62,10 +59,7 @@ func (a *workspace) beginTitleEdit(t *tab) {
 	a.view.Event(fego.Event{Kind: fego.PointerCancel})
 	a.refreshTabs()
 	a.view.Event(fego.Event{Kind: fego.Paint})
-	_, _, scale := a.w.Size()
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := a.contentScale()
 	bounds := field.Bounds()
 	e := fego.Event{
 		Kind: fego.PointerDown, Button: 1,

@@ -100,8 +100,7 @@ func readNotebookArchive(file, source string) (noteLibrary, error) {
 		assets := make(map[string]string)
 		for _, note := range incoming.Notes {
 			doc := note.Document
-			for i := range doc.Blocks {
-				block := &doc.Blocks[i]
+			for block := range doc.contents {
 				if block.Asset == "" || block.Cloud != nil {
 					continue
 				}

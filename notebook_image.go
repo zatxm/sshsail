@@ -19,41 +19,49 @@ import (
 
 const notebookThumbnails = "notebook-thumbnails"
 
-func fitNotebookImage(img image.Image) *ui.Element {
+func fitNotebookImage(img image.Image, alignLeft bool) *ui.Element {
 	return ui.Canvas(1, 1, func(p *ui.Painter) {
 		r, b := p.Bounds(), img.Bounds()
 		zoom := min(r.W/float32(b.Dx()), r.H/float32(b.Dy()))
 		w, h := float32(b.Dx())*zoom, float32(b.Dy())*zoom
-		p.Image(img, ui.Rect{X: (r.W - w) / 2, Y: (r.H - h) / 2, W: w, H: h})
+		x := float32(0)
+		if !alignLeft {
+			x = (r.W - w) / 2
+		}
+		p.Image(img, ui.Rect{X: x, Y: (r.H - h) / 2, W: w, H: h})
 	}).Fill().Label("Image")
 }
 
-func (c *notebookCanvas) pickImage() {
+func (c *notebookCanvas) pickImage(at notebookCaret) {
 	a := c.n.a
 	a.filePicker(a.tr("插入图片"), a.tr("打开"), "", false, func(path string) {
-		c.importFile(path, true)
+		c.importFile(path, true, at)
 	}, zenity.FileFilter{Name: a.tr("图片文件"), Patterns: []string{"*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"}, CaseFold: true})
 }
 
-func (c *notebookCanvas) pasteImage() {
-	c.importAttachment("clipboard.png", true, readNotebookClipboard)
+func (c *notebookCanvas) pasteImage(at notebookCaret) {
+	c.importAttachment("clipboard.png", true, readNotebookClipboard, at)
 }
 
 func (c *notebookCanvas) loadVisibleThumbnail() {
-	if c.closed {
+	if c.closed || c.loading || !c.thumbnailsDirty || c.n.a.app == nil {
 		return
 	}
-
-	if c.loading {
-		return
-	}
-	for _, id := range c.visible {
-		w := c.widgets[id]
-		if w == nil || w.picture == nil || w.requested {
+	view := c.layer.Bounds()
+	for w := range c.visibleWidgets {
+		if c.loadFlowThumbnail(w, view) {
+			return
+		}
+		if w.picture == nil || w.requested {
+			continue
+		}
+		r := w.picture.Bounds()
+		if r.W <= 0 || r.H <= 0 || r.X >= view.X+view.W || r.X+r.W <= view.X ||
+			r.Y >= view.Y+view.H || r.Y+r.H <= view.Y {
 			continue
 		}
 		w.requested = true
-		asset := c.block(id).Asset
+		asset := c.block(w.id).Asset
 		c.loading = true
 		go func() {
 			img, err := readNotebookThumbnail(c.n.file, asset)
@@ -62,18 +70,69 @@ func (c *notebookCanvas) loadVisibleThumbnail() {
 				if c.closed {
 					return
 				}
-				if w == c.widgets[id] && w.requested {
-					if err != nil {
-						w.picture.Children(ui.Text(c.n.a.tr("无法读取图片")).Muted())
-					} else {
-						w.picture.Children(fitNotebookImage(img))
+				for live := range c.visibleWidgets {
+					if live != w {
+						continue
 					}
+					if err != nil {
+						w.picture.Children(ui.Text(c.n.a.tr("无法读取图片")).TextColor(ui.Light.Muted))
+					} else {
+						w.picture.Children(fitNotebookImage(img, true))
+					}
+					break
 				}
 				c.loadVisibleThumbnail()
 			})
 		}()
 		return
 	}
+	c.thumbnailsDirty = false
+}
+
+func (c *notebookCanvas) loadFlowThumbnail(w *notebookWidget, view ui.Rect) bool {
+	if !w.formatted || w.richText == nil || len(w.flow.runs) == 0 {
+		return false
+	}
+	r := w.richText.Bounds()
+	for _, run := range w.flow.runs {
+		_, loaded := w.flow.images[run.token]
+		if run.kind != "image" || loaded || r.X+w.flow.left+run.x >= view.X+view.W ||
+			r.X+w.flow.left+run.x+run.w <= view.X || r.Y+w.flow.top+run.y >= view.Y+view.H ||
+			r.Y+w.flow.top+run.y+run.height <= view.Y {
+			continue
+		}
+		item := c.block(w.id)
+		if item == nil || item.object(run.token) == nil {
+			continue
+		}
+		if w.flow.images == nil {
+			w.flow.images = make(map[rune]image.Image)
+		}
+		w.flow.images[run.token] = nil
+		asset := item.object(run.token).Asset
+		c.loading = true
+		go func() {
+			img, err := readNotebookThumbnail(c.n.file, asset)
+			c.n.a.post(func() {
+				c.loading = false
+				if c.closed {
+					return
+				}
+				if err == nil {
+					for live := range c.visibleWidgets {
+						if _, stillNeeded := w.flow.images[run.token]; live == w && stillNeeded {
+							w.flow.images[run.token] = img
+							w.richText.Refresh()
+							break
+						}
+					}
+				}
+				c.loadVisibleThumbnail()
+			})
+		}()
+		return true
+	}
+	return false
 }
 
 func readNotebookThumbnail(file, asset string) (image.Image, error) {
@@ -130,7 +189,7 @@ func (c *notebookCanvas) viewImage(asset string) {
 				c.message(a.tr(err.Error()))
 				return
 			}
-			a.showDialog(ui.Dialog(a.tr("原图"), fitNotebookImage(img).Grow(1)).Size(1000, 680), nil)
+			a.showDialog(ui.Dialog(a.tr("原图"), fitNotebookImage(img, false).Grow(1)).Size(1000, 680), nil)
 		})
 	}()
 }

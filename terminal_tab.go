@@ -864,7 +864,7 @@ func (t *terminalTab) contextMenu() []ui.MenuItem {
 }
 
 func (t *terminalTab) pointer(e fego.Event) bool {
-	_, _, scale := t.a.w.Size()
+	scale := t.a.contentScale()
 	r := t.panel.Bounds()
 	px, py := e.X/scale-r.X, e.Y/scale-r.Y
 	inside := px >= 0 && py >= 0 && px < r.W && py < r.H

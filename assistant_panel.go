@@ -107,7 +107,7 @@ func (a *workspace) assistantPointer(e fego.Event) bool {
 	default:
 		return false
 	}
-	_, _, scale := a.w.Size()
+	scale := a.contentScale()
 	r := a.aiPane.Bounds()
 	x, y := e.X/scale, e.Y/scale
 	if !a.aiPaneDrag && (x < r.X || x >= r.X+r.W || y < r.Y || y >= r.Y+r.H) {

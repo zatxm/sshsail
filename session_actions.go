@@ -208,7 +208,8 @@ func (a *workspace) playRecording(file *recordingFile, name string) {
 		rows[i] = ui.Canvas(1, float32(t.fontStyle().cellHeight), func(p *ui.Painter) { t.drawRow(p, i) }).FillWidth()
 	}
 	t.panel.Children(rows...)
-	width, height, scale := a.w.Size()
+	width, height, _ := a.w.Size()
+	scale := a.contentScale()
 	dialogWidth := float32(width)/scale - 48
 	visible := max(1, int(dialogWidth-72)/t.fontStyle().cellWidth)
 	pan := ui.Slider(0, 0, float64(max(1, file.cols-visible))).Label(a.tr("水平滚动")).Grow(1)

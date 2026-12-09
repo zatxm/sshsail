@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/png"
 	"io"
 	"math"
@@ -16,8 +18,10 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/zalando/go-keyring"
 	"github.com/zatxm/fego/v26"
@@ -148,7 +152,7 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 	if err := os.Truncate(source, notebookCloudAttachmentLimit+1); err != nil {
 		t.Fatal(err)
 	}
-	c.importFile(source, true)
+	c.importFile(source, true, notebookCaret{})
 	if c.status.Text() != errNotebookAttachmentTooLarge.Error() || a.currentDialog() != n.dialog {
 		t.Fatal("oversized image did not show its size error")
 	}
@@ -156,7 +160,7 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.cfg.putSyncService(syncPrefs{ID: "test", Kind: "WebDAV", URL: "https://example.invalid/backup"})
-	c.importFile(source, true)
+	c.importFile(source, true, notebookCaret{})
 	if a.currentDialog() == n.dialog || !c.importing {
 		t.Fatal("large image did not prompt for a cloud upload")
 	}
@@ -632,12 +636,942 @@ type notebookInputHost struct {
 	a *workspace
 }
 
+func (h notebookInputHost) SetAccessibility(nodes []fego.AccessNode) {
+	h.historyTestHost.SetAccessibility(nodes)
+	h.a.captureNotebookCaret(nodes)
+}
+
 func (h notebookInputHost) TextInput(active bool, caret image.Rectangle) {
 	h.a.setUIInput(h.Tester, active, caret)
 }
 
-func TestSessionNotebookOpensWritableBody(t *testing.T) {
+func TestNotebookDeletesBlankRowBesideInlineAttachment(t *testing.T) {
 	a := &workspace{w: &fego.Window{}, ctx: t.Context()}
+	a.build()
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	a.notes = n
+	host := notebookInputHost{historyTestHost: &historyTestHost{Tester: &ui.Tester{
+		Document: a.doc, Width: 1280, Height: 800, Scale: 1,
+	}}, a: a}
+	a.view = a.doc.Mount(host)
+	defer a.view.Close()
+	n.openNotebook(n.newNotebookPage("", nil))
+	c := n.canvas
+	text := notebookBlock{ID: rand.Text(), Kind: "text", Width: 420, Height: 112}
+	token, _ := text.addObject(notebookBlock{Kind: "file", Text: "report.pdf", Asset: rand.Text(), Width: 280, Height: 90})
+	text.Text = "正文 " + string(token)
+	blank := notebookBlock{ID: rand.Text(), Kind: "text", Text: "\n", Width: 420, Height: 112}
+	c.insert(notebookBlock{Kind: "group", X: 28, Y: 40, Width: 420, Height: 112, Items: []notebookBlock{text, blank}}, false)
+	group := &c.page.Blocks[0]
+	frame := func() {
+		for range 4 {
+			a.Event(fego.Event{Kind: fego.Paint})
+		}
+	}
+	click := func(x, y float32) {
+		e := fego.Event{Kind: fego.PointerDown, X: x, Y: y, Button: 1}
+		a.Event(e)
+		e.Kind = fego.PointerUp
+		a.Event(e)
+		frame()
+	}
+	frame()
+	w := c.widgets[group.ID]
+	row := w.items[1].editor.Bounds()
+	edge := w.frame.Bounds().X + 1
+	click(edge, row.Y+14)
+	if c.caret.item != blank.ID || c.caret.offset != 0 {
+		t.Fatalf("clicking the blank row's edge did not focus it: %+v", c.caret)
+	}
+	secondLine := w.items[1].flow.caretRect(1)
+	click(edge, row.Y+secondLine.Y+secondLine.H/2)
+	if c.caret.item != blank.ID || c.caret.offset != 1 {
+		t.Fatalf("clicking the second empty line put the caret in the wrong line: %+v", c.caret)
+	}
+	click(edge, row.Y+14)
+	originalHeight := c.blockHeight(*group)
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Backspace"})
+	frame()
+	if len(group.Items) != 2 || group.Items[1].Text != "" {
+		t.Fatalf("Backspace should remove only one of the two empty lines: %+v", group.Items)
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Backspace"})
+	frame()
+	if len(group.Items) != 1 || group.Items[0].Text != text.Text || group.Items[0].object(token) == nil {
+		t.Fatalf("Backspace should remove the empty row and preserve the attachment and text: %+v", group.Items)
+	}
+	if c.blockHeight(*group) >= originalHeight || c.caret.item != text.ID || c.caret.offset != utf8.RuneCountInString(text.Text) {
+		t.Fatalf("did not collapse the group and put the caret after the attachment: %+v", c.caret)
+	}
+
+	c.insertLineBesideItem(group.ID, text.ID, false)
+	frame()
+	if len(group.Items) != 2 {
+		t.Fatalf("could not add a blank row: %+v", group.Items)
+	}
+	editor := c.widgets[group.ID].items[0].editor.Bounds()
+	click(editor.X+editor.W-16, editor.Y+editor.H/2)
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Delete"})
+	frame()
+	if len(group.Items) != 1 || group.Items[0].Text != text.Text || group.Items[0].object(token) == nil {
+		t.Fatalf("Delete from the attachment line should remove the following blank row: %+v", group.Items)
+	}
+	if !c.flush() {
+		t.Fatal(c.status.Text())
+	}
+	saved, err := readNotebookPage(n.file, c.id)
+	if err != nil || len(saved.Blocks) != 1 || len(saved.Blocks[0].Items) != 1 ||
+		saved.Blocks[0].Items[0].Text != text.Text || saved.Blocks[0].Items[0].object(token) == nil {
+		t.Fatalf("saved note lost text or the attachment, or kept a blank row: %+v (%v)", saved, err)
+	}
+}
+
+func TestNotebookTableMenuInsertsOnePlainLine(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: "dark"}}
+	a.build()
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	a.notes = n
+	host := notebookInputHost{historyTestHost: &historyTestHost{Tester: &ui.Tester{
+		Document: a.doc, Width: 1280, Height: 800, Scale: 1,
+	}}, a: a}
+	a.view = a.doc.Mount(host)
+	defer a.view.Close()
+	n.openNotebook(n.newNotebookPage("", nil))
+	c := n.canvas
+	table := func() notebookBlock {
+		return notebookBlock{ID: rand.Text(), Kind: "table", Width: 280, Height: 112, Table: [][]string{{"", ""}}}
+	}
+	first, second := table(), table()
+	c.insert(notebookBlock{Kind: "group", X: 28, Y: 40, Width: 420, Height: 112, Items: []notebookBlock{first, second}}, false)
+	frame := func() {
+		for range 4 {
+			a.view.Event(fego.Event{Kind: fego.Paint})
+			a.layoutNotebook()
+		}
+	}
+	click := func(node fego.AccessNode) {
+		t.Helper()
+		if node.Bounds.Empty() {
+			t.Fatalf("missing notebook control: %q", node.Label)
+		}
+		x, y := node.Bounds.Min.X+node.Bounds.Dx()/2, node.Bounds.Min.Y+node.Bounds.Dy()/2
+		a.Event(fego.Event{Kind: fego.PointerDown, X: float32(x), Y: float32(y), Button: 1})
+		a.Event(fego.Event{Kind: fego.PointerUp, X: float32(x), Y: float32(y), Button: 1})
+		frame()
+	}
+	group := &c.page.Blocks[0]
+	menu := func(label string, disabled ...bool) {
+		t.Helper()
+		i := slices.IndexFunc(group.Items, func(b notebookBlock) bool { return b.ID == second.ID })
+		r := c.widgets[group.ID].items[i].slot.Bounds()
+		for _, node := range host.nodes {
+			if node.Label == "更多" && float32(node.Bounds.Min.Y) >= r.Y && float32(node.Bounds.Min.Y) < r.Y+r.H {
+				click(node)
+				for _, item := range host.nodes {
+					if item.Parent == node.ID && item.Label == label {
+						wantDisabled := len(disabled) > 0 && disabled[0]
+						if item.Disabled != wantDisabled {
+							t.Fatalf("%q disabled = %v, want %v", label, item.Disabled, wantDisabled)
+						}
+						click(item)
+						if wantDisabled {
+							a.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+							frame()
+						}
+						return
+					}
+				}
+			}
+		}
+		t.Fatalf("missing table menu entry %q", label)
+	}
+	frame()
+	menu("前回车")
+	menu("后回车")
+	if len(group.Items) != 4 || group.Items[0].ID != first.ID || group.Items[2].ID != second.ID {
+		t.Fatalf("line insertion moved or replaced the tables: %+v", group.Items)
+	}
+	for _, i := range []int{1, 3} {
+		if group.Items[i].Kind != "text" || group.Items[i].Text != "" {
+			t.Errorf("one menu click created more than one line: %+v", group.Items[i])
+		}
+	}
+	click(host.node("页面名称"))
+	widgets := c.widgets[group.ID].items
+	snapshot := host.Snapshot()
+	for _, i := range []int{1, 3} {
+		r := widgets[i].slot.Bounds()
+		if height := widgets[i].editor.WrappedContentHeight(); r.H != height {
+			t.Errorf("blank row height = %v, want %v", r.H, height)
+		}
+		if got := snapshot.RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2)); got != ui.Light.Background {
+			t.Errorf("the blank row painted a dark fill: %v", got)
+		}
+	}
+	menu("后回车")
+	if len(group.Items) != 4 || group.Items[3].Text != "\n" {
+		t.Fatalf("the second click did not add exactly one line: %+v", group.Items)
+	}
+	menu("删除后空行")
+	if len(group.Items) != 4 || group.Items[3].Text != "" {
+		t.Fatalf("one click should remove only one of two blank lines: %+v", group.Items)
+	}
+	menu("删除后空行")
+	menu("删除前空行")
+	menu("删除前空行", true)
+	menu("删除后空行", true)
+	if len(group.Items) != 2 || group.Items[0].ID != first.ID || group.Items[1].ID != second.ID {
+		t.Fatalf("removing blank lines moved or removed a table: %+v", group.Items)
+	}
+}
+
+func TestNotebookTableLinksAndCharacters(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: "dark"}}
+	a.build()
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	a.notes = n
+	host := notebookInputHost{historyTestHost: &historyTestHost{Tester: &ui.Tester{
+		Document: a.doc, Width: 1360, Height: 850, Scale: 1,
+	}}, a: a}
+	a.view = a.doc.Mount(host)
+	defer a.view.Close()
+	n.openNotebook(n.newNotebookPage("", nil))
+	c := n.canvas
+	code := notebookBlock{ID: rand.Text(), Kind: "code", Text: "  echo hi", Width: 280, Height: 112}
+	c.insert(notebookBlock{Kind: "group", X: 28, Y: 30, Width: 440, Height: 112, Items: []notebookBlock{code}}, false)
+	frame := func() {
+		for range 4 {
+			a.view.Event(fego.Event{Kind: fego.Paint})
+			a.layoutNotebook()
+		}
+	}
+	clickNode := func(node fego.AccessNode) {
+		t.Helper()
+		if node.Bounds.Empty() {
+			t.Fatalf("missing notebook control: %q", node.Label)
+		}
+		e := fego.Event{Kind: fego.PointerDown, Button: 1, X: float32(node.Bounds.Min.X + node.Bounds.Dx()/2),
+			Y: float32(node.Bounds.Min.Y + node.Bounds.Dy()/2)}
+		a.Event(e)
+		e.Kind = fego.PointerUp
+		a.Event(e)
+		frame()
+	}
+	click := func(label string) {
+		t.Helper()
+		node := host.node(label)
+		if node.ID == 0 {
+			t.Fatalf("missing %q", label)
+		}
+		clickNode(node)
+	}
+	typeText := func(value string) {
+		a.Event(fego.Event{Kind: fego.Text, Text: value})
+		frame()
+	}
+	frame()
+	group := &c.page.Blocks[0]
+	if host.node("代码块前插入").ID != 0 || host.node("代码块后插入").ID != 0 {
+		t.Fatal("the code still has individual side inputs")
+	}
+	click("更多")
+	click("前回车")
+	if len(group.Items) != 2 || group.Items[0].Text != "" || !host.node("内容块").Focused {
+		t.Fatalf("the menu did not insert a line before the code: %+v", group.Items)
+	}
+	click("更多")
+	click("后回车")
+	typeText("前文后文")
+	if len(group.Items) != 3 || group.Items[1].ID != code.ID || group.Items[1].Text != code.Text ||
+		group.Items[2].Text != "前文后文" {
+		t.Fatalf("the menu did not add a line after the code: %+v", group.Items)
+	}
+
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: c.widgets[group.ID].items[2].accessID, Action: "setCaret", Text: "2"})
+	frame()
+	click("插入表格")
+	choice := host.node("7 列 × 3 行")
+	a.Event(fego.Event{Kind: fego.PointerMove, X: float32(choice.Bounds.Min.X + choice.Bounds.Dx()/2),
+		Y: float32(choice.Bounds.Min.Y + choice.Bounds.Dy()/2)})
+	frame()
+	clickNode(choice)
+	if len(c.page.Blocks) != 1 || len(group.Items) != 5 || group.Items[3].Kind != "table" ||
+		group.Items[2].Text != "前文" || group.Items[4].Text != "后文" || !host.node("单元格 1，1").Focused {
+		t.Fatalf("the table was not inserted at the caret in the same block: %+v", group.Items)
+	}
+	if got := len(group.Items[3].Table); got != 3 {
+		t.Fatalf("selected 3 rows, got %d", got)
+	}
+	grid := c.widgets[group.ID].items[3].table
+	emptyHeight := grid.rows[0].row.Bounds().H
+	for _, row := range grid.rows {
+		if len(row.fields) != 7 {
+			t.Fatalf("selected 7 columns, got %d", len(row.fields))
+		}
+		for _, field := range row.fields {
+			cell, first := field.Bounds(), grid.rows[0].fields[0].Bounds()
+			if cell.W != first.W || cell.H != first.H || cell.H < c.tableMinRowHeight() {
+				t.Fatalf("uneven empty table cells: first %v, other %v", first, cell)
+			}
+		}
+	}
+	snapshot := host.Snapshot()
+	for _, field := range grid.rows[0].fields[1:] {
+		cell := field.Bounds()
+		x, y := int(cell.X), int(cell.Y+cell.H/2)
+		if snapshot.RGBAAt(x, y) != ui.Light.InputBorder && snapshot.RGBAAt(x-1, y) != ui.Light.InputBorder {
+			t.Errorf("missing visible column divider near x=%d", x)
+		}
+	}
+	typeText("单元格内容")
+	firstRow := grid.rows[0]
+	if firstRow.row.Bounds().H < firstRow.fields[0].WrappedContentHeight() ||
+		grid.rows[1].row.Bounds().H != emptyHeight || grid.rows[2].row.Bounds().H != emptyHeight {
+		t.Fatalf("one wrapped cell changed the wrong row heights: %v, %v, %v",
+			firstRow.row.Bounds().H, grid.rows[1].row.Bounds().H, grid.rows[2].row.Bounds().H)
+	}
+	click("单元格 3，7")
+	typeText("末格")
+	tableMenu := func() uint64 {
+		t.Helper()
+		bounds := c.widgets[group.ID].items[3].slot.Bounds()
+		for _, node := range host.nodes {
+			if node.Label == "更多" && float32(node.Bounds.Min.Y) >= bounds.Y && float32(node.Bounds.Min.Y) < bounds.Y+bounds.H {
+				clickNode(node)
+				return node.ID
+			}
+		}
+		t.Fatal("the table is missing a menu")
+		return 0
+	}
+	tableMenu()
+	click("前回车")
+	tableMenu()
+	click("后回车")
+	if group.Items[2].Text != "前文\n" || group.Items[4].Text != "\n后文" ||
+		group.Items[3].Table[0][0] != "单元格内容" || group.Items[3].Table[2][6] != "末格" {
+		t.Fatalf("the table lost its cells or surrounding text: %+v", group.Items)
+	}
+	tableMenu()
+	click("删除前空行")
+	tableMenu()
+	click("删除后空行")
+	if group.Items[2].Text != "前文" || group.Items[4].Text != "后文" {
+		t.Fatalf("deleting blank lines changed adjacent text: %+v", group.Items)
+	}
+	tableMenu()
+	for _, label := range []string{"删除前空行", "删除后空行"} {
+		if node := host.node(label); node.ID == 0 || !node.Disabled {
+			t.Errorf("%q should be disabled with adjacent text", label)
+		}
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+	frame()
+
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: c.widgets[group.ID].items[4].accessID, Action: "setSelection", Text: "0:2"})
+	frame()
+	click("插入链接")
+	linkField := func(label string) fego.AccessNode {
+		for _, node := range host.nodes {
+			if node.Role == "input" && node.Label == label {
+				return node
+			}
+		}
+		return fego.AccessNode{}
+	}
+	if linkField("显示文字").Value != "后文" {
+		t.Fatal("the link form did not prefill the selected text")
+	}
+	address := linkField("链接地址")
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: address.ID, Action: "setValue", Text: "file:///etc/hosts"})
+	click("插入")
+	if a.currentDialog() == n.dialog {
+		t.Fatal("a non-web link was accepted")
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: address.ID, Action: "setValue", Text: "https://example.com/docs"})
+	click("插入")
+	part := &group.Items[4]
+	if len(part.Objects) != 1 || part.Objects[0].Block.URL != "https://example.com/docs" ||
+		part.Text != string(part.Objects[0].Token) {
+		t.Fatalf("the selected text was not replaced by an inline link: %+v", part)
+	}
+
+	click("符号")
+	click("₹")
+	click("表情符号")
+	click("动物和自然")
+	click("🐸")
+	if got := a.filterNotebookClipboard(part.Text, true); got != "后文₹🐸" {
+		t.Fatalf("the link or characters did not copy as text: %q", got)
+	}
+	if c.emojiFont != nil {
+		runs := c.widgets[group.ID].items[4].flow.runs
+		if !slices.ContainsFunc(runs, func(run notebookTextRun) bool { return run.emoji != nil }) {
+			t.Fatal("the installed emoji font did not paint the inserted character")
+		}
+	}
+
+	click("页面颜色")
+	click("#E8F1F8")
+	paper := c.layer.Bounds()
+	if got := host.Snapshot().RGBAAt(int(paper.X+5), int(paper.Y+5)); got != ui.RGB(232, 241, 248) {
+		t.Fatalf("the page color did not paint the canvas: %v", got)
+	}
+	if !c.flush() {
+		t.Fatal(c.status.Text())
+	}
+	saved, err := readNotebookPage(n.file, c.id)
+	if err != nil || len(saved.Blocks) != 1 || len(saved.Blocks[0].Items) != 5 || saved.Color != 0xE8F1F8 ||
+		saved.Blocks[0].Items[3].Table[2][6] != "末格" || !strings.Contains(saved.text(), "单元格内容") ||
+		!strings.HasSuffix(saved.Blocks[0].Items[4].Text, "₹🐸") || saved.Blocks[0].Items[4].Objects[0].Block.URL != "https://example.com/docs" {
+		t.Fatalf("the saved note did not retain the table and page color: %+v, %v", saved, err)
+	}
+	click("页面颜色")
+	click("无颜色")
+	if c.page.Color != 0 || host.Snapshot().RGBAAt(int(paper.X+5), int(paper.Y+5)) != ui.Light.Background {
+		t.Fatal("clearing the page color did not restore the white background")
+	}
+	menu := tableMenu()
+	for _, node := range host.nodes {
+		if node.Parent == menu && node.Label == "删除" {
+			clickNode(node)
+			break
+		}
+	}
+	click("确定")
+	if len(group.Items) != 4 || group.Items[1].Text != code.Text {
+		t.Fatal("deleting the table affected its surrounding content")
+	}
+}
+
+func TestNotebookFormatsAndInlineObjectsAtCaret(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: "dark"}}
+	a.build()
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	a.notes = n
+	host := notebookInputHost{historyTestHost: &historyTestHost{Tester: &ui.Tester{
+		Document: a.doc, Width: 1480, Height: 880, Scale: 1,
+	}}, a: a}
+	a.view = a.doc.Mount(host)
+	defer a.view.Close()
+	id := n.newNotebookPage("", nil)
+	n.openNotebook(id)
+	c := n.canvas
+	frame := func() {
+		for range 3 {
+			a.view.Event(fego.Event{Kind: fego.Paint})
+			a.layoutNotebook()
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		node := host.node(label)
+		if node.Bounds.Empty() {
+			t.Fatalf("missing %q", label)
+		}
+		r := node.Bounds
+		e := fego.Event{Kind: fego.PointerDown, Button: 1, X: float32(r.Min.X + r.Dx()/2), Y: float32(r.Min.Y + r.Dy()/2)}
+		a.Event(e)
+		frame()
+		e.Kind = fego.PointerUp
+		a.Event(e)
+		frame()
+	}
+	frame()
+	paper := c.layer.Bounds()
+	if got := host.Snapshot().RGBAAt(int(paper.X+5), int(paper.Y+5)); got != ui.Light.Background {
+		t.Fatalf("dark theme changed the modal notebook paper: %v", got)
+	}
+	if host.node("添加文本框").ID != 0 || host.node("粘贴截图").ID != 0 || host.node("添加标题").ID != 0 {
+		t.Fatal("the redundant toolbar buttons are still present")
+	}
+	for _, action := range []string{"添加代码块", "添加任务", "插入图片", "添加附件"} {
+		click(action)
+		if c.status.Text() != "请先在内容块内选择插入位置" || len(c.page.Blocks) != 0 || c.draft != nil || a.fileDialogOpen {
+			t.Fatalf("%s started an insertion without a caret", action)
+		}
+	}
+	c.message("")
+	c.insert(notebookBlock{Kind: "text", Text: "前文命令后文", X: 24, Y: 24, Width: 400, Height: 112}, false)
+	frame()
+	first := host.node("内容块")
+	if host.node("字号").ID == 0 || host.node("文字颜色").ID == 0 || host.node("加粗").ID == 0 ||
+		host.node("斜体").ID == 0 || host.node("下划线").ID == 0 {
+		t.Fatal("formatting actions are missing without a selection")
+	}
+	firstID := c.page.Blocks[0].ID
+	beforeFormat := c.widgets[firstID]
+	x, y := c.x, c.y
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: first.ID, Action: "setSelection", Text: "0:2"})
+	frame()
+	click("字号")
+	click("24")
+	click("文字颜色")
+	for _, label := range []string{"自动", "#FFFFFF", "#FDEADA", "标准颜色", "#7030A0"} {
+		if host.node(label).ID == 0 {
+			t.Fatalf("missing %q in the palette", label)
+		}
+	}
+	click("#FF0000")
+	click("加粗")
+	click("斜体")
+	click("下划线")
+	click("删除线")
+	style := notebookFormat{Start: 0, End: 2, notebookTextStyle: notebookTextStyle{
+		Size: 24, Color: notebookColorRGB | 0xFF0000, Bold: true, Italic: true, Underline: true, Strikethrough: true,
+	}}
+	if formats := c.page.Blocks[0].Formats; len(formats) != 1 || formats[0] != style {
+		t.Fatalf("formatting was not applied only to the selection: %+v", formats)
+	}
+	if c.widgets[firstID] != beforeFormat || c.x != x || c.y != y || beforeFormat.previewHeight <= 20 {
+		t.Fatal("formatting rebuilt, moved or failed to paint the block")
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: first.ID, Action: "setCaret", Text: "1"})
+	frame()
+	if !beforeFormat.editor.ContainsFocus() || beforeFormat.italicLayer == nil ||
+		!slices.ContainsFunc(beforeFormat.flow.runs, func(run notebookTextRun) bool {
+			return run.text == "前文" && run.size == 24 && run.bold && run.italic && run.underline &&
+				run.strikethrough && run.ink == ui.RGB(255, 0, 0)
+		}) {
+		t.Fatal("the formatted text vanished when the caret entered the block")
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: first.ID, Action: "setSelection", Text: "2:4"})
+	click("添加代码块")
+	if len(c.page.Blocks) != 1 {
+		t.Fatal("the code uses a separate canvas block")
+	}
+	block := &c.page.Blocks[0]
+	items := block.Items
+	if len(items) != 3 || items[0].Text != "前文" || items[1].Kind != "code" ||
+		items[1].Text != "命令" || items[2].Text != "后文" {
+		t.Fatalf("incorrect selection split: %+v", items)
+	}
+	if len(items[0].Formats) != 1 || items[0].Formats[0] != style {
+		t.Fatal("inserting code lost styles in the remaining text")
+	}
+	w := c.widgets[block.ID]
+	firstLine, codeLine, nextLine := w.items[0].editor.Bounds(), w.items[1].editor.Bounds(), w.items[2].editor.Bounds()
+	if codeLine.Y < firstLine.Y+firstLine.H || nextLine.Y < codeLine.Y+codeLine.H || !w.items[1].editor.ContainsFocus() {
+		t.Fatal("the code did not open on its own line with focus")
+	}
+	for _, key := range []string{"Home", "Tab", "End", "Enter"} {
+		a.Event(fego.Event{Kind: fego.KeyDown, Key: key})
+	}
+	frame()
+	if items[1].Text != "    命令\n    " {
+		t.Fatalf("code indentation not retained: %q", items[1].Text)
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: host.node("内容块").ID, Action: "focus"})
+	frame()
+	if !w.items[0].editor.ContainsFocus() {
+		t.Fatal("text above the code did not accept focus")
+	}
+	for _, theme := range []string{"light", "dark"} {
+		a.cfg.Theme = theme
+		a.applyTheme()
+		frame()
+		textBounds := w.items[0].editor.Bounds()
+		screenshot := host.Snapshot()
+		for dy := -2; dy <= 1; dy++ {
+			if got := screenshot.RGBAAt(int(textBounds.X+textBounds.W/2), int(textBounds.Y)+dy); got != ui.Light.Background {
+				t.Fatalf("text gained its own border when focused in %s theme: %v", theme, got)
+			}
+		}
+	}
+	var codeMenu fego.AccessNode
+	codeSlot := w.items[1].slot.Bounds()
+	for _, node := range host.nodes {
+		if node.Role == "text" && node.Label == "代码块" {
+			t.Fatal("the code block still has a title bar")
+		}
+		if node.Label == "更多" {
+			if float32(node.Bounds.Min.Y) < codeSlot.Y-1 || float32(node.Bounds.Max.Y) > codeSlot.Y+codeSlot.H+1 {
+				t.Fatal("text inside the content block has its own item menu")
+			}
+			codeMenu = node
+		}
+	}
+	a.Event(fego.Event{Kind: fego.AccessAction, AccessID: codeMenu.ID, Action: "press"})
+	frame()
+	if codeMenu.ID == 0 || host.node("复制").ID == 0 || host.node("删除").ID == 0 {
+		t.Fatalf("the code block is missing the internal copy/delete menu: %+v", codeMenu)
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+	frame()
+	var next fego.AccessNode
+	for _, node := range host.nodes {
+		if node.Role == "input" && node.Value == "后文" {
+			next = node
+			break
+		}
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: next.ID, Action: "setCaret", Text: "1"})
+	click("添加任务")
+	tail := &block.Items[2]
+	if len(c.page.Blocks) != 1 || len(block.Items) != 3 || len(tail.Objects) != 1 ||
+		tail.Text != "后\n"+string(tail.Objects[0].Token)+"文" || tail.Objects[0].Block.Kind != "task" || c.caret.offset != 3 {
+		t.Fatalf("the checkbox did not start a new line in the original block: %+v", tail)
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Enter", Alt: true})
+	frame()
+	if !tail.Objects[0].Block.Checked {
+		t.Fatal("the inline checkbox is not accessible from the caret")
+	}
+	host.SetClipboard("待办")
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "v", Control: true})
+	frame()
+	if tail.Text != "后\n"+string(tail.Objects[0].Token)+"待办文" {
+		t.Fatal("text paste did not follow the checkbox")
+	}
+	for i, run := range w.items[2].flow.runs {
+		if run.kind == "task" {
+			next := w.items[2].flow.runs[i+1]
+			if next.kind != "" || math.Abs(float64(run.y+run.height/2-next.y-next.height/2)) > .01 {
+				t.Fatal("the checkbox and its task text are vertically misaligned")
+			}
+		}
+	}
+	attachment := notebookBlock{Kind: "file", Text: strings.Repeat("report-", 12) + "backup.pdf", Asset: rand.Text(), Width: 280, Height: 90}
+	// Simulate returning from the file picker after frames have painted with the toolbar focused.
+	choose := func(button int, label string, asset notebookBlock) {
+		t.Helper()
+		var at notebookCaret
+		c.insertButtons[button].OnClick(func() { at = c.caret })
+		click(label)
+		if at.block != block.ID || at.item != tail.ID || !c.placeAttachment(asset, at) {
+			t.Fatalf("%s lost the insertion point: %+v", label, at)
+		}
+		frame()
+	}
+	choose(3, "添加附件", attachment)
+	if len(c.page.Blocks) != 1 || len(block.Items) != 3 || len(tail.Objects) != 2 ||
+		tail.Objects[1].Block.Asset != attachment.Asset {
+		t.Fatal("the file was not inserted into the text")
+	}
+	if err := writeNotebookFile(n.file, notebookFiles, attachment.Asset, []byte("test attachment")); err != nil {
+		t.Fatal(err)
+	}
+	frame()
+	picture := notebookBlock{Kind: "image", Asset: rand.Text(), Width: 120, Height: 84}
+	choose(2, "插入图片", picture)
+	if len(c.page.Blocks) != 1 || len(block.Items) != 3 || len(tail.Objects) != 3 ||
+		tail.Objects[2].Block.Asset != picture.Asset {
+		t.Fatal("the image was not inserted into the text")
+	}
+	frame()
+	orig := tail.Text
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Backspace"})
+	frame()
+	if strings.ContainsRune(tail.Text, tail.Objects[2].Token) || !strings.HasSuffix(tail.Text, "文") {
+		t.Fatal("backspace did not delete just the image")
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "z", Control: true})
+	frame()
+	if tail.Text != orig {
+		t.Fatal("undo did not recover the inline image")
+	}
+	c.flowSelect(utf8.RuneCountInString(tail.Text)-1, utf8.RuneCountInString(tail.Text)-1)
+	frame()
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Delete"})
+	frame()
+	if strings.ContainsRune(tail.Text, tail.Objects[2].Token) || !strings.HasSuffix(tail.Text, "文") {
+		t.Fatal("delete did not remove the image beside the caret")
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "z", Control: true})
+	frame()
+	img := image.NewRGBA(image.Rect(0, 0, 120, 60))
+	captionColor := color.RGBA{R: 102, G: 160, B: 224, A: 255}
+	draw.Draw(img, img.Bounds(), image.NewUniform(captionColor), image.Point{}, draw.Src)
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNotebookFile(n.file, notebookImages, picture.Asset, pngData.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	w = c.widgets[block.ID]
+	field := w.items[2]
+	field.flow.images = map[rune]image.Image{tail.Objects[2].Token: img}
+	field.richText.Refresh()
+	frame()
+	if len(field.flow.lines) != 2 ||
+		field.flow.caretRect(utf8.RuneCountInString(tail.Text)-1).X <= field.flow.caretRect(utf8.RuneCountInString(tail.Text)-2).X {
+		t.Fatal("media forced a new line before running out of width")
+	}
+	var pictureRun, attachmentRun notebookTextRun
+	for _, run := range field.flow.runs {
+		switch run.kind {
+		case "image":
+			pictureRun = run
+		case "file":
+			attachmentRun = run
+		}
+	}
+	anchor := field.richText.Bounds()
+	x, y = anchor.X+field.flow.left+attachmentRun.x+4, anchor.Y+field.flow.top+attachmentRun.y+4
+	tipX := int(x - 4 + attachmentRun.w/2)
+	tipY := int(y - 4 + attachmentRun.height + 10)
+	beforeTip := host.Snapshot().RGBAAt(tipX, tipY)
+	a.Event(fego.Event{Kind: fego.PointerMove, X: x, Y: y})
+	frame()
+	ink := color.RGBA(a.cfg.colorTheme().Text)
+	if got := host.Snapshot().RGBAAt(tipX, tipY); got != ink || got == beforeTip {
+		t.Fatalf("attachment tooltip did not paint just below the attachment: %v", got)
+	}
+	e := fego.Event{Kind: fego.PointerDown, Button: 1, X: x, Y: y}
+	a.Event(e)
+	e.Kind = fego.PointerUp
+	a.Event(e)
+	frame()
+	if host.node("下载").ID == 0 || host.node("删除").ID == 0 {
+		t.Fatal("the inline attachment does not open its actions")
+	}
+	a.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+	frame()
+	bounds := w.frame.Bounds()
+	for _, item := range w.items {
+		r := item.slot.Bounds()
+		if r.W <= 0 || r.H <= 0 || r.X <= bounds.X || r.X+r.W >= bounds.X+bounds.W ||
+			r.Y <= bounds.Y || r.Y+r.H >= bounds.Y+bounds.H {
+			t.Fatalf("item rendered outside the common outline: item %v frame %v", r, bounds)
+		}
+	}
+	screenshot := host.Snapshot()
+	if got := screenshot.RGBAAt(int(anchor.X+field.flow.left+pictureRun.x+8), int(anchor.Y+field.flow.top+pictureRun.y+8)); got != captionColor {
+		t.Fatalf("the image preview did not paint inside the common outline: %v", got)
+	}
+	block.Width = 180
+	c.layout()
+	frame()
+	if len(field.flow.lines) <= 2 {
+		t.Fatal("the inline objects did not wrap at a narrower width")
+	}
+	if !c.flush() {
+		t.Fatal(c.status.Text())
+	}
+	library, err := loadNotebookBackup(n.file)
+	if err != nil || !bytes.Equal(library.Files[attachment.Asset], []byte("test attachment")) {
+		t.Fatal("the backup omitted the inline file", err)
+	}
+	archive := filepath.Join(t.TempDir(), "note.ssnotes")
+	if err := writeNotebookArchive(n.file, archive); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), notebookIndex)
+	imported, err := readNotebookArchive(dest, archive)
+	if err != nil || len(imported.Notes) != 1 {
+		t.Fatal("the notebook did not import", err)
+	}
+	copy, err := readNotebookPage(dest, imported.Notes[0].ID)
+	if err != nil || len(copy.Blocks) != 1 || len(copy.Blocks[0].Items) != 3 ||
+		len(copy.Blocks[0].Items[2].Objects) != 3 || copy.Blocks[0].Items[2].Objects[1].Block.Asset == attachment.Asset {
+		t.Fatal("import did not retain the grouped items and remap the attachment", err)
+	}
+	if restored := copy.Blocks[0].Items[0].Formats; len(restored) != 1 || restored[0] != style {
+		t.Fatal("the archive lost the selected word's formatting")
+	}
+	if raw, err := readNotebookFile(notebookPath(dest, notebookFiles, copy.Blocks[0].Items[2].Objects[1].Block.Asset)); err != nil ||
+		!bytes.Equal(raw, []byte("test attachment")) {
+		t.Fatal("the imported inline file is missing", err)
+	}
+
+	c.insert(notebookBlock{Kind: "text", X: 490, Y: 24, Width: 260, Height: 112}, false)
+	frame()
+	var second fego.AccessNode
+	for _, node := range host.nodes {
+		if node.Role == "input" && node.Label == "内容块" && node.Value == "" {
+			second = node
+			break
+		}
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: second.ID, Action: "setCaret", Text: "0"})
+	frame()
+	click("加粗")
+	click("删除线")
+	click("字号")
+	click("28")
+	click("文字颜色")
+	click("#4F81BD")
+	if !c.formatStyle.Bold || !c.formatStyle.Strikethrough || c.formatSize.Text() != "28" || c.formatStyle.Color != notebookColorRGB|0x4F81BD {
+		t.Fatalf("the toolbar did not indicate the pending style: %+v", c.formatStyle)
+	}
+	a.Event(fego.Event{Kind: fego.Text, Text: "新 文字"})
+	frame()
+	if b := c.page.Blocks[1]; b.Text != "新 文字" || len(b.Formats) != 1 ||
+		b.Formats[0] != (notebookFormat{0, 4, notebookTextStyle{Size: 28, Color: notebookColorRGB | 0x4F81BD, Bold: true, Strikethrough: true}}) {
+		t.Fatalf("typing without a selection did not use the selected style: %+v", b)
+	}
+	styled := c.widgets[c.page.Blocks[1].ID]
+	flow, painted := &styled.flow, styled.richText.Bounds()
+	if len(flow.runs) != 1 || len(flow.x) < 3 {
+		t.Fatalf("the struck text did not paint as one run: %+v", flow.runs)
+	}
+	run := flow.runs[0]
+	strike := host.Snapshot().RGBAAt(int(painted.X+flow.left+(flow.x[1]+flow.x[2])/2),
+		int(painted.Y+flow.top+run.y+run.height*.58))
+	if strike.R > 200 || strike.B <= strike.R {
+		t.Fatalf("the strike did not extend through the middle of the text: %v", strike)
+	}
+	var other fego.AccessNode
+	for _, node := range host.nodes {
+		if node.Role == "input" && strings.HasSuffix(node.Value, "文") && strings.ContainsRune(node.Value, tail.Objects[0].Token) {
+			other = node
+			break
+		}
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: other.ID, Action: "setCaret", Text: "0"})
+	frame()
+	a.Event(fego.Event{Kind: fego.Text, Text: "普通"})
+	frame()
+	tail = &c.page.Blocks[0].Items[2]
+	if c.pending.item != "" || !strings.HasPrefix(tail.Text, "普通") || len(tail.Formats) != 0 {
+		t.Fatal("the previous content block's typing style leaked into another block")
+	}
+
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: second.ID, Action: "setCaret", Text: "4"})
+	frame()
+	click("编号库")
+	click("a.    b.    c.")
+	press := func(key string) {
+		a.Event(fego.Event{Kind: fego.KeyDown, Key: key})
+		frame()
+	}
+	typeText := func(value string) {
+		a.Event(fego.Event{Kind: fego.Text, Text: value})
+		frame()
+	}
+	press("Enter")
+	typeText("第二项")
+	press("Enter")
+	copyBody := func() string {
+		return a.filterNotebookClipboard(styled.editor.Text(), true)
+	}
+	if got := copyBody(); got != "a. 新 文字\nb. 第二项\nc. " {
+		t.Fatalf("numbering did not advance after Enter: %q", got)
+	}
+	press("Backspace")
+	typeText("正文")
+	press("Enter")
+	if got := copyBody(); got != "a. 新 文字\nb. 第二项\n正文\n" {
+		t.Fatalf("Backspace on the empty item did not stop numbering: %q", got)
+	}
+	click("项目符号库")
+	click("○")
+	typeText("第一项")
+	press("Enter")
+	typeText("第二项")
+	press("Enter")
+	press("Backspace")
+	if got := copyBody(); got != "a. 新 文字\nb. 第二项\n正文\n○ 第一项\n○ 第二项\n" {
+		t.Fatalf("the selected bullet did not continue and stop: %q", got)
+	}
+	lineAdvance := func() float32 {
+		return styled.flow.lines[1].y - styled.flow.lines[0].y
+	}
+	baseline := lineAdvance()
+	click("行距")
+	for _, label := range []string{"默认", "1", "1.15", "1.5", "2", "2.5", "3"} {
+		if host.node(label).ID == 0 {
+			t.Fatalf("line spacing menu is missing %q", label)
+		}
+	}
+	click("2")
+	if got := lineAdvance(); math.Abs(float64(got-2*baseline)) > .01 || c.page.Blocks[1].LineSpacing != 200 {
+		t.Fatalf("double spacing advanced by %v from a baseline of %v", got, baseline)
+	}
+	if !c.flush() {
+		t.Fatal(c.status.Text())
+	}
+	persisted, err := readNotebookPage(n.file, c.id)
+	if err != nil || len(persisted.Blocks) != 2 {
+		t.Fatalf("the page did not save the new list: %v", err)
+	}
+	savedList := persisted.Blocks[1]
+	if got := notebookPlainText(savedList.Text, "", savedList.inlineLabels()); got != copyBody() || savedList.LineSpacing != 200 {
+		t.Fatalf("the page lost its list or line spacing after saving: %q, %v", got, savedList.LineSpacing)
+	}
+	click("行距")
+	click("默认")
+	if lineAdvance() != baseline || c.page.Blocks[1].LineSpacing != 0 {
+		t.Fatal("resetting line spacing did not restore the original line positions")
+	}
+}
+
+func TestNotebookFontSizeBadge(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.75, 2} {
+		a := &workspace{}
+		c := &notebookCanvas{n: &notesView{a: a}, page: notebookPage{
+			Blocks: []notebookBlock{{ID: "block", Kind: "text", Text: "笔记"}},
+		}}
+		c.caret = notebookCaret{block: "block", item: "block", text: "笔记"}
+		doc := ui.View(c.selectionTools())
+		host := &historyTestHost{Tester: &ui.Tester{Document: doc, Width: int(300 * scale), Height: int(100 * scale), Scale: scale}}
+		view := doc.Mount(host)
+		paint := func() { view.Event(fego.Event{Kind: fego.Paint}) }
+		paint()
+		button := host.node("字号").Bounds
+		if button.Empty() || host.node("14").ID != 0 {
+			t.Errorf("scale %g: the default size should only show the icon", scale)
+		}
+		c.pending = notebookTypingStyle{item: "block", style: notebookTextStyle{Size: 24}}
+		c.updateSelectionTools()
+		paint()
+		badge := host.node("24").Bounds
+		if badge.Empty() || !badge.In(button) || badge.Min.Y < button.Min.Y+button.Dy()/2 || badge.Dy() < int(12*scale) {
+			t.Errorf("scale %g: the size is clipped or misplaced: badge %v button %v", scale, badge, button)
+		}
+		c.pending.clear()
+		c.updateSelectionTools()
+		paint()
+		if host.node("24").ID != 0 || host.node("字号").Bounds != button {
+			t.Errorf("scale %g: returning to the default size did not hide the value in place", scale)
+		}
+		view.Close()
+	}
+}
+
+func TestNotebookTextStyleTracksEdits(t *testing.T) {
+	style := notebookTextStyle{Size: 24, Color: 2, Bold: true}
+	block := notebookBlock{Text: "甲乙丙丁", Formats: []notebookFormat{{1, 3, style}}}
+	block.replaceText("甲新乙丙丁", nil)
+	if len(block.Formats) != 1 || block.Formats[0] != (notebookFormat{2, 4, style}) {
+		t.Fatalf("inserting before the range did not move the style: %+v", block.Formats)
+	}
+	block.replaceText("甲新乙字丙丁", nil)
+	if len(block.Formats) != 1 || block.Formats[0] != (notebookFormat{2, 5, style}) {
+		t.Fatalf("inserting within the range did not inherit its style: %+v", block.Formats)
+	}
+	block.replaceText("甲新丁", nil)
+	if len(block.Formats) != 0 {
+		t.Fatalf("deleting the selection left its style behind: %+v", block.Formats)
+	}
+}
+
+func TestNotebookCombinesLegacyMediaInExistingNotes(t *testing.T) {
+	item := func(kind, text string) notebookBlock {
+		return notebookBlock{ID: rand.Text(), Kind: kind, Text: text, Width: 280, Height: 112}
+	}
+	asset := item("file", "report.pdf")
+	asset.Asset = rand.Text()
+	task := item("task", "任务")
+	task.Checked = true
+	group := item("group", "")
+	group.Items = []notebookBlock{item("text", "前"), asset, item("text", "后"), item("code", "echo"), task}
+	page := notebookPage{Blocks: []notebookBlock{group}}
+	page.combineInlineRows()
+	parts := page.Blocks[0].Items
+	if len(parts) != 3 || parts[0].Text != "前"+string(notebookObjectFirst)+"后" ||
+		parts[0].Objects[0].Block.Asset != asset.Asset || parts[1].Text != "echo" ||
+		parts[2].Text != string(notebookObjectFirst)+"任务" || !parts[2].Objects[0].Block.Checked {
+		t.Fatalf("opening the old page changed its content: %+v", parts)
+	}
+	if err := page.saved().validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionNotebookOpensWritableBody(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: "dark"}}
 	a.build()
 	file := filepath.Join(t.TempDir(), notebookIndex)
 	n := &notesView{a: a, file: file, folded: map[string]bool{}}
@@ -667,6 +1601,15 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 		}
 		e := fego.Event{Kind: fego.PointerDown, Button: 1, X: float32(node.Bounds.Min.X + node.Bounds.Dx()/2), Y: float32(node.Bounds.Min.Y + node.Bounds.Dy()/2)}
 		a.Event(e)
+		frame()
+		e.Kind = fego.PointerUp
+		a.Event(e)
+		frame()
+	}
+	clickCanvas := func(dy float32) {
+		r := n.compact.layer.Bounds()
+		e := fego.Event{Kind: fego.PointerDown, Button: 1, X: r.X + 20, Y: r.Y + dy}
+		a.Event(e)
 		e.Kind = fego.PointerUp
 		a.Event(e)
 		frame()
@@ -677,6 +1620,10 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	terminal.mouse = term.MouseButtonLeft
 	a.Event(fego.Event{Kind: fego.PointerCancel})
 	click(host.node("打开笔记：" + title))
+	paper := n.compact.layer.Bounds()
+	if got := host.Snapshot().RGBAAt(int(paper.X+5), int(paper.Y+5)); got != ui.Light.Background {
+		t.Fatalf("dark theme changed the session notebook paper: %v", got)
+	}
 	body := host.node("内容块")
 	if host.node("在笔记本中打开页面").ID != 0 {
 		t.Fatal("the right editor still offers a modal editing entry point")
@@ -691,15 +1638,35 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	if n.compact.draft != nil || host.node("内容块").ID != 0 || !host.node("页面名称").Focused {
 		t.Fatal("clicking the title did not dismiss the blank sidebar editor")
 	}
-	click(host.node("添加文本框"))
+	clickCanvas(22)
 	if host.node("内容块").ID == 0 || !host.node("内容块").Focused {
 		t.Fatal("the sidebar could not reopen an editor after dismissing the blank one")
 	}
 	a.Event(fego.Event{Kind: fego.TextPreedit, Text: "ji lu", Start: 5})
 	a.Event(fego.Event{Kind: fego.Text, Text: "记录"})
 	frame()
-	if host.node("内容块").Value != "记录" {
+	body = host.node("内容块")
+	if body.Value != "记录" {
 		t.Fatal("the terminal intercepted the note body")
+	}
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: body.ID, Action: "setSelection", Text: "0:1"})
+	frame()
+	w := n.compact.widgets[n.compact.page.Blocks[0].ID]
+	if len(w.flow.runs) != 1 || w.flow.runs[0].text != "记录" || w.flow.runs[0].ink != ui.Light.Text {
+		t.Fatalf("editing on light paper did not retain dark text: %+v", w.flow.runs)
+	}
+	field, f := w.richText.Bounds(), &w.flow
+	screenshot := host.Snapshot()
+	selection := screenshot.RGBAAt(int(field.X+f.left+1), int(field.Y+f.top+1))
+	if selection.R < 180 || selection.R >= 255 {
+		t.Fatalf("selection on white paper lost contrast: %v", selection)
+	}
+	for _, x := range []int{int(field.X) + 2, int(field.X+field.W) - 3} {
+		for _, y := range []int{int(field.Y) + 2, int(field.Y+field.H) - 3} {
+			if got := screenshot.RGBAAt(x, y); got.R >= 240 {
+				t.Errorf("editing in dark theme erased the rounded border at %d,%d: %v", x, y, got)
+			}
+		}
 	}
 	click(host.node("页面名称"))
 	a.Event(fego.Event{Kind: fego.KeyDown, Key: "a", Control: true})
@@ -707,7 +1674,7 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	frame()
 	click(host.node("返回笔记列表"))
 	click(host.node("打开笔记：部署"))
-	click(host.node("添加文本框"))
+	clickCanvas(138)
 	existing := host.node("内容块")
 	click(existing)
 	if n.compact.draft != nil || !host.node("内容块").Focused || host.node("内容块").ID != existing.ID {
@@ -716,6 +1683,13 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	a.Event(fego.Event{Kind: fego.KeyDown, Key: "End"})
 	a.Event(fego.Event{Kind: fego.Text, Text: "已更新"})
 	frame()
+	click(host.node("添加任务"))
+	a.Event(fego.Event{Kind: fego.Text, Text: "备注"})
+	frame()
+	task := host.node("内容块")
+	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: task.ID, Action: "setSelection", Text: "7:8"})
+	frame()
+	click(host.node("加粗"))
 	click(host.node("缩小画布"))
 	if n.compact.zoom >= 1 || n.compact.zoomTag.Text() != "83%" {
 		t.Fatal("the right zoom-out button did not update the canvas")
@@ -731,10 +1705,29 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	if c := n.compact; c.zoom != 1 || c.x != 0 || c.y != 0 || a.doc.OverlayOpen() {
 		t.Fatal("the right reset button did not restore the canvas origin and original scale")
 	}
+	a.preferredNoteWidth = minSessionNoteWidth
+	a.updateSessionNoteWidth()
+	frame()
+	panel, spacing := a.noteLayer.Bounds(), host.node("行距").Bounds
+	if spacing.Empty() || spacing.Max.X > int(panel.X+panel.W) || n.compact.formatColumns >= len(n.compact.formatButtons) {
+		t.Fatalf("the formatting toolbar did not wrap inside the compact pane: %v, %v", panel, spacing)
+	}
+	click(host.node("绘图"))
+	r = n.compact.layer.Bounds()
+	a.Event(fego.Event{Kind: fego.PointerDown, Button: 1, X: r.X + 40, Y: r.Y + 100})
+	a.Event(fego.Event{Kind: fego.PointerUp, Button: 1, X: r.X + 80, Y: r.Y + 100})
+	frame()
+	if len(n.compact.page.Ink) != 1 {
+		t.Fatal("the right note pane did not accept a stroke")
+	}
 	click(host.node("关闭笔记"))
 	p, err := readNotebookPage(file, page)
-	if err != nil || len(p.Blocks) != 1 || p.Blocks[0].Text != "记录已更新" {
+	if err != nil || len(p.Ink) != 1 || len(p.Blocks) != 1 || len(p.Blocks[0].Objects) != 1 ||
+		p.Blocks[0].Text != "记录已更新\n"+string(p.Blocks[0].Objects[0].Token)+"备注" || p.Blocks[0].Objects[0].Block.Kind != "task" {
 		t.Fatalf("editing the linked note did not persist: %+v, %v", p, err)
+	}
+	if formats := p.Blocks[0].Formats; len(formats) != 1 || formats[0].Start != 7 || formats[0].End != 8 || !formats[0].Bold {
+		t.Fatalf("editing the linked note did not save its selected style: %+v", formats)
 	}
 	if a.uiTyping || !host.Editing || !a.sessionWantsTextInput() {
 		t.Fatal("closing notes did not return native input to the terminal")

@@ -32,11 +32,15 @@ func (a *workspace) applyPreferences(s Settings) {
 	oldDisplay.Completion = s.Terminal.Completion
 	displayChanged := oldDisplay != s.Terminal
 	cursorChanged := a.cfg.Terminal.CursorBlink != s.Terminal.CursorBlink
+	presetChanged := a.cfg.WindowPreset != s.WindowPreset
 	if a.cfg.activeSync() != s.activeSync() {
 		a.syncStatus = ""
 		a.nextSync = time.Time{}
 	}
 	a.cfg = s
+	if presetChanged && a.bar != nil {
+		a.refreshTabs()
+	}
 	if !s.Terminal.Completion {
 		for _, tab := range a.tabs {
 			if tab.term != nil && tab.term.completion != nil {
@@ -266,16 +270,18 @@ func (a *workspace) generalSettings() {
 		}
 		gpu.SetChecked(a.w.GPUActive())
 	})
-	window, fitWindow := settingsPair(settingControl("window", startupLabel, startup),
-		settingControl("chip", gpuLabel, gpu), 54, 18)
-	windowRows := []*ui.Element{window}
+	windowRows := []*ui.Element{
+		settingsRow("window", startupLabel, startup),
+		settingsRow("chip", gpuLabel, gpu),
+		a.windowSizesRow(),
+	}
 	if runtime.GOOS == "linux" {
 		windowRows = append(windowRows, a.displayBackendRow())
 	}
 
 	updates, refreshUpdate := a.appUpdateSection()
 	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(windowRows...)), updates)
-	a.preferences.pairLayouts = []func(){layout, fitWindow}
+	a.preferences.pairLayouts = []func(){layout}
 	a.preferences.refreshUpdate = refreshUpdate
 }
 
@@ -284,6 +290,7 @@ func (a *workspace) resetGeneralSettings() {
 	next := previous
 	next.Language, next.Theme, next.StartupWindow, next.Display = "", "", "", ""
 	next.GPU, next.AutoCheckUpdates, next.Maximized = false, false, nil
+	next.WindowSizes, next.WindowPreset = nil, windowSize{}
 	if !a.savePreferences(next) {
 		return
 	}
@@ -318,7 +325,7 @@ func (a *workspace) refreshLanguage() {
 // displayBackendRow chooses the Linux window system, applied at the next start.
 func (a *workspace) displayBackendRow() *ui.Element {
 	backends := []string{"", "wayland", "x11"}
-	label := a.tr("显示后端")
+	label := a.tr("窗口系统")
 	selected := func() int { return max(0, slices.Index(backends, a.cfg.Display)) }
 	display := ui.Select(a.trOptions([]string{"自动", "Wayland", "X11"}), selected()).Width(150).Label(label)
 	display.OnSelect(func(i int) {
@@ -333,11 +340,7 @@ func (a *workspace) displayBackendRow() *ui.Element {
 		}
 		a.confirmRestart()
 	})
-	current := "X11"
-	if a.nativeWayland() {
-		current = "Wayland"
-	}
-	return settingsRow("window", label, ui.Text(a.trf("当前：%s", current)).Muted().FontSize(13), display)
+	return settingsRow("window", label, display)
 }
 
 func (a *workspace) settings() {

@@ -69,7 +69,7 @@ func (a *workspace) handleAppUpdateProgressPointer(event fego.Event) bool {
 	if a.active != nil && a.page == "" && a.active.remote != nil && a.active.remote.buttons != 0 && !p.pressed {
 		return false
 	}
-	_, _, scale := a.w.Size()
+	scale := a.contentScale()
 	if !p.pressed && !image.Pt(int(event.X), int(event.Y)).In(p.bounds(scale)) {
 		return false
 	}

@@ -85,10 +85,7 @@ func (a *workspace) handleTabPointer(e fego.Event) bool {
 	if a.tabEdit != nil || len(a.tabStrip) == 0 || a.page == "" && a.active != nil && a.active.remote != nil && a.hideBars {
 		return false
 	}
-	_, _, scale := a.w.Size()
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := a.contentScale()
 	x, y := e.X/scale, e.Y/scale
 
 	if contextClick && (e.Kind == fego.PointerDown || e.Kind == fego.PointerUp) {

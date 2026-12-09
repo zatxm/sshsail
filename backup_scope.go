@@ -130,7 +130,7 @@ func copyBackupDeviceSettings(records, source portableRecords) error {
 	if source[key] != nil && json.Unmarshal(source[key], &local) != nil {
 		return errors.New("备份包含无效记录")
 	}
-	for _, name := range []string{"StartupWindow", "Maximized", "GPU", "Display", "AutoCheckUpdates"} {
+	for _, name := range []string{"StartupWindow", "WindowSizes", "WindowPreset", "Maximized", "GPU", "Display", "AutoCheckUpdates"} {
 		if value, ok := local[name]; ok {
 			fields[name] = value
 		} else {

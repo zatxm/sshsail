@@ -227,7 +227,7 @@ func (a *workspace) handlePanelResize(e fego.Event) bool {
 	if e.Kind != fego.PointerMove && e.Kind != fego.PointerDown && e.Kind != fego.PointerUp {
 		return false
 	}
-	_, _, scale := a.w.Size()
+	scale := a.contentScale()
 	r := a.hostPanel.Bounds()
 	x, y := e.X/scale-r.X, e.Y/scale-r.Y
 	edge := x >= r.W-dividerHitWidth && x < r.W && y >= 0 && y < r.H

@@ -683,7 +683,7 @@ func (a *workspace) completionPointer(e fego.Event) bool {
 	default:
 		return false
 	}
-	_, _, scale := a.w.Size()
+	scale := a.contentScale()
 	r := a.completionCard.Bounds()
 	x, y := e.X/scale, e.Y/scale
 	if x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {

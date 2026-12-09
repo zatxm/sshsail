@@ -59,7 +59,7 @@ func readNotebookFileLimit(path string, limit int) ([]byte, error) {
 	return data, err
 }
 
-func (c *notebookCanvas) importFile(path string, picture bool) {
+func (c *notebookCanvas) importFile(path string, picture bool, at notebookCaret) {
 	if c.closed || c.importing {
 		return
 	}
@@ -79,13 +79,13 @@ func (c *notebookCanvas) importFile(path string, picture bool) {
 	case info.Size() > notebookCloudAttachmentLimit:
 		c.message(a.tr(errNotebookAttachmentTooLarge.Error()))
 	case info.Size() > notebookLocalAttachmentLimit:
-		c.confirmCloudAttachment(name, read)
+		c.confirmCloudAttachment(name, read, at)
 	default:
-		c.importAttachment(name, picture, read)
+		c.importAttachment(name, picture, read, at)
 	}
 }
 
-func (c *notebookCanvas) importAttachment(name string, picture bool, read func(context.Context) ([]byte, error)) {
+func (c *notebookCanvas) importAttachment(name string, picture bool, read func(context.Context) ([]byte, error), at notebookCaret) {
 	if c.closed || c.importing {
 		return
 	}
@@ -94,7 +94,7 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 		c.message(a.tr("无效的附件文件名"))
 		return
 	}
-	if len(c.page.Blocks) >= 2000 {
+	if c.page.blockCount() >= notebookMaxBlocks {
 		c.message(a.tr("页面内容块已达上限"))
 		return
 	}
@@ -113,7 +113,7 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 				if !c.closed {
 					c.confirmCloudAttachment(name, func(context.Context) ([]byte, error) {
 						return raw, nil
-					})
+					}, at)
 				}
 			})
 			return
@@ -140,36 +140,31 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 				}
 				return
 			}
-			if c.closed || !c.placeAttachment(b) {
+			if c.closed || !c.placeAttachment(b, at) {
 				_ = os.Remove(notebookPath(c.n.file, dir, b.Asset))
 			}
 		})
 	}()
 }
 
-func (c *notebookCanvas) placeAttachment(b notebookBlock) bool {
-	x, y := c.nextPosition()
-	b.X, b.Y = int(x), int(y)
-	if !c.compact {
-		c.y = max(0, y-20)
-	}
-	return c.insert(b, false)
+func (c *notebookCanvas) placeAttachment(b notebookBlock, at notebookCaret) bool {
+	return c.insertObject(at, b)
 }
 
-func (c *notebookCanvas) pickAttachment() {
+func (c *notebookCanvas) pickAttachment(at notebookCaret) {
 	a := c.n.a
 	a.filePicker(a.tr("添加附件"), a.tr("打开"), "", false, func(path string) {
-		c.importFile(path, false)
+		c.importFile(path, false, at)
 	})
 }
 
-func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.Context) ([]byte, error)) {
+func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.Context) ([]byte, error), at notebookCaret) {
 	a := c.n.a
 	if !validNotebookFilename(name) {
 		c.message(a.tr("无效的附件文件名"))
 		return
 	}
-	if len(c.page.Blocks) >= 2000 {
+	if c.page.blockCount() >= notebookMaxBlocks {
 		c.message(a.tr("页面内容块已达上限"))
 		return
 	}
@@ -205,7 +200,7 @@ func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.C
 					return
 				}
 				a.doc.CloseDialog()
-				c.placeAttachment(b)
+				c.placeAttachment(b, at)
 			})
 		}()
 	})

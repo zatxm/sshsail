@@ -231,6 +231,8 @@ type Settings struct {
 	Language       string                 `json:",omitempty"`
 	Shortcuts      map[string]shortcutKey `json:",omitempty"`
 	StartupWindow  string                 `json:",omitempty"`
+	WindowSizes    []windowSize           `json:",omitzero"`
+	WindowPreset   windowSize             `json:",omitzero"`
 	Maximized      *bool                  `json:",omitempty"`
 
 	AutoCheckUpdates bool `json:",omitempty"`
@@ -270,6 +272,7 @@ func loadSettings() (Settings, error) {
 	if err = json.Unmarshal(b, &s); err != nil {
 		return s, fmt.Errorf("读取设置失败：%w", err)
 	}
+	s.normalizeWindowPresets()
 	s.normalizeHostGroups()
 	for _, h := range s.Hosts {
 		if err = h.validateStored(); err != nil {

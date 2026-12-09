@@ -360,10 +360,7 @@ func (a *workspace) handleNoteResize(e fego.Event) bool {
 		terminal != nil && (terminal.dragging || terminal.mouse != term.MouseButtonNone)) {
 		return false
 	}
-	_, _, scale := a.w.Size()
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := a.contentScale()
 	r := a.noteLayer.Bounds()
 	x, y := e.X/scale, e.Y/scale
 	edge := x >= r.X && x < r.X+dividerHitWidth && y >= r.Y && y < r.Y+r.H
@@ -422,10 +419,7 @@ func (a *workspace) handleNoteLayerPointer(e fego.Event) bool {
 	if t != nil && (t.dragging || t.mouse != term.MouseButtonNone) {
 		return false
 	}
-	_, _, scale := a.w.Size()
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := a.contentScale()
 	r := a.noteLayer.Bounds()
 	x, y := e.X/scale, e.Y/scale
 	var canvas *notebookCanvas

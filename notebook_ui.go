@@ -157,6 +157,7 @@ func (n *notesView) chooseNotebookPage(id string) {
 	previousSection := window.section
 	n.restore(id)
 	window.title = nil
+	window.page.Background(ui.Color{})
 	if n.base.ID == "" || !n.base.Canvas {
 		window.page.Children(ui.Box(ui.WrappedText(a.tr("新建或选择一个页面")).Muted()).Center().Fill().Grow(1))
 		n.renderNotebookSidebar()
@@ -177,7 +178,9 @@ func (n *notesView) chooseNotebookPage(id string) {
 	rename := ui.Row(title, iconButton("file-link", a.tr("关联主机或分组"), n.associate),
 		iconButton("folder-move", a.tr("移动页面"), n.moveNote),
 		iconButton("trash", a.tr("删除"), n.remove)).Gap(5).FillWidth()
+	canvas.pageArea = window.page
 	window.page.Children(rename, canvas.content().Grow(1))
+	canvas.paintPageColor()
 	if window.section != previousSection || !slices.Contains(window.pageIDs, id) {
 		n.renderNotebookSidebar()
 	} else {
@@ -411,7 +414,9 @@ func (n *notesView) openCompactCanvas(note libraryNote) {
 	n.restore(note.ID)
 	title := ui.TextInput(note.Title).Label(a.tr("页面名称")).Placeholder(a.tr("页面名称")).FillWidth().
 		OnChange(func(value string) { n.draft.Title = value; n.changed() })
-	a.showSessionNotePanel(ui.Column(title, c.content().Grow(1)).Fill().Gap(6))
+	c.pageArea = ui.Column(title, c.content().Grow(1)).Fill().Gap(6)
+	a.showSessionNotePanel(c.pageArea)
+	c.paintPageColor()
 	if len(c.page.Blocks) == 0 {
 		c.insert(notebookBlock{Kind: "text", X: 20, Y: 20, Width: 280, Height: 112}, true)
 	} else {
@@ -486,19 +491,23 @@ func (n *notesView) notebookEvent(e fego.Event) bool {
 func (a *workspace) layoutNotebook() {
 	if n := a.notes; n != nil {
 		if n.canvas != nil && a.currentDialog() == n.dialog {
+			n.canvas.layoutPopup()
 			if n.canvas.lastViewport != n.canvas.layer.Bounds() {
 				n.canvas.layout()
 			}
 			n.canvas.fitTextBlocks()
 			n.canvas.focusEditor()
+			n.canvas.loadVisibleThumbnail()
 		}
 		if c := n.compact; c != nil && a.noteOwner != nil && !a.doc.OverlayOpen() {
 			c.layoutCompactToolbar()
+			c.layoutPopup()
 			if c.lastViewport != c.layer.Bounds() {
 				c.layout()
 			}
 			c.fitTextBlocks()
 			c.focusEditor()
+			c.loadVisibleThumbnail()
 		}
 	}
 }

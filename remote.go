@@ -72,7 +72,7 @@ func (a *workspace) openRemote(p Profile) {
 	r.connecting = ui.WrappedText(a.trf("正在连接%s…", p.Address)).Muted().FillWidth()
 	r.panel = page(p.Name, r.connecting)
 	a.add(t)
-	_, _, scale := a.w.Size()
+	scale := a.contentScale()
 	view := remotePixelBounds(a.body.Bounds(), scale)
 	address := net.JoinHostPort(p.Address, strconv.Itoa(p.Port))
 	opts := ds.Options{Username: p.User, ColorDepth: p.ColorDepth, Encoding: ds.Encoding(p.PixelEncoding), Clipboard: p.Clipboard, Console: p.Console, Audio: p.Audio, LegacyTLS: p.LegacyTLS, StandardSecurity: p.StandardSecurity, Encrypted: p.JumpHost != "" || p.Jump != "", Width: view.Dx(), Height: view.Dy(), Scale: scale, Notify: r.notify}

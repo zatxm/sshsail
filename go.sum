@@ -53,6 +53,8 @@ github.com/zatxm/fego/v26 v26.1207.194900 h1:OX6oC/pP94PnmmbvJS5LsDzixNCGCDTtf2B
 github.com/zatxm/fego/v26 v26.1207.194900/go.mod h1:EngWoBo2Qvjb1v0cz/bwGtc8UMi8bmG0Uw+e3XFPw5A=
 github.com/zatxm/fego/v26 v26.1208.104004 h1:a+437e2SXED1B/isAMNCQincFucdDry1X2P7mffChpU=
 github.com/zatxm/fego/v26 v26.1208.104004/go.mod h1:EngWoBo2Qvjb1v0cz/bwGtc8UMi8bmG0Uw+e3XFPw5A=
+github.com/zatxm/fego/v26 v26.1209.135441 h1:1jOkeAdfTeEYCkcCT6vXlMgACfzpeO99E2pnwUAV7aw=
+github.com/zatxm/fego/v26 v26.1209.135441/go.mod h1:EngWoBo2Qvjb1v0cz/bwGtc8UMi8bmG0Uw+e3XFPw5A=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
 go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE=
 go.uber.org/multierr v1.10.0 h1:S0h4aNzvfcFsC3dRF1jLoaov7oRaKqRGC/pUEJ2yvPQ=

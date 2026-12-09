@@ -13,16 +13,20 @@ func glyph(name string) *ui.Element {
 	return sizedGlyph(name, 20)
 }
 
-func sizedGlyph(name string, size float32) *ui.Element {
+func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 	scale := size / 20
 	return ui.Canvas(size, size, func(p *ui.Painter) {
+		theme := p.Theme()
+		if len(palette) > 0 {
+			theme = *palette[0]
+		}
 		tone := func(c ui.Color) ui.Color {
 			if p.Disabled() {
 				c.A = 80
 			}
 			return c
 		}
-		ink := tone(p.Theme().Muted)
+		ink := tone(theme.Muted)
 		// Strokes share one path so joins and arcs are rasterized as a whole.
 		stroke := iconPaths.Get().(*ui.Path)
 		stroke.Reset()
@@ -173,7 +177,7 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			line(14.5, 8.5, 18.3, 4.7)
 			path(6.1, 14.7, 3.5, 17.3, 1.5, 17.3)
 		case "keychain":
-			ink = tone(p.Theme().Text)
+			ink = tone(theme.Text)
 			path(10, 8, 9.2, 6.4, 7.8, 5.3, 6, 4.9, 4.2, 5.3, 2.8, 6.5, 2, 8.3,
 				2, 10.7, 2.8, 12.4, 4.2, 13.6, 6, 14, 7.8, 13.6, 9.2, 12.5, 10, 11,
 				12, 11, 12, 13.4, 14, 13.4, 14, 11, 16, 11, 16, 12.5, 18, 12.5, 18, 8, 10, 8)
@@ -239,7 +243,7 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			line(10, 12, 10, 2)
 			path(6, 6, 10, 2, 14, 6)
 		case "forget-login":
-			ink = tone(p.Theme().Danger)
+			ink = tone(theme.Danger)
 			path(3, 11, 11, 3, 17, 9, 9, 17, 7, 17, 3, 13, 3, 11)
 			line(7, 8, 13, 14)
 			line(10, 17, 18, 17)
@@ -260,15 +264,15 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(16, 2, 10, 11, 14, 11, 12, 18, 19, 8, 15, 8, 16, 2)
 		case "record":
 			circle(10, 10, 7.2, ink)
-			circle(10, 10, 5.7, p.Theme().Sidebar)
+			circle(10, 10, 5.7, theme.Sidebar)
 			if name == "record" {
-				ink = tone(p.Theme().Danger)
+				ink = tone(theme.Danger)
 			}
 			circle(10, 10, 3.4, ink)
 		case "recording-dot":
-			circle(10, 10, 4.5, tone(p.Theme().Danger))
+			circle(10, 10, 4.5, tone(theme.Danger))
 		case "stop-recording":
-			roundRect(4, 4, 12, 12, 2, tone(p.Theme().Danger))
+			roundRect(4, 4, 12, 12, 2, tone(theme.Danger))
 		case "playback":
 			path(2, 4, 18, 4, 18, 16, 2, 16, 2, 4)
 			path(8, 7, 13, 10, 8, 13, 8, 7)
@@ -316,6 +320,38 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			path(8, 12, 6, 14, 4, 14, 2, 12, 2, 10, 6, 6, 8, 6)
 			path(12, 8, 14, 6, 16, 6, 18, 8, 18, 10, 14, 14, 12, 14)
 			line(7, 13, 13, 7)
+		case "symbols":
+			p.Label("Ω", 2*scale, -1*scale, 17*scale, ink, false)
+		case "emoji":
+			ring(10, 10, 7.6)
+			circle(7.2, 8.2, .8, ink)
+			circle(12.8, 8.2, .8, ink)
+			path(6.2, 11.5, 8, 13.5, 10, 14, 12, 13.5, 13.8, 11.5)
+		case "page-color":
+			path(4, 2.8, 12.5, 2.8, 16.5, 6.8, 16.5, 17.2, 4, 17.2, 4, 2.8)
+			path(12.3, 2.8, 12.3, 6.9, 16.5, 6.9)
+			line(7, 10, 13.6, 10)
+			line(7, 13.5, 13.6, 13.5)
+		case "ink-pen", "ink-marker":
+			path(2.5, 17.5, 4.3, 12, 12.8, 3.5, 16.5, 7.2, 8, 15.7, 2.5, 17.5)
+			if name == "ink-marker" {
+				path(2.5, 17.5, 6, 17.5, 8, 15.7, 4.3, 12)
+			} else {
+				line(4.3, 12, 8, 15.7)
+			}
+		case "ink-eraser":
+			path(3, 12, 11.6, 3.4, 17, 8.8, 9.7, 16.1, 7.2, 16.1, 3, 12)
+			line(6.7, 8.3, 12, 13.7)
+		case "ink-width":
+			roundRect(3, 4, 14, 1, 0, ink)
+			roundRect(3, 8, 14, 2, 0, ink)
+			roundRect(3, 13, 14, 3, 0, ink)
+		case "ink-undo":
+			path(7, 4, 3, 8, 7, 12)
+			path(3, 8, 12, 8, 15.7, 9.8, 16.8, 13, 15, 16, 11.5, 16.7)
+		case "ink-redo":
+			path(13, 4, 17, 8, 13, 12)
+			path(17, 8, 8, 8, 4.3, 9.8, 3.2, 13, 5, 16, 8.5, 16.7)
 		case "refresh":
 			arc(10, 10, 7, 25, 315)
 			to(17, 8)
@@ -501,7 +537,7 @@ func sizedGlyph(name string, size float32) *ui.Element {
 			line(6, 12, 4, 16)
 			line(9, 13, 7, 17)
 		case "trash":
-			ink = tone(p.Theme().Danger)
+			ink = tone(theme.Danger)
 			line(3, 5, 17, 5)
 			path(7, 5, 7, 3, 13, 3, 13, 5)
 			path(5, 5, 6, 17, 14, 17, 15, 5)
@@ -518,8 +554,8 @@ func iconButton(id, label string, fn func()) *ui.Element {
 	return sizedIconButton(id, label, 20, fn)
 }
 
-func sizedIconButton(id, label string, size float32, fn func()) *ui.Element {
-	button := ui.Box(sizedGlyph(id, size)).Size(34, 34).Center().Radius(7).Label(label).OnClick(fn)
+func sizedIconButton(id, label string, size float32, fn func(), palette ...*ui.Theme) *ui.Element {
+	button := ui.Box(sizedGlyph(id, size, palette...)).Size(34, 34).Center().Radius(7).Label(label).OnClick(fn)
 	if id != "trash" && id != "close" && id != "more" {
 		button.Tooltip(label)
 	}

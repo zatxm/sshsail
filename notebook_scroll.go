@@ -22,9 +22,15 @@ func (c *notebookCanvas) layoutNoteViewport(viewport ui.Rect, initial bool) {
 	if c.draft != nil {
 		include(*c.draft)
 	}
+	for _, stroke := range c.page.Ink {
+		b, pad := stroke.bounds, stroke.Width/2
+		top = min(top, b.Y-pad)
+		c.pageRight = max(c.pageRight, b.X+b.W+pad+16)
+		c.pageBottom = max(c.pageBottom, b.Y+b.H+pad+16)
+	}
 	// Keep the view fixed under the pointer while a block is being moved or resized.
-	contracted := c.pageRight < previousRight && c.drag.id == ""
-	initialFit := initial && len(c.page.Blocks) > 0
+	contracted := c.pageRight < previousRight && c.drag.id == "" && (c.drawing == nil || !c.drawing.mode)
+	initialFit := initial && (len(c.page.Blocks) != 0 || len(c.page.Ink) != 0)
 	if c.compact && !c.manualZoom && (initialFit || contracted) {
 		if initialFit {
 			c.y = max(0, top-12)
@@ -35,6 +41,11 @@ func (c *notebookCanvas) layoutNoteViewport(viewport ui.Rect, initial bool) {
 		for _, b := range c.page.Blocks {
 			if float32(b.Y) < c.y+viewport.H/c.zoom {
 				left = min(left, float32(b.X))
+			}
+		}
+		for _, stroke := range c.page.Ink {
+			if stroke.bounds.Y-stroke.Width/2 < c.y+viewport.H/c.zoom {
+				left = min(left, stroke.bounds.X-stroke.Width/2)
 			}
 		}
 		left = max(0, left-12)
@@ -89,7 +100,7 @@ func (c *notebookCanvas) newHorizontalBar() *ui.Element {
 		if limit <= 0 {
 			return
 		}
-		ink := p.Theme().Muted
+		ink := ui.Light.Muted
 		ink.A = 104
 		if c.drag.mode == "scroll-x" {
 			ink.A = 180

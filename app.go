@@ -130,6 +130,7 @@ type workspace struct {
 	logo                                           image.Image
 	lastWindow                                     windowState
 	startupRestore                                 *windowState
+	windowContentScale                             float32
 	cfg                                            Settings
 	tabs                                           []*tab
 	active                                         *tab // Last selected terminal or remote desktop, including while viewing settings.
@@ -388,6 +389,10 @@ type workspaceUIHost struct {
 	workspace *workspace
 }
 
+func (h workspaceUIHost) Size() (int, int, float32) {
+	return h.workspace.layoutWindowContent(h.Window.Size())
+}
+
 func (h workspaceUIHost) SetCursor(cursor string) {
 	a := h.workspace
 	a.uiCursor = cursor
@@ -402,6 +407,7 @@ func (h workspaceUIHost) TextInput(active bool, caret image.Rectangle) {
 
 func (h workspaceUIHost) SetAccessibility(nodes []fego.AccessNode) {
 	a := h.workspace
+	a.captureNotebookCaret(nodes)
 	if reader := a.noteReaderFocus(); reader != nil {
 		reader.selection = fego.AccessNode{}
 		for _, node := range nodes {
@@ -418,7 +424,17 @@ func (h workspaceUIHost) SetClipboard(text string) {
 	if reader := h.workspace.noteReaderFocus(); reader != nil {
 		text = reader.copySelection(text)
 	}
-	h.Window.SetClipboard(text)
+	h.Window.SetClipboard(h.workspace.filterNotebookClipboard(text, true))
+}
+
+func (h workspaceUIHost) Clipboard() string {
+	text := h.Window.Clipboard()
+	if text == "" {
+		if c := h.workspace.editingNotebookCanvas(); c != nil && c.layer.ContainsFocus() && c.focusedEditor() != nil {
+			c.pasteImage(c.caret)
+		}
+	}
+	return h.workspace.filterNotebookClipboard(text, false)
 }
 
 func (a *workspace) Mount(h fego.Host) fego.View {
@@ -454,12 +470,22 @@ func (a *workspace) Event(e fego.Event) {
 		a.cancelTabDrag()
 		return
 	}
-	if n := a.notes; n != nil && (e.Kind == fego.PointerDown || e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel) {
+	if n := a.notes; n != nil {
 		canvas := n.compact
 		if n.canvas != nil && a.currentDialog() == n.dialog {
 			canvas = n.canvas
 		}
-		if canvas != nil {
+		if canvas != nil && canvas.menuEvent(e) {
+			return
+		}
+		if canvas != nil && (e.Kind == fego.Text || e.Kind == fego.TextEdit) &&
+			strings.ContainsFunc(e.Text, notebookObjectRune) {
+			e.Text = a.filterNotebookClipboard(e.Text, false)
+		}
+		if canvas != nil && (e.Kind == fego.PointerDown || e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel) {
+			if e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel {
+				defer canvas.updateSelectionTools()
+			}
 			if draft := canvas.draftClickedAway(e); draft != nil {
 				defer func() {
 					if canvas.draft == draft {
@@ -537,7 +563,7 @@ func (a *workspace) Event(e fego.Event) {
 	}
 	// A repeated sidebar click must also leave keyboard focus in the current control.
 	if e.Kind == fego.PointerDown && e.Button == 1 && a.rail.Bounds().W > 0 {
-		_, _, scale := a.w.Size()
+		scale := a.contentScale()
 		x, y := e.X/scale, e.Y/scale
 		inside := func(button *ui.Element) bool {
 			if button == nil {
@@ -559,6 +585,10 @@ func (a *workspace) Event(e fego.Event) {
 		return
 	}
 	if a.fileView != nil && a.fileView.handleEvent(e) {
+		return
+	}
+	if a.notes != nil && a.notes.compact != nil && a.noteLayer.ContainsFocus() &&
+		a.notes.compact.editorShortcut(e) {
 		return
 	}
 	if a.handleShortcut(e) {
@@ -595,8 +625,7 @@ func (a *workspace) Event(e fego.Event) {
 		a.sessionCaret = image.Rectangle{}
 	}
 	if e.Kind == fego.Resize && a.w != nil {
-		width, _, scale := a.w.Size()
-		if int(float32(width)/scale) != a.navWidth {
+		if a.contentWidth() != a.navWidth {
 			a.refreshTabs()
 		}
 	}
@@ -809,8 +838,7 @@ func (a *workspace) refreshTabs() {
 	clear(a.tabStrip)
 	a.tabStrip = a.tabStrip[:0]
 	a.tabDrag.mark = nil
-	width, _, scale := a.w.Size()
-	a.navWidth = int(float32(width) / scale)
+	a.navWidth = a.contentWidth()
 	available := max(120, a.navWidth-210-int(a.hostPanelTarget()))
 	count := max(1, available/155)
 	tabWidth := float32(min(278, available/max(1, min(count, len(a.tabs)))))
@@ -1060,7 +1088,7 @@ func (a *workspace) layoutTerminal() {
 			layout()
 		}
 	}
-	_, _, scale := a.w.Size()
+	scale := a.contentScale()
 	overlay := a.doc.OverlayOpen()
 	if a.noteOwner != nil {
 		a.updateSessionNoteWidth()

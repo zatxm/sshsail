@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -341,7 +342,7 @@ func TestDetachLegacySharedPassword(t *testing.T) {
 	}
 }
 
-func TestGeneralAndSecuritySettingsPairs(t *testing.T) {
+func TestGeneralAndSecuritySettingsLayout(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	g, err := newGuard(t.TempDir())
 	if err != nil {
@@ -368,7 +369,18 @@ func TestGeneralAndSecuritySettingsPairs(t *testing.T) {
 		a.cfg.Language = language
 		a.generalSettings()
 		frame()
-		checkPair("启动后窗口", "GPU呈现")
+		windows := []string{"启动后窗口", "GPU呈现", "分辨率"}
+		if runtime.GOOS == "linux" {
+			windows = append(windows, "窗口系统")
+		}
+		previousBottom := 0
+		for _, label := range windows {
+			bounds := h.node(a.tr(label)).Bounds
+			if bounds.Empty() || bounds.Min.Y < previousBottom {
+				t.Fatalf("window setting %q is not on its own row: %v", label, bounds)
+			}
+			previousBottom = bounds.Max.Y
+		}
 		if h.node("CPU").ID != 0 || h.node("GPU").ID != 0 {
 			t.Fatal("unexpected rendering mode label")
 		}

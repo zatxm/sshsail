@@ -19,6 +19,9 @@ func (a *workspace) currentDialog() *ui.Element {
 }
 
 func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
+	if a.cfg.Theme == "dark" {
+		panel.Background(a.cfg.colorTheme().Raised)
+	}
 	a.closeChatHistory()
 	a.setNotebookCursor("")
 	if a.completionOwner != nil {

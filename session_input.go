@@ -26,6 +26,13 @@ func (a *workspace) setUIInput(host fego.Host, active bool, caret image.Rectangl
 		return
 	}
 	a.sessionCaret = image.Rectangle{}
+	if active {
+		if c := a.editingNotebookCanvas(); c != nil {
+			if positioned := c.flowCaret(); !positioned.Empty() {
+				caret = positioned
+			}
+		}
+	}
 	host.TextInput(active, caret)
 }
 

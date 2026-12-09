@@ -25,10 +25,7 @@ func (n *notesView) noteReaderCanvas(f *sessionNoteFields) *ui.Element {
 		if n.sessionDetail != f || n.sessionEditing != nil && n.sessionEditing.input == f.body {
 			return
 		}
-		scale := float32(1)
-		if n.a.w != nil {
-			_, _, scale = n.a.w.Size()
-		}
+		scale := n.a.contentScale()
 		// Leave room for the TextArea's inset and the vertical scrollbar.
 		width := max(1, f.body.Bounds().W-32) * scale
 		size := n.a.cfg.colorTheme().FontSize * scale
