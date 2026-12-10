@@ -199,3 +199,89 @@ func TestHostFormGroupPicker(t *testing.T) {
 		t.Fatal("parent selection depth")
 	}
 }
+
+func TestHostFormAgentFollowsInteractiveLogin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := &workspace{doc: ui.View(ui.Box())}
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1120, Height: 900, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	a.hostForm(-1, Profile{Protocol: "SSH", Port: 22, Auth: "auto", Jump: "bastion-alias"})
+	v.Event(fego.Event{Kind: fego.Paint})
+	name, protocol := h.node("名称").Bounds, h.node("协议").Bounds
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("高级设置").ID, Action: "press"})
+	v.Event(fego.Event{Kind: fego.Paint})
+	if hop := h.node("SSH通道"); hop.Value != "bastion-alias" {
+		t.Fatalf("saved jump alias is missing from the dropdown: %+v", hop)
+	}
+	v.Event(fego.Event{Kind: fego.Scroll, X: 560, Y: 450, DY: 1200})
+	v.Event(fego.Event{Kind: fego.Paint})
+	interactive := h.node("仅交互式登录").Bounds
+	agent := h.node("转发系统SSH Agent").Bounds
+	alive := h.node("保活间隔（秒）").Bounds
+	if interactive.Empty() || agent.Empty() || alive.Empty() || interactive.Max.Y > agent.Min.Y || agent.Max.Y > alive.Min.Y {
+		t.Fatalf("agent forwarding is not immediately below interactive login: %v, %v, %v", interactive, agent, alive)
+	}
+	if name.Empty() || protocol.Empty() || alive.Min.X != name.Min.X || alive.Max.X != protocol.Max.X {
+		t.Fatalf("keepalive input does not fill the form width: %v, want x=%d to %d", alive, name.Min.X, protocol.Max.X)
+	}
+	if h.node("手动指定跳板（OpenSSH别名）").ID != 0 {
+		t.Fatal("the manual jump field is still present")
+	}
+}
+
+func TestHostFormFitsContentAndKeepsActionsVisible(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := &workspace{doc: ui.View(ui.Box())}
+	a.cfg.Credentials = []sharedCredential{{ID: "shared", Name: "Shared"}}
+	const scale = 1.25
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1400, Height: 1125, Scale: scale}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	paint := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	scroll := func(dy float32) {
+		v.Event(fego.Event{Kind: fego.Scroll, X: 700, Y: float32(h.Height) / 2, DY: dy})
+		paint()
+	}
+	toggleAdvanced := func() {
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("高级设置").ID, Action: "press"})
+		paint()
+	}
+	a.newHost("")
+	paint()
+	panel := a.currentDialog()
+	collapsed := panel.Bounds()
+	advanced, save := h.node("高级设置").Bounds, h.node("保存").Bounds
+	if gap := save.Min.Y - advanced.Max.Y; advanced.Empty() || save.Empty() || gap < 0 || gap > 32 {
+		t.Fatalf("collapsed form has space between the last field and the actions: %v, %v", advanced, save)
+	}
+	scroll(1200)
+	if h.node("高级设置").Bounds != advanced {
+		t.Fatal("the collapsed form scrolls despite fitting in the window")
+	}
+
+	toggleAdvanced()
+	expanded := panel.Bounds()
+	save = h.node("保存").Bounds
+	if expanded.H != 600 || expanded.H <= collapsed.H || save.Empty() || float32(save.Max.Y) > (expanded.Y+expanded.H)*scale {
+		t.Fatalf("advanced settings should fit the capped dialog with visible actions: %v, %v", expanded, save)
+	}
+	scroll(1200)
+	if h.node("保活间隔（秒）").Bounds.Empty() || h.node("保存").Bounds != save {
+		t.Fatal("advanced fields should scroll without moving the actions")
+	}
+	scroll(-1200)
+	toggleAdvanced()
+	if panel.Bounds() != collapsed {
+		t.Fatal("collapsing advanced settings did not shrink the dialog")
+	}
+
+	h.Height = 480
+	v.Event(fego.Event{Kind: fego.Resize})
+	paint()
+	save = h.node("保存").Bounds
+	scroll(1200)
+	if save.Empty() || save.Max.Y > h.Height || h.node("保存").Bounds != save || h.node("高级设置").Bounds.Empty() {
+		t.Fatal("a short window should scroll the basic fields and keep the actions visible")
+	}
+}

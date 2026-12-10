@@ -13,14 +13,26 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
-type notebookWindow struct {
-	book, section          string
-	sidebar, page          *ui.Element
+const notebookPageID = "notebook"
+
+type notebookTab struct {
+	tab
+	book, section, pageID  string
+	content, sidebar, page *ui.Element
 	selector, query, title *ui.Element
 	pages                  *ui.VirtualListView
 	pageIDs                []string
 	pagesHeader            *ui.Element
 	filter                 string
+	x, y, zoom             float32
+}
+
+func (a *workspace) isNotebookTab(t *tab) bool {
+	return a.notes != nil && a.notes.notebook != nil && t == &a.notes.notebook.tab
+}
+
+func (a *workspace) notebookVisible() bool {
+	return a.page == notebookPageID && a.notes != nil && a.notes.notebook != nil
 }
 
 func (n *notesView) defaultSection(book string) string {
@@ -79,22 +91,22 @@ func (n *notesView) newNotebookPage(folder string, session *tab) string {
 
 func (n *notesView) openNotebook(id string) {
 	a := n.a
-	if !n.flush() {
+	if n.dialog != nil || !n.flush() {
 		return
 	}
 	if n.notebook != nil {
-		n.chooseNotebookPage(id)
+		if !a.notebookVisible() {
+			a.showPage(notebookPageID, n.notebook.content)
+		}
+		if id != "" || n.canvas == nil {
+			if id == "" {
+				id = n.notebook.pageID
+			}
+			n.chooseNotebookPage(id)
+		}
 		return
 	}
-	if n.dialog != nil {
-		return
-	}
-	if n.compact != nil {
-		n.compact.close()
-		n.compact = nil
-		a.renderSessionNotes()
-	}
-	n.notebook = &notebookWindow{sidebar: ui.Column().Gap(5).FillWidth().Padding(2),
+	n.notebook = &notebookTab{sidebar: ui.Column().Gap(5).FillWidth().Padding(2),
 		page: ui.Column().Fill().Gap(6), selector: ui.Box().Width(230)}
 	window := n.notebook
 	window.pagesHeader = ui.Box().FillWidth()
@@ -112,25 +124,15 @@ func (n *notesView) openNotebook(id string) {
 	bookImport := iconButton("import", a.tr("导入笔记本"), func() { n.notebookArchive(false) })
 	bookExport := iconButton("export", a.tr("导出笔记本"), func() { n.notebookArchive(true) })
 	n.status = ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
-	header := ui.Row(glyph("notes"), ui.Text(a.tr("笔记本")).Bold().FontSize(18), window.selector, bookAdd, bookImport, bookExport,
-		ui.Box().Grow(1), iconButton("close", a.tr("关闭"), a.doc.CloseDialog)).Gap(8).FillWidth()
+	header := ui.Row(window.selector, bookAdd, bookImport, bookExport).Gap(8).FillWidth()
 	window.query = ui.TextInput("").Height(34).FillWidth().Placeholder(a.tr("搜索页面")).Label(a.tr("搜索页面")).
 		OnChange(func(q string) { window.filter = strings.TrimSpace(q); n.renderNotebookSidebar() })
 	side := ui.Column(window.query, ui.ScrollView(window.sidebar).Height(180).FillWidth(),
 		window.pagesHeader, window.pages.Element.Grow(1).FillWidth()).Width(224).FillHeight().Gap(6)
 	body := ui.Column(n.status, ui.Row(side, rule(), window.page.Grow(1)).Grow(1).FillWidth().Gap(10)).Fill().Gap(4)
-	n.dialog = ui.Dialog("", ui.Box()).Children(header, ui.Box(body).Fill()).Size(1520, 940)
-	a.showDialog(n.dialog, func() {
-		if n.canvas != nil {
-			n.canvas.close()
-		}
-		window.page.Children()
-		window.sidebar.Children()
-		n.notebook, n.canvas, n.dialog, n.status = nil, nil, nil, nil
-		n.restore("")
-		a.renderSessionNotes()
-		a.releaseIdleNotes()
-	})
+	window.content = ui.Column(header, body.Grow(1)).Gap(8).Padding(12).Fill().Clip()
+	a.tabs = append(a.tabs, &window.tab)
+	a.showPage(notebookPageID, window.content)
 	if id == "" {
 		for _, v := range n.lib.Notes {
 			if v.Canvas {
@@ -140,6 +142,24 @@ func (n *notesView) openNotebook(id string) {
 		}
 	}
 	n.chooseNotebookPage(id)
+}
+
+func (n *notesView) suspendNotebook() {
+	if c := n.canvas; c != nil {
+		n.notebook.x, n.notebook.y, n.notebook.zoom = c.x, c.y, c.zoom
+		c.close()
+		n.canvas, n.notebook.title = nil, nil
+		n.notebook.page.Children()
+	}
+}
+
+func (n *notesView) closeNotebook() {
+	n.suspendNotebook()
+	n.notebook, n.status = nil, nil
+	if n.a.page == notebookPageID {
+		n.restore("")
+	}
+	n.a.releaseIdleNotes()
 }
 
 func (n *notesView) chooseNotebookPage(id string) {
@@ -154,11 +174,16 @@ func (n *notesView) chooseNotebookPage(id string) {
 		n.canvas = nil
 	}
 	window, a := n.notebook, n.a
+	if window.pageID != id {
+		window.x, window.y, window.zoom = 0, 0, 0
+	}
+	window.pageID = id
 	previousSection := window.section
 	n.restore(id)
 	window.title = nil
 	window.page.Background(ui.Color{})
 	if n.base.ID == "" || !n.base.Canvas {
+		window.pageID = ""
 		window.page.Children(ui.Box(ui.WrappedText(a.tr("新建或选择一个页面")).Muted()).Center().Fill().Grow(1))
 		n.renderNotebookSidebar()
 		return
@@ -172,12 +197,35 @@ func (n *notesView) chooseNotebookPage(id string) {
 		return
 	}
 	n.canvas = canvas
+	if window.zoom > 0 {
+		canvas.x, canvas.y, canvas.zoom = window.x, window.y, window.zoom
+	}
+	selectNote := func() bool {
+		if n.base.ID != id {
+			if !n.flush() {
+				return false
+			}
+			n.restore(id)
+		}
+		return n.base.ID == id
+	}
 	title := ui.TextInput(n.base.Title).Label(a.tr("页面名称")).Grow(1).
-		OnChange(func(value string) { n.draft.Title = value; n.changed() })
+		OnChange(func(value string) {
+			if selectNote() {
+				n.draft.Title = value
+				n.changed()
+			}
+		})
 	window.title = title
-	rename := ui.Row(title, iconButton("file-link", a.tr("关联主机或分组"), n.associate),
-		iconButton("folder-move", a.tr("移动页面"), n.moveNote),
-		iconButton("trash", a.tr("删除"), n.remove)).Gap(5).FillWidth()
+	action := func(icon, label string, run func()) *ui.Element {
+		return iconButton(icon, a.tr(label), func() {
+			if selectNote() {
+				run()
+			}
+		})
+	}
+	rename := ui.Row(title, action("file-link", "关联主机或分组", n.associate),
+		action("folder-move", "移动页面", n.moveNote), action("trash", "删除", n.remove)).Gap(5).FillWidth()
 	canvas.pageArea = window.page
 	window.page.Children(rename, canvas.content().Grow(1))
 	canvas.paintPageColor()
@@ -298,8 +346,8 @@ func (n *notesView) renderNotebookSidebar() {
 		opts.Reorder = n.reorderNotebookPages
 	}
 	window.pages.SetOptions(opts)
-	if n.canvas != nil {
-		if at := slices.Index(window.pageIDs, n.canvas.id); at >= 0 {
+	if window.pageID != "" {
+		if at := slices.Index(window.pageIDs, window.pageID); at >= 0 {
 			window.pages.SetSelectedKeys(at)
 		}
 	}
@@ -402,6 +450,9 @@ func (n *notesView) notebookFolder(section, rename bool) {
 
 func (n *notesView) openCompactCanvas(note libraryNote) {
 	a := n.a
+	if n.canvas != nil && n.canvas.id == note.ID {
+		n.suspendNotebook()
+	}
 	c, err := n.newCanvas(note.ID, true)
 	if err != nil {
 		n.message(a.tr(err.Error()))
@@ -427,7 +478,7 @@ func (n *notesView) openCompactCanvas(note libraryNote) {
 func (a *workspace) releaseIdleNotes() {
 	if n := a.notes; n != nil && (!a.hostPanelOpen || !a.notesExpanded) {
 		n.searchNotebook("")
-		if n.dialog == nil && a.noteOwner == nil && !n.dirty {
+		if n.notebook == nil && n.dialog == nil && a.noteOwner == nil && !n.dirty {
 			a.notes = nil
 		}
 	}
@@ -485,12 +536,19 @@ func (n *notesView) searchNotebook(query string) {
 }
 
 func (n *notesView) notebookEvent(e fego.Event) bool {
-	return n.canvas != nil && n.notebook != nil && n.canvas.key(e)
+	switch e.Kind {
+	case fego.KeyDown, fego.KeyUp, fego.TextPreedit:
+		if n.a.hostPanel.ContainsFocus() || n.a.aiPane.ContainsFocus() {
+			return false
+		}
+	}
+	return n.canvas != nil && n.canvas.key(e)
 }
 
 func (a *workspace) layoutNotebook() {
 	if n := a.notes; n != nil {
-		if n.canvas != nil && a.currentDialog() == n.dialog {
+		if a.notebookVisible() && n.canvas != nil && !a.doc.OverlayOpen() {
+			n.canvas.layoutToolbar()
 			n.canvas.layoutPopup()
 			if n.canvas.lastViewport != n.canvas.layer.Bounds() {
 				n.canvas.layout()
@@ -500,7 +558,7 @@ func (a *workspace) layoutNotebook() {
 			n.canvas.loadVisibleThumbnail()
 		}
 		if c := n.compact; c != nil && a.noteOwner != nil && !a.doc.OverlayOpen() {
-			c.layoutCompactToolbar()
+			c.layoutToolbar()
 			c.layoutPopup()
 			if c.lastViewport != c.layer.Bounds() {
 				c.layout()

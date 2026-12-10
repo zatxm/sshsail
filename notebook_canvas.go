@@ -54,7 +54,7 @@ type notebookCanvas struct {
 	draft, clickedAway          *notebookBlock
 	layer, status, zoomTag      *ui.Element
 	horizontalBar               *ui.Element
-	compactToolbar              *ui.Element
+	toolbarSlot                 *ui.Element
 	drawingToggle, drawingTools *ui.Element
 	drawing                     *notebookDrawing
 	insertButtons               []*ui.Element
@@ -343,33 +343,51 @@ func (c *notebookCanvas) zoomButtons() []*ui.Element {
 func (c *notebookCanvas) toolbar() *ui.Element {
 	if c.compact {
 		c.toolColumns, c.formatColumns = 10, 9
-		c.compactToolbar = ui.Box(c.compactTools(c.toolColumns)).FillWidth()
-		return c.compactToolbar
+		c.toolbarSlot = ui.Box(c.wrappedTools()).FillWidth()
+	} else {
+		c.toolbarSlot = ui.Box(c.fullTools()).FillWidth()
 	}
+	return c.toolbarSlot
+}
+
+func (c *notebookCanvas) fullTools() *ui.Element {
 	return ui.Row(c.toolbarButtons()...).Gap(2).FillWidth().Append(
 		c.selectionTools(), ui.Box().Grow(1), ui.Row(c.zoomButtons()...).Gap(2))
 }
 
-func (c *notebookCanvas) compactTools(columns int) *ui.Element {
-	tools := ui.Grid(columns, c.toolbarButtons()...).Gap(2)
-	zoom := ui.Grid(min(4, columns), c.zoomButtons()...).Gap(2)
+func (c *notebookCanvas) wrappedTools() *ui.Element {
+	tools := ui.Grid(c.toolColumns, c.toolbarButtons()...).Gap(2)
+	if !c.compact {
+		return ui.Column(tools.FillWidth(), c.selectionTools(), ui.Row(c.zoomButtons()...).Gap(2)).Gap(2).FillWidth()
+	}
+	zoom := ui.Grid(min(4, c.toolColumns), c.zoomButtons()...).Gap(2)
 	return ui.Column(ui.Row(tools, ui.Box().Grow(1), zoom).FillWidth(), c.selectionTools()).Gap(4).FillWidth()
 }
 
-func (c *notebookCanvas) layoutCompactToolbar() {
-	width := c.compactToolbar.Bounds().W
+func (c *notebookCanvas) layoutToolbar() {
+	width := c.toolbarSlot.Bounds().W
 	if width <= 0 {
 		return
 	}
-	columns := min(10, max(1, int((width-120)/30)))
-	formatColumns := min(9, max(1, int((width-7)/27)))
-	if formatColumns < 9 {
-		formatColumns = min(6, formatColumns)
+	columns, formatColumns := 0, 0
+	if c.compact {
+		columns = min(10, max(1, int((width-120)/30)))
+		formatColumns = min(9, max(1, int((width-7)/27)))
+		if formatColumns < 9 {
+			formatColumns = min(6, formatColumns)
+		}
+	} else if width < 680 {
+		columns = min(9, max(1, int((width+2)/30)))
+		formatColumns = min(9, max(1, int(width/34)))
 	}
 	if columns != c.toolColumns || formatColumns != c.formatColumns {
 		c.closePopup()
 		c.toolColumns, c.formatColumns = columns, formatColumns
-		c.compactToolbar.Children(c.compactTools(columns))
+		if columns == 0 {
+			c.toolbarSlot.Children(c.fullTools())
+		} else {
+			c.toolbarSlot.Children(c.wrappedTools())
+		}
 		if c.drawing != nil {
 			c.refreshDrawingToolbar()
 		}

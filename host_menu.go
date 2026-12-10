@@ -71,8 +71,44 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 		}},
 		ui.MenuItem{Label: a.tr("移动分组"), Action: func() { a.moveHostToGroup(p) }},
 		ui.MenuItem{Label: a.tr("复制"), Action: func() { a.copiedHostName = p.Name }},
+		ui.MenuItem{Label: a.tr("移除已保存密码"), Disabled: busy || p.Secret == "" || p.Credential != "", Action: func() {
+			a.confirmRemoveHostPassword(p)
+		}},
 		ui.MenuItem{Label: a.tr("删除"), Disabled: busy, Action: func() { a.confirmDeleteHost(p, nil) }},
 	)
+}
+
+func (a *workspace) confirmRemoveHostPassword(p Profile) {
+	status := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).FillWidth().Hidden(true)
+	showError := func(message string) { status.SetText(a.tr(message)).Hidden(false) }
+	confirm := a.deleteButton(func() {
+		if a.hostBusy(p.Name) {
+			showError("请先断开主机连接")
+			return
+		}
+		next := p
+		next.Secret = ""
+		cfg, err := updateHosts(func(s *Settings) error {
+			i := slices.Index(s.Hosts, p)
+			if i < 0 {
+				return errors.New("此主机配置已变更，请重新选择。")
+			}
+			s.Hosts[i] = next
+			return nil
+		})
+		if err != nil {
+			showError(err.Error())
+			return
+		}
+		a.cfg = cfg
+		releaseHostSecrets(p, next)
+		a.doc.CloseDialog()
+		a.refreshHostLogins()
+		a.refreshControlRows()
+	})
+	target := a.trf("主机「%s」的已保存密码", p.Name)
+	detail := ui.Column(ui.WrappedText(a.tr("下次使用密码连接此主机时，需要重新输入密码。")).FillWidth(), status).FillWidth()
+	a.showDialog(a.deleteDialog(target, detail, confirm), nil)
 }
 
 func updateHosts(change func(*Settings) error) (Settings, error) {

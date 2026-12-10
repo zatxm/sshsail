@@ -22,16 +22,13 @@ type notebookLineEdit struct {
 
 func (a *workspace) editingNotebookCanvas() *notebookCanvas {
 	n := a.notes
-	if n == nil {
+	if n == nil || a.currentDialog() != nil {
 		return nil
 	}
-	if n.canvas != nil && a.currentDialog() == n.dialog {
+	if a.notebookVisible() {
 		return n.canvas
 	}
-	if !a.doc.OverlayOpen() {
-		return n.compact
-	}
-	return nil
+	return n.compact
 }
 
 func (a *workspace) captureNotebookCaret(nodes []fego.AccessNode) {

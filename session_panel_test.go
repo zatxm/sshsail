@@ -43,7 +43,7 @@ func TestTerminalFileMenuTargets(t *testing.T) {
 					t.Fatalf("missing %s", label)
 				}
 				item := menu[i]
-				enabled := label == "打开所在文件夹" && protocol == "Local" || label == "文件" && (protocol == "SSH" || protocol == "SFTP")
+				enabled := label == "打开所在文件夹" && protocol == "Local" || label == "文件" && (protocol == "SSH" || protocol == "SFTP" || protocol == "Mosh")
 				if item.Disabled == enabled || (item.Action != nil) != enabled {
 					t.Fatal(label, item.Disabled)
 				}

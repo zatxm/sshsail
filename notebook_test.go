@@ -59,8 +59,13 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 	if c == nil || c.layer.Bounds().W < 300 || c.layer.Bounds().H < 300 {
 		t.Fatal("notebook canvas did not receive the content area")
 	}
-	if n.dialog.Bounds().W != 1520 {
-		t.Fatalf("notebook dialog width = %v", n.dialog.Bounds().W)
+	book := a.selectedTab()
+	if !a.isNotebookTab(book) || a.doc.OverlayOpen() || n.notebook.content.Bounds() != a.body.Bounds() {
+		t.Fatal("notebook did not open in the session area")
+	}
+	n.openNotebook("")
+	if len(a.tabs) != 1 || a.selectedTab() != book || n.canvas != c {
+		t.Fatal("opening notebooks again did not reuse the original tab and page")
 	}
 	r := c.layer.Bounds()
 	point := func(kind fego.EventKind, x, y float32) {
@@ -153,7 +158,7 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.importFile(source, true, notebookCaret{})
-	if c.status.Text() != errNotebookAttachmentTooLarge.Error() || a.currentDialog() != n.dialog {
+	if c.status.Text() != errNotebookAttachmentTooLarge.Error() || a.doc.OverlayOpen() {
 		t.Fatal("oversized image did not show its size error")
 	}
 	if err := os.Truncate(source, notebookLocalAttachmentLimit+1); err != nil {
@@ -161,7 +166,7 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 	}
 	a.cfg.putSyncService(syncPrefs{ID: "test", Kind: "WebDAV", URL: "https://example.invalid/backup"})
 	c.importFile(source, true, notebookCaret{})
-	if a.currentDialog() == n.dialog || !c.importing {
+	if a.currentDialog() == nil || !c.importing {
 		t.Fatal("large image did not prompt for a cloud upload")
 	}
 	a.doc.CloseDialog()
@@ -179,12 +184,28 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 	}
 	a.doc.CloseDialog()
 	frame()
-	if a.currentDialog() != n.dialog {
+	if a.doc.OverlayOpen() || a.selectedTab() != book {
 		t.Fatal("dismissing the child did not return to the notebook")
 	}
-	a.doc.CloseDialog()
+	c.setZoom(1.2, 0, 0)
+	a.openSettings()
 	frame()
-	if a.notes != nil || c.widgets != nil || len(c.page.Blocks) != 0 {
+	if !a.settingsVisible() || len(a.tabs) != 2 || n.canvas != nil || !c.closed {
+		t.Fatal("switching from notebooks did not release the hidden canvas")
+	}
+	a.selectTab(book)
+	frame()
+	c = n.canvas
+	if c == nil || c.id != id || c.zoom != 1.2 || a.doc.OverlayOpen() || a.selectedTab() != book {
+		t.Fatal("returning to the notebook did not restore the current page and zoom")
+	}
+	closeTab := host.node("关闭笔记本")
+	if closeTab.ID == 0 || closeTab.Bounds.Empty() {
+		t.Fatal("the notebook tab does not have a close button")
+	}
+	a.Event(fego.Event{Kind: fego.AccessAction, AccessID: closeTab.ID, Action: "press"})
+	frame()
+	if a.notes != nil || c.widgets != nil || len(c.page.Blocks) != 0 || !a.settingsVisible() || len(a.tabs) != 1 {
 		t.Fatal("closing the notebook retained page data or widgets")
 	}
 	p, err := readNotebookPage(file, id)
@@ -203,6 +224,7 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 	if _, err := saveNotebookPage(file, id, p); err != nil {
 		t.Fatal(err)
 	}
+	a.showPage("", ui.Box())
 	a.notes, n.lib, a.active = n, meta, &tab{}
 	a.noteOwner = a.active
 	n.openCompactCanvas(meta.Notes[0])
@@ -260,6 +282,46 @@ func TestNotebookCanvasEditingAndRelease(t *testing.T) {
 	p, err = readNotebookPage(file, id)
 	if err != nil || !bytes.Contains([]byte(p.Blocks[0].Text), []byte("完成")) {
 		t.Fatal("compact editor did not persist the change", err)
+	}
+}
+
+func TestNotebookAttachmentFinishesAfterTabSwitch(t *testing.T) {
+	a := &workspace{ctx: t.Context()}
+	a.build()
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	a.notes = n
+	id := n.newNotebookPage("", nil)
+	n.openNotebook(id)
+	book, c := a.selectedTab(), n.canvas
+	if c == nil || !c.insert(notebookBlock{Kind: "text", Text: "报告", Width: 280, Height: 112}, false) {
+		t.Fatal("could not set up the note")
+	}
+	b := c.page.Blocks[0]
+	at := notebookCaret{block: b.ID, item: b.ID, text: b.Text, offset: 2}
+	c.importing = true
+	a.openSettings()
+	if !a.settingsVisible() || c.closed {
+		t.Fatal("leaving the notebook interrupted a pending import")
+	}
+	c.importing = false
+	asset := rand.Text()
+	if err := writeNotebookFile(n.file, notebookFiles, asset, []byte("report")); err != nil {
+		t.Fatal(err)
+	}
+	if !c.placeAttachment(notebookBlock{Kind: "file", Text: "report.txt", Asset: asset, Width: 280, Height: 90}, at) {
+		t.Fatal("the pending attachment could not be inserted")
+	}
+	c.releaseAfterImport()
+	if n.canvas != nil || !c.closed || !a.settingsVisible() {
+		t.Fatal("finishing the import retained the hidden canvas or selected its tab")
+	}
+	a.selectTab(book)
+	if n.canvas == nil || len(n.canvas.page.Blocks) != 1 {
+		t.Fatal("returning to the notebook did not restore the page")
+	}
+	objects := n.canvas.page.Blocks[0].Objects
+	if len(objects) != 1 || objects[0].Block.Asset != asset {
+		t.Fatal("the attachment was lost after returning to the notebook")
 	}
 }
 
@@ -985,7 +1047,7 @@ func TestNotebookTableLinksAndCharacters(t *testing.T) {
 	address := linkField("链接地址")
 	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: address.ID, Action: "setValue", Text: "file:///etc/hosts"})
 	click("插入")
-	if a.currentDialog() == n.dialog {
+	if a.currentDialog() == nil {
 		t.Fatal("a non-web link was accepted")
 	}
 	a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: address.ID, Action: "setValue", Text: "https://example.com/docs"})
@@ -1571,7 +1633,7 @@ func TestNotebookCombinesLegacyMediaInExistingNotes(t *testing.T) {
 }
 
 func TestSessionNotebookOpensWritableBody(t *testing.T) {
-	a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: "dark"}}
+	a := &workspace{ctx: t.Context(), cfg: Settings{Theme: "dark"}}
 	a.build()
 	file := filepath.Join(t.TempDir(), notebookIndex)
 	n := &notesView{a: a, file: file, folded: map[string]bool{}}
@@ -1579,6 +1641,7 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	terminal := &terminalTab{a: a, screen: term.New(80, 24, 0), panel: ui.Box().Fill()}
 	active := &tab{term: terminal, profile: &Profile{Name: "server", Protocol: "SSH"}}
 	terminal.tab, a.active = active, active
+	a.tabs = []*tab{active}
 	page := n.newNotebookPage("", active)
 	a.body.Children(terminal.panel)
 	a.refreshActions()
@@ -1615,12 +1678,33 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 		frame()
 	}
 	frame()
+	a.hostPanelOpen = true
+	a.buildControlPanel()
+	a.hostPanelWidth = a.hostPanelTarget()
+	a.hostPanel.Width(a.hostPanelWidth).Hidden(false)
+	if a.openPanelNotes() != n {
+		t.Fatal("could not open the notes section of the control panel")
+	}
+	frame()
+	click(host.node("打开笔记本"))
+	book := a.selectedTab()
+	if !a.isNotebookTab(book) || a.doc.OverlayOpen() || n.canvas == nil || n.canvas.id != page {
+		t.Fatal("the control panel did not open a notebook tab")
+	}
+	paper, spacing := n.canvas.popupArea.Bounds(), host.node("行距").Bounds
+	if spacing.Empty() || spacing.Max.X > int(paper.X+paper.W) {
+		t.Fatal("the notebook toolbar was clipped next to the control panel")
+	}
+	a.hostPanelOpen, a.notesExpanded, a.hostPanelWidth = false, false, 0
+	a.hostPanel.Width(0).Hidden(true)
+	a.selectTab(active)
+	frame()
 	click(sessionButton(host.historyTestHost, "笔记"))
 	title := n.lib.Notes[n.lib.index(page)].Title
 	terminal.mouse = term.MouseButtonLeft
 	a.Event(fego.Event{Kind: fego.PointerCancel})
 	click(host.node("打开笔记：" + title))
-	paper := n.compact.layer.Bounds()
+	paper = n.compact.layer.Bounds()
 	if got := host.Snapshot().RGBAAt(int(paper.X+5), int(paper.Y+5)); got != ui.Light.Background {
 		t.Fatalf("dark theme changed the session notebook paper: %v", got)
 	}
@@ -1731,6 +1815,23 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	}
 	if a.uiTyping || !host.Editing || !a.sessionWantsTextInput() {
 		t.Fatal("closing notes did not return native input to the terminal")
+	}
+	a.selectTab(book)
+	frame()
+	if n.canvas == nil || n.canvas.id != page || len(n.canvas.page.Ink) != 1 ||
+		len(n.canvas.page.Blocks) != 1 || n.canvas.page.Blocks[0].Text != p.Blocks[0].Text {
+		t.Fatal("the notebook tab did not reload the edits made in the right-side panel")
+	}
+	a.selectTab(active)
+	frame()
+	click(sessionButton(host.historyTestHost, "笔记"))
+	click(host.node("打开笔记：部署"))
+	compact := n.compact
+	a.removeTab(book)
+	frame()
+	if a.selectedTab() != active || n.notebook != nil || n.compact != compact || compact == nil ||
+		a.noteOwner != active || host.node("页面名称").Bounds.Empty() {
+		t.Fatal("closing the inactive notebook tab affected the right-side note editor")
 	}
 }
 

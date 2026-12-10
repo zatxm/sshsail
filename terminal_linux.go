@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,13 @@ func controlTTY(f *os.File, apply func(int) error) error {
 		return err
 	}
 	return op
+}
+
+func serialStatus(file io.ReadWriteCloser) error {
+	return controlTTY(file.(*os.File), func(fd int) error {
+		_, err := unix.IoctlGetTermios(fd, unix.TCGETS2)
+		return err
+	})
 }
 
 func (l *lineLink) startPTY(p *Profile, cols, rows int) error {

@@ -75,6 +75,33 @@ func (c *Client) Close() error {
 	c.idle = nil
 	return nil
 }
+
+// KeepAlive checks only authenticated idle control sockets. Transfers retain
+// exclusive ownership of their control connection until release.
+func (c *Client) KeepAlive(interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-ticker.C:
+				c.mu.Lock()
+				idle := c.idle
+				c.idle = nil
+				c.mu.Unlock()
+				for _, s := range idle {
+					_, _, err := s.cmd(200, "NOOP", "")
+					c.release(s, err)
+				}
+			}
+		}
+	}()
+}
 func (c *Client) session() (*control, error) {
 	c.mu.Lock()
 	if n := len(c.idle); n > 0 {

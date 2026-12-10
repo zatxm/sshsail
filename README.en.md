@@ -28,7 +28,9 @@ The interface starts in Simplified Chinese. To switch to English, click the sett
 3. Choose **Save and connect**. Next time, double-click the host to reconnect. On your first SSH connection, verify the server's host key fingerprint with its administrator.
 4. To transfer files, click **SFTP** at the bottom of an SSH session. The file browser opens in the control panel. Double-click a folder to open it, upload from the toolbar, or right-click a file to download it. For file-only access, create an FTP or SFTP host and double-click it to open its directory.
 
-You can also connect over Telnet, serial, Mosh, VNC, or RDP. Import or generate SSH private keys in the **Keychain**. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
+You can also connect over Telnet, serial, Mosh, VNC, RDP, or ADB. Import or generate SSH private keys in the **Keychain**. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
+
+For Android connections, install Android SDK Platform-Tools. In an **ADB** host, detect an authorized device or enter its serial number or wireless debugging address and port. Install scrcpy to open screen mirroring when connecting.
 
 ## Everyday tasks
 
@@ -47,11 +49,11 @@ Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to move between tabs, or `Ctrl+1` through `C
 
 ## Use notebooks
 
-1. Choose **Notes** in the sidebar, then **Open notebooks**. Organize your notes into notebooks, sections, and pages. Use the search box in the control panel to find notes by title or contents.
+1. Choose **Notes** in the sidebar, then **Open notebooks** to edit in the **Notebooks** tab. Organize your notes into notebooks, sections, and pages. Use the search box in the control panel to find notes by title or contents.
 2. Click an empty spot on the page to start typing. While editing, use the toolbar to insert code blocks, tasks, images, or files at the caret. Press `Ctrl+V` (`⌘V` on Mac) to paste text or a screenshot. Use the handle at the top of a block to move it, or drag the right edge to resize it. Text wraps automatically, and changes are saved as you work.
 3. Choose **Link hosts or groups** next to the page title to link a note to a host, a host group, or the local terminal. Select **Notes** in the session toolbar to open and edit linked pages in the sidebar. If there are none, SshSail creates one. You can widen the sidebar, zoom, or scroll horizontally.
 
-Images can be viewed on the page. Other files can be downloaded. Attachments larger than 2 MiB can be encrypted and uploaded to the enabled sync service for download. The limit is 20 MiB per attachment. Use the import and export buttons at the top of the notebook window to move notebooks between devices.
+Images can be viewed on the page. Other files can be downloaded. Attachments larger than 2 MiB can be encrypted and uploaded to the enabled sync service for download. The limit is 20 MiB per attachment. Use the import and export buttons at the top of the notebook tab to move notebooks between devices.
 
 Pasting screenshots on Linux requires `wl-clipboard` on Wayland or `xclip` on X11. The Ubuntu package recommends both.
 

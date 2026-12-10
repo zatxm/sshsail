@@ -157,8 +157,7 @@ func (n *notesView) reload() {
 		}
 	} else if n.canvas != nil {
 		id := n.canvas.id
-		n.canvas.close()
-		n.canvas = nil
+		n.suspendNotebook()
 		n.chooseNotebookPage(id)
 	}
 	n.a.renderSessionNotes()

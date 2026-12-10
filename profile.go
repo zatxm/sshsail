@@ -17,7 +17,7 @@ import (
 	"github.com/zatxm/sshsail/internal/filelock"
 )
 
-var protocols = []string{"SSH", "Telnet", "串口", "VNC", "RDP", "Mosh", "FTP", "SFTP"}
+var protocols = []string{"SSH", "Telnet", "串口", "VNC", "RDP", "ADB", "Mosh", "FTP", "SFTP"}
 var ports = map[string]int{"SSH": 22, "Telnet": 23, "VNC": 5900, "RDP": 3389, "Mosh": 22, "FTP": 21, "SFTP": 22}
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 var userName = regexp.MustCompile(`^[[:alnum:]_.][[:alnum:]_.@+\\-]*$`)
@@ -30,25 +30,29 @@ type Profile struct {
 	EffectsSet bool       `json:",omitzero"`
 	Effects    ds.Effects `json:",omitzero"`
 
-	trialPassword    string
-	Secret           string `json:",omitempty"`
-	OTPRef           string `json:",omitempty"`
-	Encoding         string `json:",omitempty"`
-	ProxyType        string `json:",omitempty"`
-	ProxyAddress     string `json:",omitempty"`
-	AlgorithmMode    string `json:",omitempty"`
-	Algorithms       string `json:",omitempty"`
-	LoginCommand     string `json:",omitempty"`
-	X11              bool   `json:",omitempty"`
-	IdentitiesOnly   bool   `json:",omitempty"`
-	InteractiveOnly  bool   `json:",omitempty"`
-	Clipboard        bool   `json:",omitempty"`
-	Console          bool   `json:",omitempty"`
-	LegacyTLS        bool   `json:",omitempty"`
-	StandardSecurity bool   `json:",omitempty"`
-	ColorDepth       int    `json:",omitempty"`
-	PixelEncoding    string `json:",omitempty"`
-	JumpHost         string `json:",omitempty"`
+	trialPassword       string
+	Secret              string    `json:",omitempty"`
+	OTPRef              string    `json:",omitempty"`
+	Encoding            string    `json:",omitempty"`
+	ProxyType           string    `json:",omitempty"`
+	ProxyAddress        string    `json:",omitempty"`
+	AlgorithmMode       string    `json:",omitempty"`
+	Algorithms          string    `json:",omitempty"`
+	LoginCommand        string    `json:",omitempty"`
+	X11                 bool      `json:",omitempty"`
+	IdentitiesOnly      bool      `json:",omitempty"`
+	InteractiveOnly     bool      `json:",omitempty"`
+	Clipboard           bool      `json:",omitempty"`
+	Console             bool      `json:",omitempty"`
+	LegacyTLS           bool      `json:",omitempty"`
+	StandardSecurity    bool      `json:",omitempty"`
+	ColorDepth          int       `json:",omitempty"`
+	PixelEncoding       string    `json:",omitempty"`
+	JumpHost            string    `json:",omitempty"`
+	Tunnel              sshTunnel `json:",omitzero"`
+	trialTunnelPassword string
+	RDPResolution       string `json:",omitempty"`
+	ADBMirror           bool   `json:",omitempty"`
 
 	Group     string `json:",omitempty"`
 	Tags      string `json:",omitempty"` // Preserve legacy metadata when editing existing hosts.
@@ -96,6 +100,12 @@ func (p Profile) validateOn(platform string) error {
 	if err := p.validateOptions(); err != nil {
 		return err
 	}
+	if p.KeepAlive < 0 || p.KeepAlive > 86400 {
+		return errors.New("保活间隔应为0至86400秒")
+	}
+	if p.Protocol == "ADB" {
+		return validateADBTarget(p.Address)
+	}
 	if p.Protocol == "串口" {
 		if platform == "windows" {
 			if !comPort.MatchString(p.Address) {
@@ -127,9 +137,6 @@ func (p Profile) validateOn(platform string) error {
 	if p.Jump != "" && !hostName.MatchString(p.Jump) && net.ParseIP(p.Jump) == nil {
 		return errors.New("跳板主机需要是主机名、IP或OpenSSH别名")
 	}
-	if p.KeepAlive < 0 || p.KeepAlive > 86400 {
-		return errors.New("保活间隔应为0至86400秒")
-	}
 	if p.Key != "" && (!filepath.IsAbs(p.Key) || strings.ContainsAny(p.Key, "\r\n\x00")) {
 		return errors.New("私钥需要使用绝对路径")
 	}
@@ -140,7 +147,7 @@ var authIDs = []string{"auto", "password", "key", "agent", "gssapi", "interactiv
 var authLabels = []string{"自动", "密码", "私钥", "SSH Agent", "Kerberos（GSSAPI）", "交互式认证", "系统OpenSSH配置"}
 
 func (p Profile) supportsFiles() bool {
-	return p.Protocol == "SSH" || p.Protocol == "SFTP" || p.Protocol == "FTP"
+	return p.Protocol == "SSH" || p.Protocol == "Mosh" || p.Protocol == "SFTP" || p.Protocol == "FTP"
 }
 
 func sshAuthProtocol(protocol string) bool {
@@ -279,6 +286,7 @@ func loadSettings() (Settings, error) {
 			return s, fmt.Errorf("%s：%w", h.Name, err)
 		}
 		s.rememberKeyFile(h.Key)
+		s.rememberKeyFile(h.Tunnel.Key)
 	}
 	return s, nil
 }

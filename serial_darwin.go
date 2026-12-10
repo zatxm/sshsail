@@ -19,6 +19,14 @@ type macSerial struct {
 	once                    sync.Once
 }
 
+func serialStatus(port io.ReadWriteCloser) error {
+	s := port.(*macSerial)
+	s.active.RLock()
+	defer s.active.RUnlock()
+	_, err := unix.IoctlGetTermios(s.deviceFD, unix.TIOCGETA)
+	return err
+}
+
 func openSerial(p Profile) (io.ReadWriteCloser, error) {
 	fd, err := unix.Open(p.Address, unix.O_RDWR|unix.O_NOCTTY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {

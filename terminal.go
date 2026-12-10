@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 )
 
 type terminalLink interface {
@@ -48,6 +49,9 @@ func openLine(ctx context.Context, p *Profile, cols, rows int) (*lineLink, error
 			port, err = openSerial(*p)
 			if err == nil {
 				l.file = port
+				if p.KeepAlive > 0 {
+					go l.watchSerial(time.Duration(p.KeepAlive) * time.Second)
+				}
 			}
 		} else {
 			err = l.startPTY(p, cols, rows)
@@ -59,6 +63,23 @@ func openLine(ctx context.Context, p *Profile, cols, rows int) (*lineLink, error
 	}
 	go l.writeLoop()
 	return l, nil
+}
+
+func (l *lineLink) watchSerial(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case <-ticker.C:
+			// Check the open port without injecting a device-specific command.
+			if serialStatus(l.file) != nil {
+				l.close()
+				return
+			}
+		}
+	}
 }
 
 func (l *lineLink) send(data []byte) bool {

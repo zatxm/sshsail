@@ -227,12 +227,12 @@ func (c *notebookCanvas) insertObject(at notebookCaret, object notebookBlock) bo
 		inserted = "\n" + inserted
 		next++
 	}
-	if c.n.a.view != nil {
+	if a := c.n.a; a.view != nil && (c.compact || a.notebookVisible()) {
 		for w := range c.visibleWidgets {
 			if w.id == b.ID && w.editor != nil && w.editor.Text() == at.text && w.accessID != 0 {
-				c.n.a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: w.accessID, Action: "focus"})
+				a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: w.accessID, Action: "focus"})
 				if w.editor.ContainsFocus() {
-					c.n.a.view.Event(fego.Event{Kind: fego.TextEdit, Start: pos, End: end, Text: inserted})
+					a.view.Event(fego.Event{Kind: fego.TextEdit, Start: pos, End: end, Text: inserted})
 					return true
 				}
 				break

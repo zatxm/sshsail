@@ -36,6 +36,28 @@ func TestOpenSSHConfigLineEndings(t *testing.T) {
 	}
 }
 
+func TestSSHLoginCommands(t *testing.T) {
+	for _, tc := range []struct{ commands, input string }{
+		{"  whoami", "  whoami\r"},
+		{"cd /tmp\r\n \t\n pwd\rwhoami\n", "cd /tmp\r pwd\rwhoami\r"},
+		{"\r\n \t\n", ""},
+	} {
+		a := &workspace{}
+		f := a.newHostFormOptions(Profile{Protocol: "SSH", LoginCommand: tc.commands}, nil)
+		p := Profile{Protocol: "SSH", Auth: "auto"}
+		f.collect(&p)
+		if err := p.validateOptions(); err != nil {
+			t.Fatalf("could not save login commands %q: %v", tc.commands, err)
+		}
+		if got := string(loginCommandInput(p.LoginCommand)); got != tc.input {
+			t.Fatalf("login commands %q produced %q, want %q", tc.commands, got, tc.input)
+		}
+	}
+	if err := (Profile{Protocol: "SSH", LoginCommand: "whoami\x00"}).validateOptions(); err == nil {
+		t.Fatal("login commands accepted a NUL character")
+	}
+}
+
 // A server explicitly requires two factors and accepts only the selected key.
 // No operating-system agent, SSH executable or desktop dialogs participate.
 func TestNativeKeyAuthenticationWithOTP(t *testing.T) {
@@ -185,8 +207,8 @@ func TestNativeKeyAuthenticationWithOTP(t *testing.T) {
 		if err := keyring.Set(credentialsService, "password-"+credential.Secret, "fixture-password"); err != nil {
 			t.Fatal(err)
 		}
-		if result := testConnection(ctx, host, "zh-CN"); result != "SFTP目录访问成功" {
-			t.Fatal(result)
+		if result, err := testConnection(ctx, host, "zh-CN"); result != "SFTP目录访问成功" || err != nil {
+			t.Fatal(result, err)
 		}
 		files, err := openFileBrowserRemote(ctx, host, nil)
 		if err != nil {

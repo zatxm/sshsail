@@ -10,6 +10,18 @@ import (
 	"github.com/zatxm/sshsail/internal/termsize"
 )
 
+func TestKeepAliveSendsTelnetNOP(t *testing.T) {
+	client, peer := net.Pipe()
+	defer peer.Close()
+	session := Start(client, Config{KeepAlive: 10 * time.Millisecond})
+	defer session.Close()
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var reply [2]byte
+	if _, err := io.ReadFull(peer, reply[:]); err != nil || reply != [2]byte{255, 241} {
+		t.Fatalf("keepalive = %x, %v", reply, err)
+	}
+}
+
 func TestTerminalNegotiation(t *testing.T) {
 	client, peer := net.Pipe()
 	defer peer.Close()

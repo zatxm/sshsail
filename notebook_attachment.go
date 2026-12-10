@@ -115,6 +115,7 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 						return raw, nil
 					}, at)
 				}
+				c.releaseAfterImport()
 			})
 			return
 		}
@@ -134,6 +135,7 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 		}
 		a.post(func() {
 			c.importing = false
+			defer c.releaseAfterImport()
 			if err != nil {
 				if !c.closed {
 					c.message(a.tr(err.Error()))
@@ -149,6 +151,12 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 
 func (c *notebookCanvas) placeAttachment(b notebookBlock, at notebookCaret) bool {
 	return c.insertObject(at, b)
+}
+
+func (c *notebookCanvas) releaseAfterImport() {
+	if n := c.n; n.canvas == c && !n.a.notebookVisible() && !c.importing {
+		n.suspendNotebook()
+	}
 }
 
 func (c *notebookCanvas) pickAttachment(at notebookCaret) {
@@ -199,14 +207,15 @@ func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.C
 					upload.Busy(false).Disabled(false)
 					return
 				}
-				a.doc.CloseDialog()
 				c.placeAttachment(b, at)
+				a.doc.CloseDialog()
 			})
 		}()
 	})
 	a.showDialog(panel, func() {
 		cancel()
 		c.importing = false
+		c.releaseAfterImport()
 	})
 }
 

@@ -331,6 +331,17 @@ func (l nativeShell) send(b []byte) bool { return l.Write(b) }
 func (l nativeShell) resize(c, r int)    { l.Resize(termsize.Size{Cols: c, Rows: r}) }
 func (l nativeShell) close()             { l.conn.Cancel(); l.Shell.Close() }
 
+func loginCommandInput(commands string) []byte {
+	var input []byte
+	for line := range strings.FieldsFuncSeq(commands, func(r rune) bool { return r == '\r' || r == '\n' }) {
+		if strings.TrimSpace(line) != "" {
+			input = append(input, line...)
+			input = append(input, '\r')
+		}
+	}
+	return input
+}
+
 func startNativeShell(ctx context.Context, p Profile, wake func()) (networkTerminal, error) {
 	conn, _, err := nativeSSHConnect(ctx, p, true, false)
 	if err != nil {
@@ -346,8 +357,10 @@ func startNativeShell(ctx context.Context, p Profile, wake func()) (networkTermi
 		conn.Close()
 		return nil, err
 	}
-	if p.LoginCommand != "" {
-		shell.Write([]byte(p.LoginCommand + "\r"))
+	if input := loginCommandInput(p.LoginCommand); len(input) != 0 && !shell.Write(input) {
+		shell.Close()
+		conn.Close()
+		return nil, errors.New(connectionText(ctx, "无法发送登录后命令"))
 	}
 	return nativeShell{shell, conn}, nil
 }

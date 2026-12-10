@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"time"
 
 	"github.com/zalando/go-keyring"
 	"github.com/zatxm/sshsail/internal/ftpclient"
@@ -55,5 +56,6 @@ func openFTP(ctx context.Context, p Profile, test bool) (sftpclient.Remote, erro
 		release()
 		return nil, err
 	}
+	c.KeepAlive(time.Duration(p.KeepAlive) * time.Second)
 	return ftpRemote{c, release}, nil
 }

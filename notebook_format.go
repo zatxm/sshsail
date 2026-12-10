@@ -303,7 +303,7 @@ func (c *notebookCanvas) selectionTools() *ui.Element {
 		return items
 	})
 	c.formatButtons = []*ui.Element{size, color, bold, italic, underline, strikethrough, bullets, numbers, spacing}
-	if c.compact && c.formatColumns > 0 && c.formatColumns < len(c.formatButtons) {
+	if c.formatColumns > 0 && c.formatColumns < len(c.formatButtons) {
 		var rows []*ui.Element
 		for buttons := range slices.Chunk(c.formatButtons, c.formatColumns) {
 			rows = append(rows, ui.Row(buttons...).Gap(1).FillWidth())

@@ -91,12 +91,12 @@ func connectFileTransfer(ctx context.Context, p Profile, shared *ssh.Client, tes
 			release()
 			return nil, errors.New("SSH连接已关闭")
 		}
-		if p.Protocol == "SSH" && p.Transfer == "scp" {
+		if (p.Protocol == "SSH" || p.Protocol == "Mosh") && p.Transfer == "scp" {
 			return sftpclient.NewSCP(scpclient.SSH(shared), release), nil
 		}
 		client, err := openSFTPChannel(shared)
 		if err != nil {
-			if p.Protocol == "SSH" && p.Transfer == "" && errors.Is(err, errSFTPUnavailable) {
+			if (p.Protocol == "SSH" || p.Protocol == "Mosh") && p.Transfer == "" && errors.Is(err, errSFTPUnavailable) {
 				return sftpclient.NewSCP(scpclient.SSH(shared), release), nil
 			}
 			release()

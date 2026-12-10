@@ -34,9 +34,6 @@ func (n *notesView) onFocus() {
 }
 
 func (n *notesView) editorKey(e fego.Event) bool {
-	if n.notebook != nil {
-		return n.notebookEvent(e)
-	}
 	if n.findOpen && e.Kind == fego.KeyDown && strings.EqualFold(e.Key, "Escape") {
 		n.toggleFind()
 		return true

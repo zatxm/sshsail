@@ -58,19 +58,19 @@ s.serve_forever()
 	if e := p.validate(); e != nil || !p.supportsFiles() || ports["FTP"] != 21 {
 		t.Fatal("invalid FTP host", e)
 	}
-	if got := testConnection(ctx, p, "zh-CN"); got != "FTP目录访问成功" {
-		t.Fatal(got)
+	if got, err := testConnection(ctx, p, "zh-CN"); got != "FTP目录访问成功" || err != nil {
+		t.Fatal(got, err)
 	}
 	bad := p
 	bad.trialPassword = "wrong"
-	if got := testConnection(ctx, bad, "zh-CN"); !strings.Contains(got, "失败") {
+	if _, err := testConnection(ctx, bad, "zh-CN"); err == nil || !strings.Contains(err.Error(), "失败") {
 		t.Fatal("incorrect password accepted")
 	}
 	anon := p
 	anon.User = ""
 	anon.trialPassword = ""
-	if got := testConnection(ctx, anon, "zh-CN"); got != "FTP目录访问成功" {
-		t.Fatal(got)
+	if got, err := testConnection(ctx, anon, "zh-CN"); got != "FTP目录访问成功" || err != nil {
+		t.Fatal(got, err)
 	}
 	worker := sftpclient.NewWorker(func() (sftpclient.Remote, error) { return openFTP(ctx, p, true) }, nil)
 	defer worker.Close()

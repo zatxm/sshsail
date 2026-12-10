@@ -136,7 +136,10 @@ func TestNotebookDrawingTools(t *testing.T) {
 		t.Fatalf("the notebook backup lost its ink: %v", err)
 	}
 
-	a.doc.CloseDialog()
+	book := a.selectedTab()
+	a.openSettings()
+	a.selectTab(book)
+	a.removeTab(book)
 	a.notes = n
 	n.openNotebook(id)
 	c = n.canvas

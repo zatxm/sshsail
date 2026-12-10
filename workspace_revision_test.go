@@ -180,7 +180,12 @@ func TestSelectedSecretBackupAcrossDevices(t *testing.T) {
 	if e = keyring.Set(credentialsService, "password-"+passID, "fixture-password"); e != nil {
 		t.Fatal(e)
 	}
-	host := Profile{Name: "lab", Protocol: "SSH", Address: "localhost", Port: 22, Identity: id.ID, Secret: passID}
+	tunnelPassID := rand.Text()
+	if e = keyring.Set(credentialsService, "password-"+tunnelPassID, "tunnel-fixture-password"); e != nil {
+		t.Fatal(e)
+	}
+	host := Profile{Name: "lab", Protocol: "SSH", Address: "localhost", Port: 22, Identity: id.ID, Secret: passID,
+		Tunnel: sshTunnel{Address: "bastion.example", Port: 22, Auth: "auto", Identity: id.ID, Secret: tunnelPassID}}
 	if e = saveSettings(Settings{Hosts: []Profile{host}}); e != nil {
 		t.Fatal(e)
 	}
@@ -188,6 +193,9 @@ func TestSelectedSecretBackupAcrossDevices(t *testing.T) {
 	archive, e := loadPortable(true, scope)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if bytes.Contains(archive["host/lab"], []byte(tunnelPassID)) || bytes.Contains(archive["host/lab"], []byte(id.ID)) {
+		t.Fatal("custom tunnel credentials leaked into the host-only record")
 	}
 	val, _ := sealBackup(archive, "unit backup pass")
 	if bytes.Contains(val, []byte("fixture-password")) {
@@ -209,6 +217,11 @@ func TestSelectedSecretBackupAcrossDevices(t *testing.T) {
 	restored, e := keyring.Get(credentialsService, "password-"+dst.Hosts[0].Secret)
 	if e != nil || restored != "fixture-password" {
 		t.Fatal("wrong restored secret", e)
+	}
+	tunnel := dst.Hosts[0].Tunnel
+	restoredTunnel, e := keyring.Get(credentialsService, "password-"+tunnel.Secret)
+	if e != nil || tunnel.Secret == tunnelPassID || restoredTunnel != "tunnel-fixture-password" || tunnel.Identity != id.ID {
+		t.Fatal("custom tunnel authentication did not restore correctly", e)
 	}
 	_, material, e := identityMaterial(dst.Hosts[0].Identity)
 	if e != nil || !bytes.Equal(material.Private, generated.Private) {

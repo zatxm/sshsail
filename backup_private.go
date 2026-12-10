@@ -80,6 +80,9 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 			if p.Identity != "" {
 				put("key-link/"+p.Name, backupKeyLink{accountOf(p), p.Identity})
 			}
+			if p.Tunnel.Identity != "" {
+				put("tunnel-key-link/"+p.Name, backupKeyLink{accountOf(p.Tunnel.profile()), p.Tunnel.Identity})
+			}
 		}
 	}
 	if scope.Credentials {
@@ -99,19 +102,28 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 			}
 			put("credential/"+c.ID, backupCredential{c.Name, c.User, value})
 		}
-		for _, p := range s.Hosts {
+		login := func(key string, p Profile) error {
 			if p.Secret == "" && p.OTPRef == "" && p.Credential == "" {
-				continue
+				return nil
 			}
 			pass, e := get("password-", p.Secret)
 			if e != nil {
-				return nil, e
+				return e
 			}
 			seed, e := get("otp-", p.OTPRef)
 			if e != nil {
-				return nil, e
+				return e
 			}
-			put("login/"+p.Name, backupLogin{accountOf(p), pass, seed, p.Credential})
+			put(key, backupLogin{accountOf(p), pass, seed, p.Credential})
+			return nil
+		}
+		for _, p := range s.Hosts {
+			if err := login("login/"+p.Name, p); err != nil {
+				return nil, err
+			}
+			if err := login("tunnel-login/"+p.Name, p.Tunnel.profile()); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if scope.Trust {
@@ -197,9 +209,12 @@ func validateExtra(k string, v json.RawMessage) error {
 		if !safeID(id) || json.Unmarshal(v, &x) != nil || x.Name == "" || len(x.Material.Private) == 0 || len(x.Material.Private) > 2<<20 {
 			return bad
 		}
-	case "login":
+	case "login", "tunnel-login":
 		var x backupLogin
 		if json.Unmarshal(v, &x) != nil || x.Shared != "" && !safeID(x.Shared) {
+			return bad
+		}
+		if kind == "tunnel-login" && (x.OTP != "" || x.Account.Protocol != "SSH") {
 			return bad
 		}
 		if x.OTP != "" {
@@ -212,7 +227,7 @@ func validateExtra(k string, v json.RawMessage) error {
 		if !safeID(id) || json.Unmarshal(v, &x) != nil || x.Name == "" || x.Password == "" || x.User != "" && !userName.MatchString(x.User) {
 			return bad
 		}
-	case "key-link":
+	case "key-link", "tunnel-key-link":
 		var x backupKeyLink
 		if json.Unmarshal(v, &x) != nil || !safeID(x.Identity) {
 			return bad
@@ -347,38 +362,38 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 		slices.SortFunc(creds, func(a, b sharedCredential) int { return strings.Compare(a.Name, b.Name) })
 		s.Credentials = creds
 	}
-	for i := range s.Hosts {
-		p := &s.Hosts[i]
-		key := "login/" + p.Name
+	restoreLogin := func(p *Profile, key string) error {
 		if scope.Credentials && !bytes.Equal(old[key], r[key]) {
 			var x backupLogin
 			if r[key] != nil {
 				_ = json.Unmarshal(r[key], &x)
 				if x.Account != accountOf(*p) {
-					continue
+					return nil
 				}
 			}
 			if x.Shared != "" && !slices.ContainsFunc(s.Credentials, func(c sharedCredential) bool { return c.ID == x.Shared }) {
-				return fail(errors.New("找不到共享凭据"))
+				return errors.New("找不到共享凭据")
 			}
 			pass, e := set("password-", x.Password)
 			if e != nil {
-				return fail(e)
+				return e
 			}
 			seed, e := set("otp-", x.OTP)
 			if e != nil {
-				return fail(e)
+				return e
 			}
 			p.Secret, p.OTPRef, p.Credential = pass, seed, x.Shared
 		}
-		key = "key-link/" + p.Name
+		return nil
+	}
+	restoreKey := func(p *Profile, key string) error {
 		if scope.PrivateKeys {
 			if v := r[key]; v != nil {
 				var x backupKeyLink
 				_ = json.Unmarshal(v, &x)
 				if x.Account == accountOf(*p) {
 					if _, e := readIdentity(x.Identity); e != nil {
-						return fail(e)
+						return e
 					}
 					p.Identity = x.Identity
 					p.Key = ""
@@ -387,12 +402,32 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 				p.Identity = ""
 			}
 		}
+		return nil
+	}
+	for i := range s.Hosts {
+		p := &s.Hosts[i]
+		if err := restoreLogin(p, "login/"+p.Name); err != nil {
+			return fail(err)
+		}
+		if err := restoreKey(p, "key-link/"+p.Name); err != nil {
+			return fail(err)
+		}
+		if p.Tunnel.Address != "" {
+			hop := p.Tunnel.profile()
+			if err := restoreLogin(&hop, "tunnel-login/"+p.Name); err != nil {
+				return fail(err)
+			}
+			if err := restoreKey(&hop, "tunnel-key-link/"+p.Name); err != nil {
+				return fail(err)
+			}
+			p.Tunnel = tunnelFromProfile(hop)
+		}
 	}
 	if scope.PrivateKeys {
 		for k := range old {
 			if strings.HasPrefix(k, "identity/") && r[k] == nil {
 				id := strings.TrimPrefix(k, "identity/")
-				if slices.ContainsFunc(s.Hosts, func(p Profile) bool { return p.Identity == id }) {
+				if slices.ContainsFunc(s.Hosts, func(p Profile) bool { return p.Identity == id || p.Tunnel.Identity == id }) {
 					return fail(errors.New("密钥已被使用，不能删除"))
 				}
 				j.RemovedKeys = append(j.RemovedKeys, id)

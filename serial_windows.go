@@ -83,6 +83,15 @@ type windowsSerialPort struct {
 	once         sync.Once
 }
 
+func serialStatus(port io.ReadWriteCloser) error {
+	s := port.(*windowsSerialPort)
+	s.active.RLock()
+	defer s.active.RUnlock()
+	var cfg windows.DCB
+	cfg.DCBlength = uint32(unsafe.Sizeof(cfg))
+	return windows.GetCommState(s.device, &cfg)
+}
+
 func (c *windowsSerialPort) perform(buf []byte, write bool) (int, error) {
 	c.active.RLock()
 	defer c.active.RUnlock()

@@ -71,7 +71,8 @@ func (a *workspace) sharedCredentials() *ui.Element {
 	}
 	canForget := false
 	for _, p := range a.cfg.Hosts {
-		canForget = canForget || p.Credential != "" || p.Secret != "" || p.OTPRef != ""
+		canForget = canForget || p.Credential != "" || p.Secret != "" || p.OTPRef != "" ||
+			p.Tunnel.Credential != "" || p.Tunnel.Secret != ""
 		name, linked := names[p.Credential]
 		if !linked || p.Credential == "" {
 			continue
@@ -167,6 +168,10 @@ func deleteSharedCredential(cfg Settings, c sharedCredential, remove func(string
 			p.User = c.User
 			p.Credential, p.Secret = "", ""
 		}
+		if p.Tunnel.Credential == c.ID {
+			p.Tunnel.User = c.User
+			p.Tunnel.Credential, p.Tunnel.Secret = "", ""
+		}
 	}
 	keep := savedLoginRefs(next)
 	for key := range savedLoginRefs(cfg) {
@@ -181,7 +186,7 @@ func deleteSharedCredential(cfg Settings, c sharedCredential, remove func(string
 
 func (a *workspace) removeCredential(c sharedCredential) {
 	body := ui.Column().Gap(6)
-	if slices.ContainsFunc(a.cfg.Hosts, func(p Profile) bool { return p.Credential == c.ID }) {
+	if slices.ContainsFunc(a.cfg.Hosts, func(p Profile) bool { return p.Credential == c.ID || p.Tunnel.Credential == c.ID }) {
 		body.Append(ui.Text(a.tr("使用此凭证的主机会解除关联。下次使用密码登录时，需要重新输入密码。")))
 	}
 	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)

@@ -295,6 +295,14 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(2.5, 3.5, 17.5, 3.5, 17.5, 16.5, 2.5, 16.5, 2.5, 3.5)
 			circle(7, 8, 1.5, ink)
 			path(3, 15, 7, 11.5, 9.5, 13.5, 13.5, 9.5, 17.5, 13.5)
+		case "qr-code":
+			for _, corner := range [][2]float32{{3, 3}, {12, 3}, {3, 12}} {
+				x, y := corner[0], corner[1]
+				path(x, y, x+5, y, x+5, y+5, x, y+5, x, y)
+				roundRect(x+2, y+2, 1, 1, 0, ink)
+			}
+			path(12, 12, 12, 17, 15, 17)
+			path(15, 12, 17, 12, 17, 17)
 		case "file-item":
 			ink = tone(ui.RGB(60, 143, 210))
 			path(4, 2, 12, 2, 16, 6, 16, 17, 4, 17, 4, 2)
@@ -506,6 +514,11 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 		case "copy":
 			path(7, 4, 17, 4, 17, 14, 7, 14, 7, 4)
 			path(13, 17, 4, 17, 4, 8)
+		case "clipboard-paste":
+			path(7, 4.5, 4, 4.5, 4, 17.5, 16, 17.5, 16, 4.5, 13, 4.5)
+			path(7, 2.5, 13, 2.5, 13, 6, 7, 6, 7, 2.5)
+			line(7, 10, 13, 10)
+			line(7, 13, 13, 13)
 		case "lock", "copy-private":
 			path(4, 9, 16, 9, 16, 17, 4, 17, 4, 9)
 			path(7, 9, 7, 6.5)

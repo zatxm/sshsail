@@ -70,7 +70,7 @@ type notesView struct {
 	preview                       *ui.MarkdownPreviewView
 	sessionDetail                 *sessionNoteFields
 	sessionEditing                *sessionNoteEdit
-	notebook                      *notebookWindow
+	notebook                      *notebookTab
 	canvas, compact               *notebookCanvas
 	searchQuery                   string
 	searchHits                    map[string]bool
@@ -514,7 +514,7 @@ func (n *notesView) message(s string) {
 	if n.status != nil {
 		n.status.SetText(s).Tooltip(s).Hidden(s == "")
 	}
-	if n.dialog == nil && s != "" {
+	if n.dialog == nil && !n.a.notebookVisible() && s != "" {
 		n.a.notice(s)
 	}
 }
@@ -558,7 +558,7 @@ func (n *notesView) flush() bool {
 		n.build()
 		n.message(n.a.tr("笔记已被其他窗口或文件修改，当前编辑已保存为冲突副本"))
 	}
-	if n.notebook != nil && !conflict {
+	if n.a.notebookVisible() && !conflict {
 		n.renderNotebookSidebar()
 	}
 	return true
@@ -778,15 +778,17 @@ func (n *notesView) openEditor() {
 
 func (n *notesView) build() {
 	n.a.refreshControlRows()
-	if n.notebook != nil {
-		if n.canvas != nil && (n.base.ID == "" || n.lib.index(n.canvas.id) < 0) {
-			n.chooseNotebookPage("")
-		} else {
-			if n.base.Canvas {
-				n.notebook.section, n.notebook.book = n.base.Folder, folderParent(n.base.Folder)
+	if n.a.notebookVisible() {
+		if n.canvas != nil {
+			i := n.lib.index(n.canvas.id)
+			if i < 0 {
+				n.chooseNotebookPage("")
+				return
 			}
-			n.renderNotebookSidebar()
+			folder := n.lib.Notes[i].Folder
+			n.notebook.section, n.notebook.book = folder, folderParent(folder)
 		}
+		n.renderNotebookSidebar()
 		return
 	}
 	if n.dialog == nil {

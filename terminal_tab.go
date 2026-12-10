@@ -135,6 +135,11 @@ func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) {
 		go t.trackLocalTitle(stream)
 	}
 	a.add(tab)
+	if p != nil && p.Protocol == "ADB" && p.ADBMirror {
+		if err := a.startADBMirror(t.ctx, p.Address); err != nil {
+			a.notice(a.tr(err.Error()))
+		}
+	}
 	go func() {
 		err := stream.read(t.output)
 		t.onUI(func() { t.finish(err) })
@@ -208,6 +213,9 @@ func (t *terminalTab) connectNetwork(p Profile) {
 		c, err = dialMosh(ctx, p, 80, 24, notify)
 		if err == nil {
 			client = moshLink{c}
+			if input := loginCommandInput(p.LoginCommand); len(input) != 0 {
+				client.send(input)
+			}
 		}
 	} else {
 		var c *telnet.Session
@@ -217,7 +225,7 @@ func (t *terminalTab) connectNetwork(p Profile) {
 			}
 			d := net.Dialer{Timeout: 12 * time.Second}
 			return d.DialContext(ctx, "tcp", addr)
-		}, telnet.Config{Cols: 80, Rows: 24, Notify: notify})
+		}, telnet.Config{Cols: 80, Rows: 24, Notify: notify, KeepAlive: time.Duration(p.KeepAlive) * time.Second})
 		if err == nil {
 			client = telnetLink{c}
 		}

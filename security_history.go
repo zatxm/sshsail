@@ -354,6 +354,9 @@ func savedLoginRefs(s Settings) map[string]bool {
 		if safeID(p.Secret) {
 			refs["password-"+p.Secret] = true
 		}
+		if safeID(p.Tunnel.Secret) {
+			refs["password-"+p.Tunnel.Secret] = true
+		}
 		if safeID(p.OTPRef) {
 			refs["otp-"+p.OTPRef] = true
 		}
@@ -391,6 +394,15 @@ func forgetHostLogins(cfg Settings, remove func(string) error) (Settings, error)
 		}
 		if forgotten["password-"+p.Secret] {
 			p.Secret = ""
+		}
+		if p.Tunnel.Credential != "" {
+			if resolved, err := cfg.credentialProfile(p.Tunnel.profile()); err == nil {
+				p.Tunnel.User = resolved.User
+			}
+			p.Tunnel.Credential = ""
+		}
+		if forgotten["password-"+p.Tunnel.Secret] {
+			p.Tunnel.Secret = ""
 		}
 		if forgotten["otp-"+p.OTPRef] {
 			p.OTPRef = ""

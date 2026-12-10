@@ -101,7 +101,11 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 	r := portableRecords{}
 	put := func(kind, k string, v any) { r[kind+"/"+k], _ = json.Marshal(v) }
 	for _, p := range s.Hosts {
+		if p.Tunnel.Address != "" && sshAuthProtocol(p.Protocol) {
+			p.Auth = p.authMethod()
+		}
 		p.Credential, p.Secret, p.OTPRef, p.Identity, p.Key = "", "", "", "", ""
+		p.Tunnel.Credential, p.Tunnel.Secret, p.Tunnel.Identity, p.Tunnel.Key = "", "", "", ""
 		put("host", p.Name, p)
 	}
 	for _, g := range s.HostGroups {
@@ -237,7 +241,7 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 				return s, l, bad
 			}
 			s.MCP = prefs
-		case "trust", "identity", "key-link", "credential", "login", "api-key":
+		case "trust", "identity", "key-link", "tunnel-key-link", "credential", "login", "tunnel-login", "api-key":
 			if err := validateExtra(k, v); err != nil {
 				return s, l, err
 			}
@@ -247,11 +251,19 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 				return s, l, bad
 			}
 			p.Credential, p.Key, p.Identity, p.Secret, p.OTPRef = "", "", "", "", ""
+			p.Tunnel.Credential, p.Tunnel.Secret, p.Tunnel.Identity, p.Tunnel.Key = "", "", "", ""
 			for _, x := range previous {
-				if x.Name == id && sameAccount(x, p) {
-					p.Credential, p.Key, p.Identity, p.Secret, p.OTPRef = x.Credential, x.Key, x.Identity, x.Secret, x.OTPRef
-					break
+				if x.Name != id {
+					continue
 				}
+				if sameAccount(x, p) {
+					p.Credential, p.Key, p.Identity, p.Secret, p.OTPRef = x.Credential, x.Key, x.Identity, x.Secret, x.OTPRef
+				}
+				if p.Tunnel.Address != "" && sameAccount(x.Tunnel.profile(), p.Tunnel.profile()) {
+					p.Tunnel.Credential, p.Tunnel.Secret = x.Tunnel.Credential, x.Tunnel.Secret
+					p.Tunnel.Identity, p.Tunnel.Key = x.Tunnel.Identity, x.Tunnel.Key
+				}
+				break
 			}
 			s.Hosts = append(s.Hosts, p)
 		case "command":
@@ -464,7 +476,7 @@ func finishRestore(dir string) error {
 		if !safeID(id) {
 			return errors.New("无效的密钥编号")
 		}
-		if slices.ContainsFunc(j.Settings.Hosts, func(p Profile) bool { return p.Identity == id }) {
+		if slices.ContainsFunc(j.Settings.Hosts, func(p Profile) bool { return p.Identity == id || p.Tunnel.Identity == id }) {
 			return errors.New("密钥已被使用，不能删除")
 		}
 		e = os.Remove(filepath.Join(dir, "keys", id+".json"))

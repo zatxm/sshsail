@@ -43,6 +43,8 @@ type remoteTab struct {
 	held                                      map[string]ds.KeyEvent
 	buttons                                   ds.Buttons
 	pos                                       image.Point
+	resizeTarget                              image.Point
+	stopResize                                func()
 }
 
 // remotePixelBounds maps layout edges to the same pixels used by the desktop surface.
@@ -75,7 +77,11 @@ func (a *workspace) openRemote(p Profile) {
 	scale := a.contentScale()
 	view := remotePixelBounds(a.body.Bounds(), scale)
 	address := net.JoinHostPort(p.Address, strconv.Itoa(p.Port))
-	opts := ds.Options{Username: p.User, ColorDepth: p.ColorDepth, Encoding: ds.Encoding(p.PixelEncoding), Clipboard: p.Clipboard, Console: p.Console, Audio: p.Audio, LegacyTLS: p.LegacyTLS, StandardSecurity: p.StandardSecurity, Encrypted: p.JumpHost != "" || p.Jump != "", Width: view.Dx(), Height: view.Dy(), Scale: scale, Notify: r.notify}
+	opts := ds.Options{Username: p.User, ColorDepth: p.ColorDepth, Encoding: ds.Encoding(p.PixelEncoding), Clipboard: p.Clipboard, Console: p.Console, Audio: p.Audio, LegacyTLS: p.LegacyTLS, StandardSecurity: p.StandardSecurity, Encrypted: p.hasSSHRoute(), Width: view.Dx(), Height: view.Dy(), Scale: scale, Notify: r.notify}
+	if p.Protocol == "RDP" && p.RDPResolution != "" {
+		size := rdpResolutionSize(p.RDPResolution)
+		opts.Width, opts.Height = size.X, size.Y
+	}
 	if p.EffectsSet {
 		opts.Effects = &p.Effects
 	}
@@ -250,6 +256,10 @@ func (r *remoteTab) close() {
 }
 
 func (r *remoteTab) releaseDisplay() {
+	if r.stopResize != nil {
+		r.stopResize()
+		r.stopResize = nil
+	}
 	r.live = false
 	r.session = nil
 	r.tab.visible = false
@@ -284,6 +294,7 @@ func (r *remoteTab) frame() {
 	if r.session == nil || !r.live {
 		return
 	}
+	r.resizeRemoteDesktop()
 	hadPicture := r.hasDisplay()
 	if r.session.Present(r.surface) {
 		r.surface.drawDamage()
@@ -301,7 +312,46 @@ func (r *remoteTab) hasDisplay() bool {
 	return r.session != nil && (r.tab.profile.Protocol != "VNC" || r.surface.size.X > 0 && r.surface.size.Y > 0)
 }
 
-func (r *remoteTab) resizeView() { r.surface.view = r.tab.bounds; r.surface.fitView() }
+func (r *remoteTab) resizeView() {
+	r.surface.view = r.tab.bounds
+	r.surface.fitView()
+	r.resizeRemoteDesktop()
+}
+
+func (r *remoteTab) resizeRemoteDesktop() {
+	p := r.tab.profile
+	s, ok := r.session.(ds.Resizer)
+	if !ok || !r.live || p == nil || p.Protocol != "RDP" || p.RDPResolution != "" || !s.CanResize() || r.a.app == nil {
+		return
+	}
+	size := r.tab.bounds.Size()
+	size.X &^= 1
+	if size.X < 200 || size.Y < 200 || size == r.resizeTarget {
+		return
+	}
+	if r.stopResize != nil {
+		r.stopResize()
+		r.stopResize = nil
+	}
+	r.resizeTarget = size
+	if w, h := s.Size(); image.Pt(w, h) == size {
+		return
+	}
+	r.stopResize = r.a.w.After(180*time.Millisecond, func() {
+		r.stopResize = nil
+		if !r.live || r.session != s {
+			r.resizeTarget = image.Point{}
+			return
+		}
+		scale := r.a.contentScale()
+		r.send(func(ds.Session) error {
+			if err := s.Resize(size.X, size.Y, scale); err != nil && r.ctx.Err() == nil {
+				zap.L().Debug("RDP分辨率调整失败", zap.Error(err))
+			}
+			return nil
+		})
+	})
+}
 func (r *remoteTab) activate(on bool) {
 	on = on && r.surface != nil
 	changed := r.live != on

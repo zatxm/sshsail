@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zatxm/fego/v26/ui"
 )
@@ -26,33 +28,46 @@ func (a *workspace) editHost(i int) {
 func (a *workspace) newHost(group string) {
 	a.hostForm(-1, Profile{Protocol: "SSH", Port: 22, Auth: "auto", Group: group})
 }
-func (a *workspace) hostForm(idx int, p Profile) {
+func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	title := a.tr("新增主机")
 	if idx >= 0 {
 		title = a.tr("编辑主机")
 	}
+	channel := len(onSaved) != 0
+	if channel {
+		title = a.tr("自定义SSH通道")
+	}
 	const (
-		fieldGap       = 12
-		endpointWidth  = 152
-		keyActionWidth = 112
+		fieldGap          = 12
+		endpointWidth     = 152
+		keyActionWidth    = 112
+		advancedMaxHeight = 600
 	)
 	fieldRow := func(left, right *ui.Element, width float32) *ui.Element {
 		return ui.Row(left.Grow(1), right.Width(width)).AlignItems(ui.End).Gap(fieldGap).FillWidth()
 	}
 	name := ui.TextInput(p.Name).FloatingLabel(a.tr("名称")).Placeholder(a.tr("例如：开发服务器"))
-	proto := ui.Select(a.trOptions(protocols), slices.Index(protocols, p.Protocol)).FloatingLabel(a.tr("协议"))
+	proto := ui.Select(a.trOptions(protocols), slices.Index(protocols, p.Protocol)).FloatingLabel(a.tr("协议")).Disabled(channel)
 	address := ui.TextInput(p.Address)
 	port := ui.TextInput(strconv.Itoa(p.Port)).FloatingLabel(a.tr("端口"))
+	addressRow := fieldRow(address, port, endpointWidth)
 	user := ui.TextInput(p.User).FloatingLabel(a.tr("用户名")).Placeholder(a.tr("使用系统默认用户"))
-	auth := ui.Select(a.trOptions(authLabels), max(0, slices.Index(authIDs, p.authMethod()))).FloatingLabel(a.tr("认证方式"))
-	msg := ui.Text("").FontSize(13).TextColor(a.cfg.colorTheme().Danger).Hidden(true)
-	showStatus := func(text string) { msg.SetText(a.tr(text)).Hidden(text == "") }
+	methods := authLabels
+	if channel {
+		methods = methods[:len(methods)-1]
+	}
+	auth := ui.Select(a.trOptions(methods), max(0, slices.Index(authIDs[:len(methods)], p.authMethod()))).FloatingLabel(a.tr("认证方式"))
+	msg := ui.WrappedText("").FillWidth().FontSize(13).TextColor(a.cfg.colorTheme().Danger).Hidden(true)
+	showStatus := func(text string) { msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(text)).Hidden(text == "") }
 	var fillKeys func(string)
 	key := ui.TextInput(p.Key).FloatingLabel(a.tr("私钥文件"))
 	keyPath := fieldRow(key, ui.Button(a.tr("浏览…"), func() {
 		home, _ := os.UserHomeDir()
 		a.chooseFile(a.tr("选择身份文件"), a.tr("选择"), home, func(path string) {
 			key.SetText(path)
+			if channel {
+				return
+			}
 			s := a.cfg
 			if !slices.Contains(s.KeyFiles, path) {
 				s.rememberKeyFile(path)
@@ -69,6 +84,43 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		})
 	}).Height(42), keyActionWidth)
 	var form *ui.Element
+	adbTarget := ui.TextInput(p.Address).FloatingLabel(a.tr("ADB设备")).Placeholder(a.tr("序列号或主机:端口"))
+	if p.Protocol != "ADB" {
+		adbTarget.SetText("")
+	}
+	adbFound := ui.Box().FillWidth().Hidden(true)
+	adbMirror := ui.Switch(a.tr("连接时打开屏幕镜像"), p.ADBMirror)
+	detect := iconButton("search", a.tr("检测ADB设备"), nil)
+	detect.OnClick(func() {
+		showStatus("")
+		detect.Busy(true).Disabled(true)
+		go func() {
+			ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+			defer cancel()
+			devices, err := adbDevices(ctx)
+			a.post(func() {
+				if a.currentDialog() != form {
+					return
+				}
+				detect.Busy(false).Disabled(false)
+				adbFound.Hidden(len(devices) == 0)
+				if err != nil {
+					showStatus(err.Error())
+					return
+				}
+				if len(devices) == 0 {
+					showStatus("未发现已授权的ADB设备")
+					return
+				}
+				if len(devices) == 1 && strings.TrimSpace(adbTarget.Text()) == "" {
+					adbTarget.SetText(devices[0])
+				}
+				adbFound.Children(ui.Select(devices, slices.Index(devices, adbTarget.Text())).
+					FloatingLabel(a.tr("已发现的设备")).FillWidth().OnSelect(func(i int) { adbTarget.SetText(devices[i]) }))
+			})
+		}()
+	})
+	adbFields := ui.Column(ui.InputGroup(adbTarget, nil, detect).FillWidth(), adbFound, adbMirror).FillWidth()
 	var choiceID []string
 	var keyChoice *ui.Element
 	keySlot := ui.Box().FillWidth()
@@ -112,16 +164,33 @@ func (a *workspace) hostForm(idx int, p Profile) {
 	}).Height(42), keyActionWidth)
 	keyFields := ui.Column(keyPicker, keyPath).Gap(10)
 	groupField, groupName := a.hostGroupPicker(a.tr("分组"), p.Group)
-	jump := ui.TextInput(p.Jump).FloatingLabel(a.tr("手动指定跳板（OpenSSH别名）")).Placeholder(a.tr("主机名或OpenSSH别名"))
-	alive := ui.TextInput("").FloatingLabel(a.tr("保活间隔（秒）")).Placeholder(a.tr("0表示关闭"))
-	if idx >= 0 || p.KeepAlive != 0 {
-		alive.SetText(strconv.Itoa(p.KeepAlive))
-	}
+	groupField.Hidden(channel)
 	extra := a.newHostFormOptions(p, a.cfg.Hosts)
-	routing := ui.Row(jump.Grow(1), alive.Grow(1))
-	more := ui.Column(extra.authAdvanced, routing, forward).Hidden(true)
+	extra.addJump.OnClick(func() {
+		tunnel := extra.tunnel.profile()
+		if tunnel.Port == 0 {
+			tunnel.Port, tunnel.Auth = 22, "auto"
+		}
+		tunnel.trialPassword = extra.tunnelPassword
+		a.hostForm(-1, tunnel, func(h Profile) {
+			extra.tunnel = tunnelFromProfile(h)
+			extra.tunnelPassword = h.trialPassword
+			extra.setJumps(a, p.Name, "", a.cfg.Hosts, true)
+		})
+	})
+	more := ui.Column(extra.route, extra.general, extra.authAdvanced, forward, extra.keepAliveRow, extra.desktop).FillWidth().Hidden(true)
 	disclosure := ui.Switch(a.tr("高级设置"), false)
-	disclosure.OnToggle(func(on bool) { more.Hidden(!on) })
+	setAdvanced := func(on bool) {
+		more.Hidden(!on)
+		if form != nil {
+			var maxHeight float32
+			if on {
+				maxHeight = advancedMaxHeight
+			}
+			form.MaxHeight(maxHeight)
+		}
+	}
+	disclosure.OnToggle(setAdvanced)
 
 	baud := ui.TextInput(strconv.Itoa(p.Baud)).FloatingLabel(a.tr("波特率"))
 	if p.Baud == 0 {
@@ -155,13 +224,21 @@ func (a *workspace) hostForm(idx int, p Profile) {
 	usingShared := false
 	extra.pass.bindKeyring(a, showStatus)
 	extra.seed.bindKeyring(a, showStatus)
+	var tunnelForgetPass *ui.Element
+	if channel {
+		tunnelForgetPass = ui.Switch(a.tr("移除已保存密码"), false)
+		extra.password = ui.Column(extra.password, tunnelForgetPass)
+	}
+	forgetTunnelPassword := func() bool {
+		return tunnelForgetPass != nil && tunnelForgetPass.Checked()
+	}
 	updateSecrets := func() {
 		number, _ := strconv.Atoi(port.Text())
 		same := sameAccount(p, Profile{Protocol: protocols[proto.Selected()], Address: strings.TrimSpace(address.Text()), Port: number, User: strings.TrimSpace(user.Text())})
 		own := same && !usingShared && p.Credential == "" && p.Secret != "" && sharedAllowed(p.Protocol, authIDs[auth.Selected()])
 		hasOTP := same && sshAuthProtocol(p.Protocol) && authIDs[auth.Selected()] != "openssh" && p.OTPRef != ""
 		var passwordRef, otpRef string
-		if own && !extra.forgetPass.Checked() {
+		if own && !forgetTunnelPassword() {
 			passwordRef = "password-" + p.Secret
 		}
 		if hasOTP && !extra.forgetOTP.Checked() {
@@ -169,28 +246,39 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		}
 		extra.pass.savedRef(passwordRef, a.tr("留空时在连接时询问"))
 		extra.seed.savedRef(otpRef, a.tr("Base32种子或otpauth:// 地址"))
-		extra.forgetPass.Hidden(!own)
+		if tunnelForgetPass != nil {
+			tunnelForgetPass.Hidden(!own)
+		}
 		extra.forgetOTP.Hidden(!hasOTP)
 	}
 	for _, field := range []*ui.Element{address, port, user} {
 		field.OnChange(func(string) { updateSecrets() })
 	}
-	extra.forgetPass.OnToggle(func(bool) { updateSecrets() })
+	if tunnelForgetPass != nil {
+		tunnelForgetPass.OnToggle(func(bool) { updateSecrets() })
+	}
 	extra.forgetOTP.OnToggle(func(bool) { updateSecrets() })
 	update := func(k string) {
 		ssh := sshAuthProtocol(k)
+		adb := k == "ADB"
 		if k == "FTP" {
 			user.Placeholder(a.tr("留空使用匿名登录"))
 		} else {
 			user.Placeholder(a.tr("使用系统默认用户"))
 		}
-		routing.Hidden(!ssh)
 		serial.Hidden(k != "串口")
 		port.Hidden(k == "串口")
-		credentials.Hidden(k == "串口")
+		addressRow.Hidden(adb)
+		adbFields.Hidden(!adb)
+		credentials.Hidden(k == "串口" || adb)
 		auth.Hidden(!ssh)
 		method := authIDs[auth.Selected()]
 		extra.update(k, method)
+		if k == "Mosh" {
+			extra.proxy.Tooltip(a.tr("代理和SSH通道用于SSH握手，Mosh的UDP流量直接连接远端"))
+		} else {
+			extra.proxy.Tooltip("")
+		}
 		allowed := sharedAllowed(k, method)
 		shared.Hidden(!allowed || len(credentialIDs) < 2)
 		selected := allowed && shared.Selected() > 0
@@ -206,8 +294,8 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		usingShared = selected
 		updateSecrets()
 		user.Disabled(selected)
-		disclosure.Hidden(!ssh)
-		more.Hidden(!ssh || !disclosure.Checked())
+		disclosure.Hidden(adb || channel)
+		setAdvanced(!adb && !channel && disclosure.Checked())
 		keyFields.Hidden(!ssh || method != "key")
 		forward.Hidden(k != "SSH")
 		address.FloatingLabel(a.tr("主机地址")).Placeholder(a.tr("主机名或IP地址"))
@@ -226,8 +314,11 @@ func (a *workspace) hostForm(idx int, p Profile) {
 	shared.OnSelect(func(int) { update(protocols[proto.Selected()]) })
 	auth.OnSelect(func(int) { update(protocols[proto.Selected()]) })
 	update(p.Protocol)
+	if channel {
+		extra.pass.SetText(p.trialPassword)
+	}
 	proto.OnSelect(func(i int) { k := protocols[i]; port.SetText(strconv.Itoa(ports[k])); update(k) })
-	collect := func() Profile {
+	collect := func() (Profile, error) {
 		h := Profile{Name: strings.TrimSpace(name.Text()), Protocol: protocols[proto.Selected()], Address: strings.TrimSpace(address.Text())}
 		h.Tags = p.Tags
 		if h.Protocol == "串口" {
@@ -236,19 +327,14 @@ func (a *workspace) hostForm(idx int, p Profile) {
 			h.StopBits = stops[stop.Selected()]
 			h.Parity = parity[par.Selected()]
 			h.Flow = flow[flo.Selected()]
+		} else if h.Protocol == "ADB" {
+			h.Address = strings.TrimSpace(adbTarget.Text())
+			h.ADBMirror = adbMirror.Checked()
 		} else {
 			h.Port, _ = strconv.Atoi(port.Text())
 			h.User = strings.TrimSpace(user.Text())
 			if sshAuthProtocol(h.Protocol) {
 				h.Auth = authIDs[auth.Selected()]
-				h.Jump = strings.TrimSpace(jump.Text())
-				if value := strings.TrimSpace(alive.Text()); value != "" {
-					n, err := strconv.Atoi(value)
-					if err != nil {
-						n = -1
-					}
-					h.KeepAlive = n
-				}
 				if h.Auth == "key" {
 					switch id := choiceID[keyChoice.Selected()]; id {
 					case "file":
@@ -266,7 +352,11 @@ func (a *workspace) hostForm(idx int, p Profile) {
 
 			}
 		}
-		extra.collect(&h)
+		if !channel {
+			if err := extra.collect(&h); err != nil {
+				return h, err
+			}
+		}
 		if sharedAllowed(h.Protocol, h.Auth) {
 			h.Credential = credentialIDs[shared.Selected()]
 		}
@@ -276,11 +366,11 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		if h.Protocol == "SSH" {
 			h.ForwardAgent = forward.Checked()
 		}
-		return h
+		return h, nil
 	}
 	saving := false
 	saveOnly := ui.Button(a.tr("保存"), nil)
-	saveConnect := ui.PrimaryButton(a.tr("保存并连接"), nil)
+	saveConnect := ui.PrimaryButton(a.tr("保存并连接"), nil).Hidden(channel)
 	save := func(connect bool) {
 		editIndex := -1
 		if idx >= 0 {
@@ -290,13 +380,11 @@ func (a *workspace) hostForm(idx int, p Profile) {
 				return
 			}
 		}
-		h := collect()
-		group, err := groupName()
+		h, err := collect()
 		if err != nil {
 			showStatus(err.Error())
 			return
 		}
-		h.Group = group.path
 		if h.Auth == "key" && keyChoice.Selected() == 1 && h.Key == "" {
 			showStatus(a.tr("请选择私钥文件"))
 			return
@@ -305,6 +393,23 @@ func (a *workspace) hostForm(idx int, p Profile) {
 			showStatus(err.Error())
 			return
 		}
+		if channel {
+			if sharedAllowed(h.Protocol, h.Auth) && h.Credential == "" {
+				h.trialPassword = extra.pass.replacement()
+				if !forgetTunnelPassword() && sameAccount(p, h) {
+					h.Secret = p.Secret
+				}
+			}
+			a.doc.CloseDialog()
+			onSaved[0](h)
+			return
+		}
+		group, err := groupName()
+		if err != nil {
+			showStatus(err.Error())
+			return
+		}
+		h.Group = group.path
 		for i, other := range a.cfg.Hosts {
 			if i != editIndex && other.Name == h.Name {
 				showStatus(a.tr("已存在同名连接"))
@@ -332,7 +437,7 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		if otpOK {
 			seed = extra.seed.replacement()
 		}
-		forgetPass, forgetOTP := !passwordOK || h.Credential != "" || extra.forgetPass.Checked(), !otpOK || extra.forgetOTP.Checked()
+		forgetPass, forgetOTP := !passwordOK || h.Credential != "", !otpOK || extra.forgetOTP.Checked()
 		if saving {
 			return
 		}
@@ -340,8 +445,14 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		showStatus("")
 		saveOnly.Busy(!connect).Disabled(true)
 		saveConnect.Busy(connect).Disabled(true)
+		tunnelPassword := extra.tunnelPassword
 		go func() {
 			err := saveHostSecrets(p, &h, password, seed, forgetPass, forgetOTP)
+			if err == nil && h.Tunnel.Address != "" && tunnelPassword != "" {
+				hop := h.Tunnel.profile()
+				err = saveHostSecrets(Profile{}, &hop, tunnelPassword, "", false, false)
+				h.Tunnel.Secret = hop.Secret
+			}
 			a.post(func() {
 				saving = false
 				saveOnly.Busy(false).Disabled(false)
@@ -353,7 +464,8 @@ func (a *workspace) hostForm(idx int, p Profile) {
 					}
 					return
 				}
-				newFileKey := h.Key != "" && !slices.Contains(a.cfg.KeyFiles, h.Key)
+				newFileKey := h.Key != "" && !slices.Contains(a.cfg.KeyFiles, h.Key) ||
+					h.Tunnel.Key != "" && !slices.Contains(a.cfg.KeyFiles, h.Tunnel.Key)
 				s, err := updateHosts(func(s *Settings) error {
 					if idx >= 0 && a.hostBusy(p.Name) {
 						return errors.New("请先断开主机连接")
@@ -384,6 +496,7 @@ func (a *workspace) hostForm(idx int, p Profile) {
 						}
 					}
 					s.rememberKeyFile(h.Key)
+					s.rememberKeyFile(h.Tunnel.Key)
 					return nil
 				})
 				if err != nil {
@@ -414,23 +527,38 @@ func (a *workspace) hostForm(idx int, p Profile) {
 	}
 	test := ui.Button(a.tr("测试连接"), nil)
 	test.OnClick(func() {
-		h := collect()
+		h, err := collect()
+		if err != nil {
+			showStatus(err.Error())
+			return
+		}
 		if err := h.validate(); err != nil {
 			showStatus(err.Error())
 			return
 		}
-		if p.Credential == "" && h.Credential == "" && sameAccount(p, h) && !extra.forgetPass.Checked() {
+		if p.Credential == "" && h.Credential == "" && sameAccount(p, h) && !forgetTunnelPassword() {
 			h.Secret = p.Secret
 		}
 		if h.Credential == "" {
 			h.trialPassword = extra.pass.replacement()
 		}
+		h.trialTunnelPassword = extra.tunnelPassword
 		showStatus("")
 		test.Busy(true).Disabled(true)
 		language := a.cfg.language()
 		go func() {
-			result := testConnection(a.ctx, h, language)
-			a.post(func() { test.Busy(false).Disabled(false); showStatus(result) })
+			result, err := testConnection(a.ctx, h, language)
+			a.post(func() {
+				test.Busy(false).Disabled(false)
+				if a.currentDialog() != form {
+					return
+				}
+				if err != nil {
+					showStatus(err.Error())
+					return
+				}
+				msg.TextColor(a.cfg.colorTheme().Text).SetText(result).Hidden(false)
+			})
 		}()
 	})
 	remove := ui.Button(a.tr("删除"), func() { a.confirmDeleteHost(p, a.doc.CloseDialog) }).Hidden(idx < 0)
@@ -439,14 +567,13 @@ func (a *workspace) hostForm(idx int, p Profile) {
 		saveConnect.OnClick(func() { save(true) })).Gap(8).FillWidth()
 
 	fields := ui.Column(
-		fieldRow(name, proto, endpointWidth),
+		fieldRow(name, proto, endpointWidth).Hidden(channel),
 		groupField,
-		fieldRow(address, port, endpointWidth),
+		addressRow, adbFields,
 		credentials, shared, keyFields, extra.password, serial,
-		extra.general, extra.route, disclosure, more, extra.desktop,
-	).Gap(fieldGap).FillWidth().Padding(1, 10, 12, 0)
-	body := ui.Column(ui.ScrollView(fields).Grow(1).FillWidth(), msg, footer).
-		Grow(1).FillWidth().Gap(10)
-	form = ui.Dialog(title, body).Width(672).Height(614).Radius(12)
+		disclosure, more,
+	).Gap(fieldGap).FillWidth().Padding(1, 10, 0, 0)
+	actions := ui.Column(msg, footer).Gap(10).Grow(1)
+	form = ui.Dialog(title, fields, actions).Width(780).Radius(12)
 	a.showDialog(form, nil)
 }

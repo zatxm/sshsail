@@ -38,6 +38,7 @@ type Config struct {
 	Cols, Rows int
 	Term       string
 	Notify     func()
+	KeepAlive  time.Duration
 }
 
 type Dialer func(context.Context, string) (net.Conn, error)
@@ -82,7 +83,25 @@ func Start(conn net.Conn, cfg Config) *Session {
 	s := &Session{cfg: cfg, conn: conn, done: make(chan struct{}), ready: make(chan struct{}, 1)}
 	go s.transmit()
 	go func() { s.finish(s.receive()) }()
+	if cfg.KeepAlive > 0 {
+		go s.keepAlive()
+	}
 	return s
+}
+
+func (s *Session) keepAlive() {
+	ticker := time.NewTicker(s.cfg.KeepAlive)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			_ = s.enqueue([]byte{command, 241}) // IAC NOP
+			s.mu.Unlock()
+		}
+	}
 }
 
 func (s *Session) notify() {

@@ -9,6 +9,28 @@
   "下移": ["Move down", "下移"],
   "宽度": ["Width", "寬度"],
   "高度": ["Height", "高度"],
+  "SSH通道": ["SSH tunnel", "SSH通道"],
+  "自定义SSH通道": ["Custom SSH tunnel", "自訂SSH通道"],
+  "无效的自定义SSH通道": ["Invalid custom SSH tunnel", "無效的自訂SSH通道"],
+  "自定义SSH通道需要使用应用内SSH认证": ["Custom SSH tunnels require in-app SSH authentication", "自訂SSH通道需要使用應用程式內的SSH驗證"],
+  "留空直连，例如socks5://127.0.0.1:3066": ["Blank for direct, e.g. socks5://127.0.0.1:3066", "留空直連，例如socks5://127.0.0.1:3066"],
+  "请输入有效的代理地址，例如socks5://127.0.0.1:3066": ["Enter a valid proxy URL, e.g. socks5://127.0.0.1:3066", "請輸入有效的代理位址，例如socks5://127.0.0.1:3066"],
+  "代理和SSH通道用于SSH握手，Mosh的UDP流量直接连接远端": ["Proxy and tunnel settings apply to the SSH handshake. Mosh UDP traffic connects directly.", "代理和SSH通道用於SSH交握，Mosh的UDP流量直接連線遠端"],
+  "自动（跟随窗口）": ["Automatic (fit window)", "自動（跟隨視窗）"],
+  "远程分辨率": ["Remote resolution", "遠端解析度"],
+  "自定义…": ["Custom…", "自訂…"],
+  "分辨率须在200×200至7680×7680之间，宽度须为偶数": ["Resolution must be between 200×200 and 7680×7680 with an even width", "解析度須介於200×200與7680×7680之間，寬度須為偶數"],
+  "ADB设备": ["ADB device", "ADB裝置"],
+  "序列号或主机:端口": ["Serial number or host:port", "序號或主機:連接埠"],
+  "已发现的设备": ["Detected devices", "已偵測的裝置"],
+  "检测ADB设备": ["Detect ADB devices", "偵測ADB裝置"],
+  "未发现已授权的ADB设备": ["No authorized ADB devices found", "找不到已授權的ADB裝置"],
+  "连接时打开屏幕镜像": ["Open screen mirroring on connect", "連線時開啟螢幕鏡像"],
+  "ADB设备已连接": ["ADB device connected", "ADB裝置已連線"],
+  "ADB设备未上线，请确认设备已授权调试": ["ADB device is offline. Authorize debugging on the device.", "ADB裝置未上線，請確認裝置已授權偵錯"],
+  "请输入ADB设备序列号或主机:端口": ["Enter an ADB device serial number or host:port", "請輸入ADB裝置序號或主機:連接埠"],
+  "找不到adb，请安装Android SDK Platform-Tools": ["adb was not found. Install Android SDK Platform-Tools.", "找不到adb，請安裝Android SDK Platform-Tools"],
+  "找不到scrcpy，请安装后再打开屏幕镜像": ["scrcpy was not found. Install it to use screen mirroring.", "找不到scrcpy，請安裝後再開啟螢幕鏡像"],
   "请输入有效的宽度和高度，至少为%s。": ["Enter a valid width and height of at least %s.", "請輸入有效的寬度和高度，至少為%s。"],
   "此尺寸已存在": ["This size already exists", "此尺寸已存在"],
   "文件目录": ["Folder", "檔案資料夾"],
@@ -1169,10 +1191,6 @@
     "Hostname or IP address",
     "主機名或IP地址"
   ],
-  "主机名或OpenSSH别名": [
-    "Hostname or OpenSSH alias",
-    "主機名或OpenSSH別名"
-  ],
   "主机地址": [
     "Host address",
     "主機地址"
@@ -1368,10 +1386,6 @@
   "使用系统默认用户": [
     "Use the system default user",
     "使用系統預設使用者"
-  ],
-  "例如curve25519-sha256,aes256-gcm@openssh.com": [
-    "e.g. curve25519-sha256,aes256-gcm@openssh.com",
-    "例如curve25519-sha256,aes256-gcm@openssh.com"
   ],
   "例如：开发服务器": [
     "e.g. Development server",
@@ -1652,10 +1666,6 @@
   "关闭系统解锁": [
     "Disable system unlock",
     "關閉系統解鎖"
-  ],
-  "兼容": [
-    "Compatibility",
-    "相容"
   ],
   "再次输入密码": [
     "Confirm password",
@@ -2624,10 +2634,6 @@
   "所有者": [
     "Owner",
     "擁有者"
-  ],
-  "手动指定跳板（OpenSSH别名）": [
-    "Jump host (OpenSSH alias)",
-    "手動指定跳板（OpenSSH別名）"
   ],
   "手动输入命令": [
     "Enter a command manually",
@@ -3661,6 +3667,10 @@
     "Leave blank to keep the saved backup password",
     "留空保留已儲存的備份密碼"
   ],
+  "留空使用默认，可填 compat 或逗号分隔的算法名": [
+    "Leave blank for defaults, or enter compat or comma-separated algorithms",
+    "留空使用預設，可填 compat 或逗號分隔的演算法名稱"
+  ],
   "留空时在连接时询问": [
     "Leave blank to prompt when connecting",
     "留空時在連線時詢問"
@@ -3678,12 +3688,20 @@
     "登入憑證"
   ],
   "登录后命令": [
-    "Command after login",
+    "Commands after login",
     "登入後命令"
   ],
-  "登录后命令必须为单行": [
-    "The post-login command must be a single line",
-    "登入後命令必須為單行"
+  "登录后命令不能包含空字符": [
+    "Post-login commands cannot contain a NUL character",
+    "登入後命令不能包含空字元"
+  ],
+  "每行一条命令，登录后按顺序执行": [
+    "One command per line, run in order after login",
+    "每行一條命令，登入後依序執行"
+  ],
+  "无法发送登录后命令": [
+    "Could not send post-login commands",
+    "無法傳送登入後命令"
   ],
   "监听端口": [
     "Listening port",
@@ -3792,6 +3810,14 @@
   "移除已保存密码": [
     "Remove saved password",
     "移除已儲存密碼"
+  ],
+  "主机「%s」的已保存密码": [
+    "the saved password for host “%s”",
+    "主機「%s」的已儲存密碼"
+  ],
+  "下次使用密码连接此主机时，需要重新输入密码。": [
+    "Enter the password again the next time you connect to this host using password authentication.",
+    "下次使用密碼連線至此主機時，需要重新輸入密碼。"
   ],
   "移除已保存验证码": [
     "Remove saved one-time password",
@@ -4048,10 +4074,6 @@
   "自定义字体": [
     "Custom font",
     "自訂字體"
-  ],
-  "自定义算法": [
-    "Custom algorithms",
-    "自定義演算法"
   ],
   "至少8个字符": [
     "At least 8 characters",

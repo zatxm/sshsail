@@ -22,6 +22,15 @@ import (
 )
 
 func (p Profile) validateOptions() error {
+	if p.Tunnel != (sshTunnel{}) {
+		if p.Jump != "" || p.JumpHost != "" || !sshAuthProtocol(p.Protocol) && p.Protocol != "VNC" && p.Protocol != "RDP" ||
+			p.authMethod() == "openssh" && sshAuthProtocol(p.Protocol) || p.Tunnel.Auth == "" || p.Tunnel.Auth == "openssh" {
+			return errors.New("无效的自定义SSH通道")
+		}
+		if err := p.Tunnel.profile().validate(); err != nil {
+			return err
+		}
+	}
 	if !slices.Contains([]string{"", "sftp", "scp"}, p.Transfer) {
 		return errors.New("未知文件传输协议")
 	}
@@ -31,8 +40,8 @@ func (p Profile) validateOptions() error {
 	if p.Credential != "" && !safeID(p.Credential) || p.Secret != "" && !safeID(p.Secret) || p.OTPRef != "" && !safeID(p.OTPRef) {
 		return errors.New("无效的凭据编号")
 	}
-	if strings.ContainsAny(p.LoginCommand, "\x00\r\n") {
-		return errors.New("登录后命令必须为单行")
+	if strings.ContainsRune(p.LoginCommand, '\x00') {
+		return errors.New("登录后命令不能包含空字符")
 	}
 	if p.ProxyType != "" {
 		if !slices.Contains([]string{"SOCKS5", "HTTP CONNECT"}, p.ProxyType) {
@@ -48,11 +57,12 @@ func (p Profile) validateOptions() error {
 		return errors.New("未知SSH算法模式")
 	}
 	if p.AlgorithmMode == "自定义" {
-		if strings.TrimSpace(p.Algorithms) == "" {
-			return errors.New("请输入SSH算法名称")
+		algorithms, err := sshconn.ParseAlgorithms(p.Algorithms)
+		if err != nil {
+			return err
 		}
-		if _, e := sshconn.ParseAlgorithms(p.Algorithms); e != nil {
-			return e
+		if algorithms.IsZero() {
+			return errors.New("请输入SSH算法名称")
 		}
 	}
 	if p.Protocol == "VNC" && !slices.Contains([]int{0, 8, 16, 32}, p.ColorDepth) || p.Protocol == "RDP" && !slices.Contains([]int{0, 16, 24, 32}, p.ColorDepth) {
@@ -61,6 +71,9 @@ func (p Profile) validateOptions() error {
 	if !ds.Encoding(p.PixelEncoding).Valid() {
 		return errors.New("无效的VNC编码")
 	}
+	if p.Protocol == "RDP" && p.RDPResolution != "" && p.RDPResolution != "remote" && rdpResolutionSize(p.RDPResolution).X == 0 {
+		return errors.New("分辨率须在200×200至7680×7680之间，宽度须为偶数")
+	}
 	return nil
 }
 
@@ -68,6 +81,9 @@ func (p Profile) validateOptions() error {
 // authentication policy and credentials, never those of the final host.
 func hostRoute(p Profile) ([]Profile, error) {
 	if p.JumpHost == "" {
+		if p.Tunnel.Address != "" {
+			return []Profile{p.tunnelHop()}, nil
+		}
 		if p.Jump != "" {
 			return []Profile{{Name: p.Jump, Protocol: "SSH", Address: p.Jump, Auth: "auto"}}, nil
 		}
@@ -91,7 +107,9 @@ func hostRoute(p Profile) ([]Profile, error) {
 		h := s.Hosts[i]
 		route = append(route, h)
 		name = h.JumpHost
-		if name == "" && h.Jump != "" {
+		if name == "" && h.Tunnel.Address != "" {
+			route = append(route, h.tunnelHop())
+		} else if name == "" && h.Jump != "" {
 			route = append(route, Profile{Name: h.Jump, Protocol: "SSH", Address: h.Jump, Auth: "auto"})
 		}
 	}
@@ -159,7 +177,8 @@ func saveHostSecrets(old Profile, p *Profile, password, seed string, forgetPass,
 func releaseHostSecrets(discard, keep Profile) {
 	dropPass := discard.Secret != "" && discard.Secret != keep.Secret
 	dropOTP := discard.OTPRef != "" && discard.OTPRef != keep.OTPRef
-	if !dropPass && !dropOTP {
+	dropTunnelPass := discard.Tunnel.Secret != "" && discard.Tunnel.Secret != keep.Tunnel.Secret
+	if !dropPass && !dropOTP && !dropTunnelPass {
 		return
 	}
 	// Older host records and restored backups can reference the same keyring item.
@@ -170,6 +189,9 @@ func releaseHostSecrets(discard, keep Profile) {
 	inUse := savedLoginRefs(cfg)
 	if dropPass && !inUse["password-"+discard.Secret] {
 		_ = keyring.Delete(credentialsService, "password-"+discard.Secret)
+	}
+	if dropTunnelPass && !inUse["password-"+discard.Tunnel.Secret] {
+		_ = keyring.Delete(credentialsService, "password-"+discard.Tunnel.Secret)
 	}
 	if dropOTP && !inUse["otp-"+discard.OTPRef] {
 		_ = keyring.Delete(credentialsService, "otp-"+discard.OTPRef)

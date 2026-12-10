@@ -13,22 +13,27 @@ import (
 )
 
 type hostFormOptions struct {
-	transfer                                                 *ui.Element
-	general, route, authAdvanced, desktop, password          *ui.Element
-	pass, seed                                               *secretEditor
-	forgetPass, forgetOTP                                    *ui.Element
-	encoding                                                 *ui.Element
-	proxy, proxyAddr, jump                                   *ui.Element
-	algorithm, custom, login, otpBox, x11, only, interactive *ui.Element
-	clipboard, console, legacy, standard, audio, chromeless  *ui.Element
-	depthV, depthR, pixel, vncFields, consoleFields          *ui.Element
-	effects                                                  []*ui.Element
-	hops                                                     []string
+	transfer                                                *ui.Element
+	general, route, authAdvanced, desktop, password         *ui.Element
+	pass, seed                                              *secretEditor
+	forgetOTP                                               *ui.Element
+	encoding                                                *ui.Element
+	proxy, jump, jumpSlot, jumpFields, systemJump, addJump  *ui.Element
+	algorithm, login, otpBox, x11, only, interactive        *ui.Element
+	clipboard, console, legacy, standard, audio, chromeless *ui.Element
+	depthV, depthR, pixel, vncFields, consoleFields         *ui.Element
+	effects                                                 []*ui.Element
+	hops                                                    []string
+	legacyJump                                              string
+	tunnel                                                  sshTunnel
+	tunnelIndex                                             int
+	tunnelPassword                                          string
+	keepAlive, keepAliveRow                                 *ui.Element
+	lineFields                                              bool
+	resolution, resolutionWidth, resolutionHeight           *ui.Element
 }
 
 var pixelEncodings = []string{"", "zrle", "hextile", "raw"}
-var algorithmModes = []string{"默认", "兼容", "自定义"}
-var proxyModes = []string{"直连", "SOCKS5", "HTTP CONNECT"}
 
 func selector(options []string, value string) *ui.Element {
 	return ui.Select(options, max(0, slices.Index(options, value)))
@@ -40,32 +45,30 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 	f.encoding.FloatingLabel(a.tr("字符编码")).Grow(1)
 	f.transfer = ui.Select([]string{a.tr("自动（SFTP / SCP）"), "SFTP", "SCP"}, max(0, slices.Index([]string{"", "sftp", "scp"}, p.Transfer)))
 	f.transfer.FloatingLabel(a.tr("文件传输")).Grow(1)
-	f.general = ui.Row(f.encoding, f.transfer).Gap(12)
-	f.proxy = ui.Select(a.trOptions(proxyModes), max(0, slices.Index(proxyModes, p.ProxyType)))
-	f.proxyAddr = ui.TextInput(p.ProxyAddress).FloatingLabel(a.tr("主机:端口"))
-	f.proxyAddr.Hidden(f.proxy.Selected() == 0)
-	f.proxy.OnSelect(func(i int) { f.proxyAddr.Hidden(i == 0) })
-	f.hops = []string{""}
-	labels := []string{a.tr("直连")}
-	for _, h := range hosts {
-		if h.Protocol == "SSH" && h.Name != p.Name {
-			f.hops = append(f.hops, h.Name)
-			labels = append(labels, h.Name+" · "+h.Address)
-		}
+	f.general = ui.Row(f.encoding, f.transfer).Gap(12).FillWidth()
+	f.keepAlive = ui.TextInput("").FloatingLabel(a.tr("保活间隔（秒）")).Placeholder(a.tr("0表示关闭")).Grow(1).FillWidth()
+	if p.KeepAlive != 0 {
+		f.keepAlive.SetText(strconv.Itoa(p.KeepAlive))
 	}
-	if p.JumpHost != "" && !slices.Contains(f.hops, p.JumpHost) {
-		f.hops = append(f.hops, p.JumpHost)
-		labels = append(labels, p.JumpHost)
+	f.keepAliveRow = ui.Box(f.keepAlive).FillWidth()
+	f.proxy = ui.TextInput(p.proxyURL()).FloatingLabel(a.tr("出站代理")).
+		Placeholder(a.tr("留空直连，例如socks5://127.0.0.1:3066")).FillWidth()
+	f.legacyJump = p.Jump
+	f.tunnel = p.Tunnel
+	f.jumpSlot = ui.Box().FillWidth()
+	f.setJumps(a, p.Name, p.JumpHost, hosts, p.Tunnel.Address != "")
+	f.addJump = ui.Button(a.tr("自定义SSH通道"), nil)
+	f.jumpFields = ui.Column(f.jumpSlot, f.addJump).AlignItems(ui.Start).Gap(8).FillWidth()
+	f.route = ui.Column(f.proxy, f.jumpFields).FillWidth()
+	if p.Jump != "" {
+		f.systemJump = ui.Select([]string{a.tr("系统OpenSSH配置"), p.Jump}, 1).
+			FloatingLabel(a.tr("SSH通道")).FillWidth().Hidden(true)
+		f.route.Append(f.systemJump)
 	}
-	f.jump = ui.Select(labels, max(0, slices.Index(f.hops, p.JumpHost)))
-	f.jump.FloatingLabel(a.tr("SSH跳板主机")).Grow(1)
-	f.route = ui.Column(ui.Row(f.proxy.FloatingLabel(a.tr("出站代理")).Grow(1), f.jump).Gap(12), f.proxyAddr.FillWidth()).Gap(10)
 	f.pass = a.secretEditor(ui.TextInput("").FloatingLabel(a.tr("密码")), "显示密码", "隐藏密码")
-	f.forgetPass = ui.Switch(a.tr("移除已保存密码"), false)
-	f.password = ui.Column(f.pass.row, f.forgetPass)
+	f.password = f.pass.row
 	f.seed = a.secretEditor(ui.TextInput("").FloatingLabel(a.tr("一次性验证码（TOTP / HOTP）")), "显示验证码种子", "隐藏验证码种子")
 	f.forgetOTP = ui.Switch(a.tr("移除已保存验证码"), false)
-	f.otpBox = ui.Column(f.seed.row, f.forgetOTP)
 	otpNote := ui.Text("").Muted()
 	applySeeds := func(seeds []otp.Secret, err error) {
 		if err != nil {
@@ -93,8 +96,8 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 		pick := ui.Select(labels, 0)
 		a.showDialog(ui.Dialog(a.tr("选择验证码账户"), pick, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("选择"), func() { choose(pick.Selected()); a.doc.CloseDialog() })), nil)
 	}
-	readCode := ui.Button(a.tr("读取二维码"), nil)
-	f.otpBox.Append(ui.Row(readCode.OnClick(func() {
+	readCode := iconButton("qr-code", a.tr("读取二维码"), nil)
+	readCode.OnClick(func() {
 		home, _ := os.UserHomeDir()
 		a.chooseFile(a.tr("选择验证码二维码"), a.tr("读取"), home, func(path string) {
 			form := a.currentDialog()
@@ -109,7 +112,8 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 				})
 			}()
 		})
-	}), ui.Button(a.tr("粘贴验证码种子"), func() {
+	})
+	pasteSeed := iconButton("clipboard-paste", a.tr("粘贴验证码种子"), func() {
 		value := strings.TrimSpace(a.w.Clipboard())
 		if !strings.HasPrefix(strings.ToLower(value), "otpauth") {
 			seed, err := otp.Parse(value)
@@ -117,17 +121,24 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 		} else {
 			applySeeds(otp.FromQRText(value))
 		}
-	})), otpNote)
-	f.algorithm = ui.Select(a.trOptions(algorithmModes), max(0, slices.Index(algorithmModes, p.AlgorithmMode)))
-	f.custom = ui.TextInput(p.Algorithms).Placeholder(a.tr("例如curve25519-sha256,aes256-gcm@openssh.com"))
-	customField := f.custom.FloatingLabel(a.tr("自定义算法")).FillWidth().Hidden(f.algorithm.Selected() != 2)
-	f.algorithm.OnSelect(func(i int) { customField.Hidden(i != 2) })
-	f.login = ui.TextInput(p.LoginCommand)
-	f.login.FloatingLabel(a.tr("登录后命令")).FillWidth()
+	})
+	f.seed.row.Append(readCode, pasteSeed)
+	f.otpBox = ui.Column(f.seed.row, f.forgetOTP, otpNote)
+	var algorithms string
+	switch p.AlgorithmMode {
+	case "兼容":
+		algorithms = "compat"
+	case "自定义":
+		algorithms = p.Algorithms
+	}
+	f.algorithm = ui.TextInput(algorithms).FloatingLabel(a.tr("SSH算法")).
+		Placeholder(a.tr("留空使用默认，可填 compat 或逗号分隔的算法名")).PersistentPlaceholder(true).FillWidth()
+	f.login = ui.TextArea(p.LoginCommand).FloatingLabel(a.tr("登录后命令")).
+		Placeholder(a.tr("每行一条命令，登录后按顺序执行")).PersistentPlaceholder(true).FillWidth()
 	f.x11 = ui.Switch(a.tr("转发X11"), p.X11)
 	f.only = ui.Switch(a.tr("仅使用指定身份"), p.IdentitiesOnly)
 	f.interactive = ui.Switch(a.tr("仅交互式登录"), p.InteractiveOnly)
-	f.authAdvanced = ui.Column(f.algorithm.FloatingLabel(a.tr("SSH算法")).FillWidth(), customField, f.login, f.otpBox, f.x11, f.only, f.interactive)
+	f.authAdvanced = ui.Column(f.algorithm, f.login, f.otpBox, f.x11, f.only, f.interactive)
 	f.audio = ui.Switch(a.tr("播放远程音频"), p.Audio)
 	f.chromeless = ui.Switch(a.trf("隐藏工具栏（%s切换）", a.shortcutLabel("chrome")), p.HideBars)
 	f.clipboard = ui.Switch(a.tr("共享文本剪贴板"), p.Clipboard)
@@ -138,7 +149,7 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 	f.depthR = selector([]string{"32", "24", "16"}, strconv.Itoa(p.ColorDepth))
 	f.pixel = ui.Select([]string{a.tr("自动"), "ZRLE", "Hextile", "Raw"}, max(0, slices.Index(pixelEncodings, p.PixelEncoding)))
 	f.vncFields = ui.Row(f.depthV.FloatingLabel(a.tr("色深")).Grow(1), f.pixel.FloatingLabel(a.tr("画面编码")).Grow(1))
-	f.consoleFields = ui.Column(f.depthR.FloatingLabel(a.tr("色深")).FillWidth(), f.console, f.audio, f.legacy, f.standard)
+	f.consoleFields = ui.Column(f.console, f.audio, f.legacy, f.standard)
 	f.desktop = ui.Column(f.clipboard, f.chromeless, f.vncFields, f.consoleFields)
 	base := ds.DefaultEffects()
 	if p.EffectsSet {
@@ -153,21 +164,87 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 		f.effects = append(f.effects, e)
 		visual.Append(e)
 	}
-	f.consoleFields.Append(toggle, visual)
+	labels := []string{a.tr("自动（跟随窗口）"), a.tr("远程分辨率")}
+	for _, preset := range rdpResolutions[2 : len(rdpResolutions)-1] {
+		labels = append(labels, strings.Replace(preset, "x", " × ", 1))
+	}
+	labels = append(labels, a.tr("自定义…"))
+	selection := slices.Index(rdpResolutions, p.RDPResolution)
+	if selection < 0 {
+		selection = len(rdpResolutions) - 1
+	}
+	f.resolution = ui.Select(labels, selection).FloatingLabel(a.tr("分辨率")).Grow(1)
+	width, height, _ := strings.Cut(p.RDPResolution, "x")
+	if p.RDPResolution == "remote" {
+		width = ""
+	}
+	f.resolutionWidth = ui.TextInput(width).FloatingLabel(a.tr("宽度")).Grow(1)
+	f.resolutionHeight = ui.TextInput(height).FloatingLabel(a.tr("高度")).Grow(1)
+	custom := ui.Row(f.resolutionWidth, f.resolutionHeight).Gap(12).FillWidth().Hidden(selection != len(rdpResolutions)-1)
+	f.resolution.OnSelect(func(i int) { custom.Hidden(i != len(rdpResolutions)-1) })
+	f.consoleFields.Append(toggle, visual, ui.Row(f.depthR.FloatingLabel(a.tr("色深")).Grow(1), f.resolution).Gap(12).FillWidth(), custom)
 	return f
 }
+func (f *hostFormOptions) setJumps(a *workspace, current, selected string, hosts []Profile, custom bool) {
+	f.hops = []string{""}
+	labels := []string{a.tr("直连")}
+	for _, h := range hosts {
+		if h.Protocol == "SSH" && h.Name != current {
+			f.hops = append(f.hops, h.Name)
+			labels = append(labels, h.Name+" · "+h.Address)
+		}
+	}
+	if selected != "" && !slices.Contains(f.hops, selected) {
+		f.hops = append(f.hops, selected)
+		labels = append(labels, selected)
+	}
+	index := max(0, slices.Index(f.hops, selected))
+	if f.legacyJump != "" {
+		if index == 0 {
+			index = len(labels)
+		}
+		labels = append(labels, f.legacyJump)
+	}
+	f.tunnelIndex = -1
+	if f.tunnel.Address != "" {
+		f.tunnelIndex = len(labels)
+		labels = append(labels, a.tr("自定义SSH通道")+" · "+f.tunnel.Address)
+		if custom {
+			index = f.tunnelIndex
+		}
+	}
+	f.jump = ui.Select(labels, index).FloatingLabel(a.tr("SSH通道")).FillWidth()
+	f.jumpSlot.Children(f.jump)
+}
+
 func (f *hostFormOptions) update(proto, auth string) {
 	ssh := sshAuthProtocol(proto)
-	native := ssh && auth != "openssh"
+	system := ssh && auth == "openssh"
+	native := ssh && !system
 	desk := proto == "RDP" || proto == "VNC"
 	f.password.Hidden(!(native && (auth == "auto" || auth == "password") || desk || proto == "FTP"))
-	f.transfer.Hidden(proto != "SSH" || !native)
-	f.encoding.Hidden(desk || proto == "Mosh" || proto == "SFTP" || proto == "FTP")
-	f.general.Hidden(desk || proto == "Mosh" || proto == "SFTP" || proto == "FTP")
-	f.route.Hidden(proto == "串口" || ssh && !native)
-	f.jump.Hidden(!native && !desk)
+	lines := proto == "Telnet" || proto == "串口"
+	if lines != f.lineFields {
+		if lines {
+			f.keepAliveRow.Children()
+			f.general.Append(f.keepAlive)
+		} else {
+			f.general.Children(f.encoding, f.transfer)
+			f.keepAliveRow.Children(f.keepAlive)
+		}
+		f.lineFields = lines
+	}
+	f.transfer.Hidden(!native || proto == "SFTP")
+	f.general.Hidden(!ssh && !lines)
+	f.keepAliveRow.Hidden(lines || !ssh && proto != "FTP")
+	f.route.Hidden(proto == "串口" || proto == "ADB" || system && f.systemJump == nil)
+	f.proxy.Hidden(system)
+	f.jumpFields.Hidden(!native && !desk)
+	if f.systemJump != nil {
+		f.systemJump.Hidden(!system)
+	}
 	f.authAdvanced.Hidden(!native)
-	f.login.Hidden(proto != "SSH")
+	f.login.Hidden(proto != "SSH" && proto != "Mosh")
 	f.x11.Hidden(proto != "SSH")
 	f.only.Hidden(auth != "auto")
 	f.interactive.Hidden(proto != "SSH")
@@ -175,30 +252,59 @@ func (f *hostFormOptions) update(proto, auth string) {
 	f.consoleFields.Hidden(proto != "RDP")
 	f.vncFields.Hidden(proto != "VNC")
 }
-func (f *hostFormOptions) collect(h *Profile) {
+func (f *hostFormOptions) collect(h *Profile) error {
 	proto := h.Protocol
-	if proto == "SSH" && h.Auth != "openssh" {
+	ssh := sshAuthProtocol(proto)
+	if (proto == "SSH" || proto == "Mosh") && h.Auth != "openssh" {
 		h.Transfer = []string{"", "sftp", "scp"}[f.transfer.Selected()]
 	}
-	if !slices.Contains([]string{"VNC", "RDP", "Mosh", "SFTP", "FTP"}, proto) {
+	if ssh || proto == "Telnet" || proto == "串口" {
 		h.Encoding = charset.Encodings[f.encoding.Selected()]
 	}
-	if proto != "串口" && h.authMethod() != "openssh" || proto == "VNC" || proto == "RDP" || proto == "Telnet" || proto == "FTP" {
-		if i := f.proxy.Selected(); i > 0 {
-			h.ProxyType = proxyModes[i]
-			h.ProxyAddress = strings.TrimSpace(f.proxyAddr.Text())
-		}
-		if proto != "Telnet" && proto != "FTP" {
-			h.JumpHost = f.hops[f.jump.Selected()]
+	if ssh && h.Auth != "openssh" || proto == "VNC" || proto == "RDP" || proto == "Telnet" || proto == "FTP" {
+		var err error
+		h.ProxyType, h.ProxyAddress, err = parseHostProxy(f.proxy.Text())
+		if err != nil {
+			return err
 		}
 	}
-	if sshAuthProtocol(proto) && h.Auth != "openssh" {
-		h.AlgorithmMode = algorithmModes[f.algorithm.Selected()]
-		if h.AlgorithmMode == "自定义" {
-			h.Algorithms = strings.TrimSpace(f.custom.Text())
+	if ssh || proto == "Telnet" || proto == "串口" || proto == "FTP" {
+		if value := strings.TrimSpace(f.keepAlive.Text()); value != "" {
+			var err error
+			h.KeepAlive, err = strconv.Atoi(value)
+			if err != nil {
+				h.KeepAlive = -1
+			}
+		}
+	}
+	if ssh && h.Auth == "openssh" {
+		if f.systemJump != nil && f.systemJump.Selected() == 1 {
+			h.Jump = f.legacyJump
+		}
+	} else if ssh || proto == "VNC" || proto == "RDP" {
+		if i := f.jump.Selected(); i >= 0 && i == f.tunnelIndex {
+			h.Tunnel = f.tunnel
+		} else if i == len(f.hops) {
+			h.Jump = f.legacyJump
+		} else if i >= 0 {
+			h.JumpHost = f.hops[i]
+		}
+	}
+	if ssh && h.Auth != "openssh" {
+		algorithms := strings.TrimSpace(f.algorithm.Text())
+		h.Algorithms = ""
+		switch {
+		case algorithms == "":
+			h.AlgorithmMode = "默认"
+		case strings.EqualFold(algorithms, "compat"):
+			h.AlgorithmMode = "兼容"
+		default:
+			h.AlgorithmMode, h.Algorithms = "自定义", algorithms
+		}
+		if proto == "SSH" || proto == "Mosh" {
+			h.LoginCommand = f.login.Text()
 		}
 		if proto == "SSH" {
-			h.LoginCommand = f.login.Text()
 			h.X11 = f.x11.Checked()
 			h.InteractiveOnly = f.interactive.Checked()
 		}
@@ -213,6 +319,10 @@ func (f *hostFormOptions) collect(h *Profile) {
 		h.PixelEncoding = pixelEncodings[f.pixel.Selected()]
 	}
 	if proto == "RDP" {
+		h.RDPResolution = rdpResolutions[f.resolution.Selected()]
+		if h.RDPResolution == "custom" {
+			h.RDPResolution = strings.TrimSpace(f.resolutionWidth.Text()) + "x" + strings.TrimSpace(f.resolutionHeight.Text())
+		}
 		h.ColorDepth = []int{32, 24, 16}[f.depthR.Selected()]
 		h.Audio = f.audio.Checked()
 		h.Effects = ds.Effects{Wallpaper: f.effects[0].Checked(), FontSmoothing: f.effects[1].Checked(), Composition: f.effects[2].Checked(), WindowDrag: f.effects[3].Checked(), Animations: f.effects[4].Checked(), Themes: f.effects[5].Checked(), CursorShadow: f.effects[6].Checked()}
@@ -221,4 +331,5 @@ func (f *hostFormOptions) collect(h *Profile) {
 		h.LegacyTLS = f.legacy.Checked()
 		h.StandardSecurity = f.standard.Checked()
 	}
+	return nil
 }

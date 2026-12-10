@@ -10,7 +10,7 @@ import (
 
 func hostDialer(ctx context.Context, p Profile, test bool) (ds.Dialer, func(), error) {
 	direct := &net.Dialer{Timeout: 12 * time.Second}
-	if p.JumpHost == "" && p.Jump == "" {
+	if !p.hasSSHRoute() {
 		if proxy := p.proxy(); proxy != nil {
 			return func(c context.Context, _, addr string) (net.Conn, error) { return proxy.Dial(c, 12*time.Second, addr) }, func() {}, nil
 		}

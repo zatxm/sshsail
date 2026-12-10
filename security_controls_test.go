@@ -45,6 +45,70 @@ func TestForgetHostLoginsKeepsSharedSecrets(t *testing.T) {
 	}
 }
 
+func TestHostMenuRemovesOnlyTheHostsSavedPassword(t *testing.T) {
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = old })
+	keyring.MockInit()
+	p := Profile{Name: "target", Protocol: "SSH", Address: "target.example", Port: 22, Auth: "auto",
+		Secret: rand.Text(), OTPRef: rand.Text(),
+		Tunnel: sshTunnel{Address: "bastion.example", Port: 22, Auth: "password", Secret: rand.Text()}}
+	for _, key := range []string{"password-" + p.Secret, "password-" + p.Tunnel.Secret, "otp-" + p.OTPRef} {
+		if err := keyring.Set(credentialsService, key, "test-secret"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &workspace{cfg: Settings{Hosts: []Profile{p}}, doc: ui.View(ui.Box())}
+	if err := saveSettings(a.cfg); err != nil {
+		t.Fatal(err)
+	}
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1120, Height: 900, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	paint := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	const label = "移除已保存密码"
+	a.editHost(0)
+	paint()
+	if h.node(label).ID != 0 || h.node("密码").ID == 0 {
+		t.Fatal("the host editor should only offer password entry")
+	}
+	a.doc.CloseDialog()
+	menuItem := func(profile Profile) ui.MenuItem {
+		t.Helper()
+		for _, item := range a.hostMenu(profile) {
+			if item.Label == label {
+				return item
+			}
+		}
+		t.Fatal("the host menu is missing the saved-password action")
+		return ui.MenuItem{}
+	}
+	item := menuItem(p)
+	if item.Disabled {
+		t.Fatal("the saved-password action is disabled")
+	}
+	item.Action()
+	paint()
+	if a.cfg.Hosts[0] != p || h.node("确定").ID == 0 {
+		t.Fatal("removal should wait for confirmation")
+	}
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("确定").ID, Action: "press"})
+	paint()
+	want := p
+	want.Secret = ""
+	if cfg, err := loadSettings(); err != nil || !slices.Equal(cfg.Hosts, []Profile{want}) || !menuItem(cfg.Hosts[0]).Disabled {
+		t.Fatalf("the host's own password was not removed independently: %v", err)
+	}
+	if _, err := keyring.Get(credentialsService, "password-"+p.Secret); !errors.Is(err, keyring.ErrNotFound) {
+		t.Fatal("the removed password is still in the keyring", err)
+	}
+	for _, key := range []string{"password-" + p.Tunnel.Secret, "otp-" + p.OTPRef} {
+		if _, err := keyring.Get(credentialsService, key); err != nil {
+			t.Fatal("another credential was removed", err)
+		}
+	}
+}
+
 type historyTestHost struct {
 	*ui.Tester
 	nodes []fego.AccessNode
@@ -162,14 +226,96 @@ func TestLockSettingsAndShortcut(t *testing.T) {
 	}
 }
 
-func TestHostRouteFieldsAlign(t *testing.T) {
+func TestHostRouteFieldsUseSeparateRows(t *testing.T) {
 	a := &workspace{}
 	f := a.newHostFormOptions(Profile{Protocol: "SSH"}, nil)
 	f.update("SSH", "auto")
 	view := ui.NewTester(ui.Column(f.general, f.route).Width(600), 640, 280)
 	defer view.Close()
-	if p, j := f.proxy.Bounds(), f.jump.Bounds(); p.Y != j.Y || p.H != j.H || p.W != j.W || j.X <= p.X {
-		t.Fatal("route fields misaligned", p, j)
+	proxy, jump, add := f.proxy.Bounds(), f.jump.Bounds(), f.addJump.Bounds()
+	if jump.Y <= proxy.Y+proxy.H || jump.H != proxy.H || jump.X != proxy.X || jump.W != proxy.W ||
+		add.X != jump.X || add.Y <= jump.Y+jump.H {
+		t.Fatalf("tunnel action should sit below the full-width selector: %v, %v, %v", proxy, jump, add)
+	}
+}
+
+func TestSavedJumpAddressCanBeKeptOrRemoved(t *testing.T) {
+	a := &workspace{}
+	p := Profile{Name: "target", Protocol: "SSH", Auth: "auto", Jump: "bastion-alias"}
+	f := a.newHostFormOptions(p, []Profile{{Name: "saved-hop", Protocol: "SSH", Address: "localhost"}})
+	check := func(auth, address, host string) {
+		t.Helper()
+		f.update("SSH", auth)
+		h := Profile{Protocol: "SSH", Auth: auth}
+		f.collect(&h)
+		if h.Jump != address || h.JumpHost != host {
+			t.Fatalf("%s: jump address %q and host %q, want %q and %q", auth, h.Jump, h.JumpHost, address, host)
+		}
+	}
+	check("auto", p.Jump, "")
+	check("openssh", p.Jump, "")
+	f.systemJump.SetSelected(0)
+	check("openssh", "", "")
+	f.jump.SetSelected(1)
+	check("auto", "", "saved-hop")
+	f.jump.SetSelected(0)
+	check("auto", "", "")
+}
+
+func TestHostOTPActionIconsAlign(t *testing.T) {
+	for _, scale := range []float32{1, 1.5} {
+		a := &workspace{}
+		f := a.newHostFormOptions(Profile{Protocol: "SSH"}, nil)
+		host := &historyTestHost{Tester: &ui.Tester{
+			Document: ui.View(f.authAdvanced.Width(400)), Width: int(420 * scale), Height: int(500 * scale), Scale: scale,
+		}}
+		view := host.Document.Mount(host)
+		view.Event(fego.Event{Kind: fego.Paint})
+		field := host.node("一次性验证码（TOTP / HOTP）").Bounds
+		right := field.Max.X
+		for _, label := range []string{"显示验证码种子", "读取二维码", "粘贴验证码种子"} {
+			button := host.node(label).Bounds
+			if field.Empty() || button.Empty() || button.Min.X < right ||
+				button.Min.Y+button.Max.Y != field.Min.Y+field.Max.Y {
+				t.Errorf("scale %.1f: %s is not aligned to the right of the OTP field: %v and %v", scale, label, button, field)
+			}
+			right = button.Max.X
+		}
+		view.Close()
+	}
+}
+
+func TestHostFormSSHAlgorithmInput(t *testing.T) {
+	const algorithms = "curve25519-sha256,aes256-gcm@openssh.com"
+	for _, tc := range []struct {
+		name, oldMode, oldAlgorithms, prefill, input, mode, algorithms string
+		invalid                                                        bool
+	}{
+		{"new host", "", "", "", " ", "默认", "", false},
+		{"saved default", "默认", "", "", "", "默认", "", false},
+		{"saved compat", "兼容", "", "compat", "compat", "兼容", "", false},
+		{"enable compat", "", "", "", " COMPAT ", "兼容", "", false},
+		{"saved custom", "自定义", algorithms, algorithms, algorithms, "自定义", algorithms, false},
+		{"clear custom", "自定义", algorithms, algorithms, "", "默认", "", false},
+		{"unknown algorithm", "", "", "", "unknown-algorithm", "自定义", "unknown-algorithm", true},
+		{"only separators", "", "", "", ", ,", "自定义", ", ,", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &workspace{}
+			f := a.newHostFormOptions(Profile{Protocol: "SSH", AlgorithmMode: tc.oldMode, Algorithms: tc.oldAlgorithms}, nil)
+			if got := f.algorithm.Text(); got != tc.prefill {
+				t.Fatalf("prefill = %q, want %q", got, tc.prefill)
+			}
+			f.algorithm.SetText(tc.input)
+			p := Profile{Protocol: "SSH", Auth: "auto"}
+			f.collect(&p)
+			if p.AlgorithmMode != tc.mode || p.Algorithms != tc.algorithms {
+				t.Fatalf("saved mode %q and algorithms %q, want %q and %q", p.AlgorithmMode, p.Algorithms, tc.mode, tc.algorithms)
+			}
+			if err := p.validateOptions(); (err != nil) != tc.invalid {
+				t.Fatalf("option validation returned %v, invalid = %t", err, tc.invalid)
+			}
+		})
 	}
 }
 

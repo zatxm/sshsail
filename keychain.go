@@ -156,7 +156,7 @@ func (a *workspace) buildFileKeyRow(path string) *ui.Element {
 // A managed reference is an ID and a file reference is an absolute path.
 func (a *workspace) showKeyInUse(ref string) bool {
 	for _, h := range a.cfg.Hosts {
-		if h.Identity == ref || h.Key == ref {
+		if h.Identity == ref || h.Key == ref || h.Tunnel.Identity == ref || h.Tunnel.Key == ref {
 			a.showDialog(ui.Dialog(a.tr("删除"), ui.Text(a.trf("此密钥已被主机「%s」使用，不能删除。", h.Name)),
 				ui.Button(a.tr("关闭"), a.doc.CloseDialog)), nil)
 			return true

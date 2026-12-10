@@ -470,19 +470,15 @@ func (a *workspace) Event(e fego.Event) {
 		a.cancelTabDrag()
 		return
 	}
-	if n := a.notes; n != nil {
-		canvas := n.compact
-		if n.canvas != nil && a.currentDialog() == n.dialog {
-			canvas = n.canvas
-		}
-		if canvas != nil && canvas.menuEvent(e) {
+	if canvas := a.editingNotebookCanvas(); canvas != nil {
+		if canvas.menuEvent(e) {
 			return
 		}
-		if canvas != nil && (e.Kind == fego.Text || e.Kind == fego.TextEdit) &&
+		if (e.Kind == fego.Text || e.Kind == fego.TextEdit) &&
 			strings.ContainsFunc(e.Text, notebookObjectRune) {
 			e.Text = a.filterNotebookClipboard(e.Text, false)
 		}
-		if canvas != nil && (e.Kind == fego.PointerDown || e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel) {
+		if e.Kind == fego.PointerDown || e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel {
 			if e.Kind == fego.PointerUp || e.Kind == fego.PointerCancel {
 				defer canvas.updateSelectionTools()
 			}
@@ -503,14 +499,14 @@ func (a *workspace) Event(e fego.Event) {
 		if !e.Focused {
 			a.completionToggleHeld = ""
 			a.noteDrag = false
-			if a.notes != nil && a.notes.compact != nil {
-				a.notes.compact.pointer(e)
+			if canvas := a.editingNotebookCanvas(); canvas != nil {
+				canvas.pointer(e)
 			}
 		}
 		if e.Focused {
 			a.refreshSystemCaret()
 		}
-		if e.Focused && a.notes != nil && (a.noteOwner != nil || a.hostPanelOpen && a.notesExpanded) {
+		if e.Focused && a.notes != nil && (a.noteOwner != nil || a.hostPanelOpen && a.notesExpanded || a.notebookVisible()) {
 			a.notes.onFocus()
 		}
 		a.sessionCaret = image.Rectangle{}
@@ -585,6 +581,9 @@ func (a *workspace) Event(e fego.Event) {
 		return
 	}
 	if a.fileView != nil && a.fileView.handleEvent(e) {
+		return
+	}
+	if a.notebookVisible() && a.notes.notebookEvent(e) {
 		return
 	}
 	if a.notes != nil && a.notes.compact != nil && a.noteLayer.ContainsFocus() &&
@@ -834,6 +833,9 @@ func (a *workspace) refreshTabs() {
 	if a.toolbox != nil {
 		a.toolbox.title = a.tr("工具箱")
 	}
+	if a.notes != nil && a.notes.notebook != nil {
+		a.notes.notebook.tab.title = a.tr("笔记本")
+	}
 	var top []*ui.Element
 	clear(a.tabStrip)
 	a.tabStrip = a.tabStrip[:0]
@@ -876,6 +878,8 @@ func (a *workspace) refreshTabs() {
 			items = append(items, glyph("settings"))
 		case a.isToolboxTab(t):
 			items = append(items, glyph("toolbox"))
+		case a.isNotebookTab(t):
+			items = append(items, glyph("notes"))
 		case t.term != nil && t.term.recording != nil:
 			items = append(items, glyph("recording-dot"))
 		case t.remote != nil:
@@ -906,6 +910,12 @@ func (a *workspace) activeFileSession() bool {
 func (a *workspace) showPage(id string, e *ui.Element) {
 	if a.page != id {
 		a.dismissNotice()
+		if a.notebookVisible() {
+			a.notes.flush()
+			if c := a.notes.canvas; c != nil && !c.importing {
+				a.notes.suspendNotebook()
+			}
+		}
 	}
 	if edit := a.tabEdit; edit != nil && (id != "" || a.active != edit.tab) {
 		a.endTitleEdit(true)
@@ -950,6 +960,10 @@ func (a *workspace) selectTab(t *tab) {
 	}
 	if a.isToolboxTab(t) {
 		a.openToolbox()
+		return
+	}
+	if a.isNotebookTab(t) {
+		a.notes.openNotebook("")
 		return
 	}
 	if t == nil {
@@ -1009,6 +1023,9 @@ func (a *workspace) removeTab(t *tab) {
 	if i < 0 {
 		return
 	}
+	if a.isNotebookTab(t) && !a.notes.flush() {
+		return
+	}
 	if a.tabDrag.source == t {
 		a.cancelTabDrag()
 	}
@@ -1021,10 +1038,13 @@ func (a *workspace) removeTab(t *tab) {
 	}
 	if a.isPageTab(t) {
 		visible := t == a.selectedTab()
-		if a.isSettingsTab(t) {
+		switch {
+		case a.isSettingsTab(t):
 			a.preferences = nil
-		} else {
+		case a.isToolboxTab(t):
 			a.toolbox = nil
+		case a.isNotebookTab(t):
+			a.notes.closeNotebook()
 		}
 		if visible {
 			a.notice("")
@@ -1188,6 +1208,8 @@ func (a *workspace) connect(p Profile) {
 		a.openFiles(p)
 	case "VNC", "RDP":
 		a.openRemote(p)
+	case "ADB":
+		a.openADB(p)
 	default:
 		a.openTerm(&p)
 	}

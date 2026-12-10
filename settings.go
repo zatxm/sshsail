@@ -173,10 +173,15 @@ func (a *workspace) visiblePageTab() *tab {
 	if a.toolbox != nil && a.page == "toolbox" {
 		return &a.toolbox.tab
 	}
+	if a.notebookVisible() {
+		return &a.notes.notebook.tab
+	}
 	return nil
 }
 
-func (a *workspace) isPageTab(t *tab) bool { return a.isSettingsTab(t) || a.isToolboxTab(t) }
+func (a *workspace) isPageTab(t *tab) bool {
+	return a.isSettingsTab(t) || a.isToolboxTab(t) || a.isNotebookTab(t)
+}
 
 func (a *workspace) selectedTab() *tab {
 	if t := a.visiblePageTab(); t != nil {

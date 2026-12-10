@@ -83,9 +83,9 @@ func backupCategory(key string) string {
 		return "bookmarks"
 	case "trust":
 		return "trust"
-	case "identity", "key-link":
+	case "identity", "key-link", "tunnel-key-link":
 		return "keys"
-	case "credential", "login":
+	case "credential", "login", "tunnel-login":
 		return "credentials"
 	}
 	return ""
