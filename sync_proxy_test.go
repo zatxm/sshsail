@@ -191,7 +191,7 @@ func TestBackupProxyRoutes(t *testing.T) {
 		expect("CONNECT snippet.invalid:443")
 	}
 	for _, raw := range []string{"127.0.0.1:80", "ftp://localhost:21", "socks5://localhost:70000", "socks5://user:pw@localhost:1080"} {
-		if _, err := syncProxyURL(raw); err == nil {
+		if _, err := httpProxyURL(raw); err == nil {
 			t.Fatal("accepted invalid proxy", raw)
 		}
 	}

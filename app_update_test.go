@@ -11,8 +11,113 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
 )
+
+func TestAppUpdateProxyRoutesCheckAndDownload(t *testing.T) {
+	const payload = "verified installer"
+	const remote = "http://updates.invalid"
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "updates.invalid" {
+			t.Errorf("unexpected update proxy target %q", r.URL.Host)
+			http.Error(w, "unexpected target", http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Path {
+		case "/latest":
+			fmt.Fprint(w, `{"tag_name":"v26.1211.120000"}`)
+		case "/installer":
+			io.WriteString(w, payload)
+		case "/redirect":
+			http.Redirect(w, r, "https://example.invalid/installer", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer proxy.Close()
+	client, release, err := appUpdateClient(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	update, err := fetchAppUpdate(t.Context(), client, remote+"/latest", "26.1210.120000", "linux", "amd64", "deb")
+	if err != nil || !update.Newer || update.Version != "26.1211.120000" {
+		t.Fatal(update, err)
+	}
+	asset := updateAsset{URL: remote + "/installer", Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))}
+	path := filepath.Join(t.TempDir(), "installer.deb")
+	if err := downloadAppUpdate(t.Context(), client, asset, path, nil); err != nil {
+		t.Fatal(err)
+	}
+	asset.URL = remote + "/redirect"
+	if err := downloadAppUpdate(t.Context(), client, asset, path, nil); err == nil || !strings.Contains(err.Error(), "GitHub更新地址重定向无效") {
+		t.Fatalf("the proxied client did not enforce release redirect rules: %v", err)
+	}
+}
+
+func TestAppUpdateProxySwitchRequiresAddress(t *testing.T) {
+	const address = "socks5://127.0.0.1:1081"
+	oldDir := runningDataDir
+	t.Cleanup(func() { runningDataDir = oldDir })
+	runningDataDir = t.TempDir()
+	a := &workspace{}
+	body, _ := a.appUpdateSection()
+	a.doc = ui.View(body)
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1036, Height: 640, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	paint := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	proxySwitch := func() fego.AccessNode {
+		for _, node := range h.nodes {
+			if node.Label == "代理" && node.Role == "switch" {
+				return node
+			}
+		}
+		return fego.AccessNode{}
+	}
+	action := func(label, act, value string) {
+		t.Helper()
+		node := h.node(label)
+		if label == "代理" {
+			node = proxySwitch()
+		}
+		if node.ID == 0 || node.Disabled {
+			t.Fatalf("missing action %q", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: node.ID, Action: act, Text: value})
+		paint()
+	}
+	paint()
+	if node := proxySwitch(); node.ID == 0 || node.Checked || h.node("设置更新代理").ID != 0 {
+		t.Fatal("update proxy is not off by default")
+	}
+	action("代理", "press", "")
+	action("保存", "press", "")
+	if a.currentDialog() != nil || a.cfg.UpdateProxy != "" || proxySwitch().Checked {
+		t.Fatal("an empty address enabled the proxy")
+	}
+	action("代理", "press", "")
+	action("代理地址", "setValue", "127.0.0.1:1081")
+	action("保存", "press", "")
+	if a.currentDialog() == nil || a.cfg.UpdateProxy != "" || h.node("请输入有效的代理地址").ID == 0 {
+		t.Fatal("an invalid address did not show validation feedback")
+	}
+	action("代理地址", "setValue", " "+address+" ")
+	action("保存", "press", "")
+	if saved, err := loadSettings(); err != nil || saved.UpdateProxy != address || !proxySwitch().Checked || h.node(address).ID == 0 {
+		t.Fatalf("the enabled proxy address was not persisted and displayed: %v", err)
+	}
+	action("设置更新代理", "press", "")
+	if h.node("代理地址").Value != address {
+		t.Fatal("editing the proxy did not prefill its address")
+	}
+	action("取消", "press", "")
+	action("代理", "press", "")
+	if saved, err := loadSettings(); err != nil || saved.UpdateProxy != "" || proxySwitch().Checked || h.node(address).ID != 0 {
+		t.Fatalf("disabling the proxy did not clear its address: %v", err)
+	}
+}
 
 func TestAppUpdateSelectsVerifiedInstaller(t *testing.T) {
 	const latest = "26.1202.100005"

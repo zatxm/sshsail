@@ -172,7 +172,7 @@ func (a *workspace) chatContextDialog(edit *ui.Element) {
 		add(a.tr("附加终端文本"), a.terminalExcerpt(a.aiTarget))
 	}
 	for _, s := range a.cfg.Snippets {
-		add(a.tr("快捷命令")+" · "+s.Name, s.Command)
+		add(a.tr("指令集")+" · "+s.Name, s.Command)
 	}
 	var noteFile string
 	noteIDs := make(map[int]string)

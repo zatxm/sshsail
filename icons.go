@@ -30,8 +30,9 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 		// Strokes share one path so joins and arcs are rasterized as a whole.
 		stroke := iconPaths.Get().(*ui.Path)
 		stroke.Reset()
+		strokeWidth := float32(1.6)
 		defer func() {
-			p.StrokePath(stroke, 1.6*scale, ink)
+			p.StrokePath(stroke, strokeWidth*scale, ink)
 			iconPaths.Put(stroke)
 		}()
 		line := func(x, y, X, Y float32) {
@@ -258,10 +259,12 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(3, 3, 14, 3, 17, 6, 17, 17, 3, 17, 3, 3)
 			path(6, 3, 6, 8, 13, 8, 13, 3)
 			path(6, 17, 6, 12, 14, 12, 14, 17)
-		case "snippets":
-			path(2, 5, 7, 10, 2, 15)
-			line(5.5, 16, 9.5, 16)
-			path(16, 2, 10, 11, 14, 11, 12, 18, 19, 8, 15, 8, 16, 2)
+		case "command-set":
+			path(2.5, 3.5, 17.5, 3.5, 17.5, 16.5, 2.5, 16.5, 2.5, 3.5)
+			path(5.5, 6, 7.5, 7.7, 5.5, 9.4)
+			line(10, 7.7, 14.5, 7.7)
+			path(5.5, 10.6, 7.5, 12.3, 5.5, 14)
+			line(10, 12.3, 14.5, 12.3)
 		case "record":
 			circle(10, 10, 7.2, ink)
 			circle(10, 10, 5.7, theme.Sidebar)
@@ -416,10 +419,21 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(5, 10, 7.5, 5, 10, 10)
 			line(6, 8.5, 9, 8.5)
 		case "theme":
-			ring(10, 10, 8)
-			line(10, 3, 10, 17)
-			line(7, 5, 7, 15)
-			line(5, 7, 5, 13)
+			strokeWidth = 1.25
+			if theme.Background == ui.Dark.Background {
+				stroke.MoveTo(12*scale, 3*scale)
+				stroke.CubicTo(8*scale, 2*scale, 3*scale, 5*scale, 3*scale, 10*scale)
+				stroke.CubicTo(3*scale, 17*scale, 12*scale, 20*scale, 17*scale, 13*scale)
+				stroke.CubicTo(11*scale, 14*scale, 7*scale, 7*scale, 12*scale, 3*scale)
+				stroke.Close()
+			} else {
+				ring(10, 10, 3.6)
+				for i := range 8 {
+					sin, cos := math.Sincos(float64(i) * math.Pi / 4)
+					x, y := float32(cos), float32(sin)
+					line(10+6*x, 10+6*y, 10+8*x, 10+8*y)
+				}
+			}
 		case "window":
 			path(2, 3, 18, 3, 18, 17, 2, 17, 2, 3)
 			line(2, 7, 18, 7)

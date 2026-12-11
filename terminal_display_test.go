@@ -445,6 +445,14 @@ func TestSettingsChildReturnPaths(t *testing.T) {
 	defer view.Close()
 	paint := func() { view.Event(fego.Event{Kind: fego.Paint}) }
 	paint()
+	bottom := 0
+	for _, label := range []string{"应用", "终端", "安全", "备份和同步", "键盘快捷键", "工具", "查看录制", "MCP"} {
+		bounds := h.node(label).Bounds
+		if bounds.Empty() || bounds.Min.Y < bottom {
+			t.Fatalf("settings entry %q is missing or out of order: %v", label, bounds)
+		}
+		bottom = bounds.Max.Y
+	}
 	press := func(label, dest string) {
 		t.Helper()
 		for _, n := range h.nodes {

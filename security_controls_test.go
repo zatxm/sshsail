@@ -232,10 +232,9 @@ func TestHostRouteFieldsUseSeparateRows(t *testing.T) {
 	f.update("SSH", "auto")
 	view := ui.NewTester(ui.Column(f.general, f.route).Width(600), 640, 280)
 	defer view.Close()
-	proxy, jump, add := f.proxy.Bounds(), f.jump.Bounds(), f.addJump.Bounds()
-	if jump.Y <= proxy.Y+proxy.H || jump.H != proxy.H || jump.X != proxy.X || jump.W != proxy.W ||
-		add.X != jump.X || add.Y <= jump.Y+jump.H {
-		t.Fatalf("tunnel action should sit below the full-width selector: %v, %v, %v", proxy, jump, add)
+	proxy, jump := f.proxy.Bounds(), f.jump.Bounds()
+	if jump.Y <= proxy.Y+proxy.H || jump.H != proxy.H || jump.X != proxy.X || jump.W != proxy.W {
+		t.Fatalf("route settings should use separate full-width rows: %v, %v", proxy, jump)
 	}
 }
 

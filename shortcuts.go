@@ -40,7 +40,7 @@ var bindings = append([]binding{
 	{"restart", "重启应用", shortcutKey{Key: "r", Control: true, Shift: true}},
 	{"assistant", "打开AI", shortcutKey{Key: "i", Control: true, Shift: true}},
 	{"settings", "设置", shortcutKey{Key: "g", Control: true, Shift: true}},
-	{"send-snippet", "快捷命令", shortcutKey{Key: "k", Control: true, Shift: true}},
+	{"send-snippet", "指令集", shortcutKey{Key: "k", Control: true, Shift: true}},
 	{"command-completion", "切换命令补全", shortcutKey{Key: "space", Control: true, Shift: true}},
 	{"record", "录制", shortcutKey{Key: "d", Control: true, Shift: true}},
 	{"stop-recording", "停止录制", shortcutKey{Key: "x", Control: true, Shift: true}},

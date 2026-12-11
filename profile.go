@@ -242,7 +242,8 @@ type Settings struct {
 	WindowPreset   windowSize             `json:",omitzero"`
 	Maximized      *bool                  `json:",omitempty"`
 
-	AutoCheckUpdates bool `json:",omitempty"`
+	AutoCheckUpdates bool   `json:",omitempty"`
+	UpdateProxy      string `json:",omitempty"`
 }
 
 func (s *Settings) rememberHostGroup(group string) {

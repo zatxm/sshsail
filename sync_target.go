@@ -14,7 +14,7 @@ import (
 	"unicode"
 )
 
-func syncProxyURL(raw string) (*url.URL, error) {
+func httpProxyURL(raw string) (*url.URL, error) {
 	if raw == "" {
 		return nil, nil
 	}
@@ -39,7 +39,7 @@ func syncProxyURL(raw string) (*url.URL, error) {
 }
 
 func (p syncPrefs) httpClient(timeout time.Duration) (*http.Client, error) {
-	u, err := syncProxyURL(p.Proxy)
+	u, err := httpProxyURL(p.Proxy)
 	if err != nil {
 		return nil, err
 	}

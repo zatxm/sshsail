@@ -84,7 +84,7 @@ func (a *workspace) deleteSnippetGroup(group string) {
 	remove := func() {
 		s := a.cfg
 		if slices.ContainsFunc(s.Snippets, func(c snippet) bool { return c.Group == group }) {
-			status.SetText(a.tr("请先移出分组内的快捷命令"))
+			status.SetText(a.tr("请先移出分组内的指令集"))
 			return
 		}
 		i := slices.Index(s.SnippetGroups, group)
@@ -97,7 +97,7 @@ func (a *workspace) deleteSnippetGroup(group string) {
 			delete(a.collapsedSnippets, group)
 		}
 	}
-	a.showDialog(a.deleteDialog(a.trf("快捷命令分组「%s」", group), status, a.deleteButton(remove)).Width(420), nil)
+	a.showDialog(a.deleteDialog(a.trf("指令集分组「%s」", group), status, a.deleteButton(remove)).Width(420), nil)
 }
 
 func (a *workspace) moveHostToGroup(p Profile) {

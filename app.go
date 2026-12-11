@@ -680,7 +680,7 @@ func (a *workspace) build() {
 	a.caretPeriod = cursorBlinkInterval
 	a.hostsNav = iconButton("hosts", a.tr("主机"), func() { a.toggleControlSection(hostSection) }).Size(36, 37)
 	a.keychainNav = iconButton("keychain", a.tr("密钥链"), func() { a.toggleControlSection(keySection) }).Size(36, 37)
-	a.snippetsNav = iconButton("snippets", a.tr("快捷命令"), func() { a.toggleControlSection(snippetSection) }).Size(36, 37)
+	a.snippetsNav = iconButton("command-set", a.tr("指令集"), func() { a.toggleControlSection(snippetSection) }).Size(36, 37)
 	a.notesNav = iconButton("notes", a.tr("笔记"), func() { a.toggleControlSection(notesSection) }).Size(36, 37)
 	a.restartNav = iconButton("refresh", a.tr("重启应用"), a.confirmRestart).Size(36, 37)
 	a.lockNav = iconButton("lock", a.tr("锁定工作区"), a.lockWorkspace).Size(36, 37).Disabled(!a.canLock())

@@ -251,9 +251,10 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	keyRef := "ai-" + rand.Text()
 	settings := Settings{
 		Language: "zh-TW", Theme: "dark", StartupWindow: "last", GPU: true, Display: "wayland", AutoCheckUpdates: true,
-		Terminal:  terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
-		Shortcuts: map[string]shortcutKey{"new": {Key: "j", Control: true}},
-		AI:        aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: 15},
+		UpdateProxy: "socks5://localhost:1081",
+		Terminal:    terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
+		Shortcuts:   map[string]shortcutKey{"new": {Key: "j", Control: true}},
+		AI:          aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: 15},
 		Providers: []aiProvider{
 			{ID: providerID, Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Model: "chat", Models: []string{"chat", "fast"}, KeyRef: keyRef, Proxy: "socks5://localhost:3066"},
 			{ID: cliID, Kind: "Codex CLI", Name: "CLI", Model: "default", CLIPath: `C:\Tools\codex.exe`},
@@ -293,7 +294,8 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		t.Fatal("encrypted backup did not round trip", err)
 	}
 	localPrefs, _, err := restorePortable(scope.part(archive, true), Settings{}, noteLibrary{})
-	if err != nil || localPrefs.Display != settings.Display || !localPrefs.GPU || !localPrefs.AutoCheckUpdates || localPrefs.StartupWindow != settings.StartupWindow {
+	if err != nil || localPrefs.Display != settings.Display || !localPrefs.GPU || !localPrefs.AutoCheckUpdates ||
+		localPrefs.StartupWindow != settings.StartupWindow || localPrefs.UpdateProxy != settings.UpdateProxy {
 		t.Fatal("local backup did not preserve device settings", err)
 	}
 	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
@@ -354,7 +356,8 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		t.Fatal("AI or MCP settings changed during restoration")
 	}
 	if restored.Terminal != settings.Terminal || !reflect.DeepEqual(restored.Shortcuts, settings.Shortcuts) ||
-		restored.Theme != settings.Theme || restored.Display != "" || restored.GPU || restored.AutoCheckUpdates || restored.StartupWindow != "" {
+		restored.Theme != settings.Theme || restored.Display != "" || restored.GPU || restored.AutoCheckUpdates ||
+		restored.StartupWindow != "" || restored.UpdateProxy != "" {
 		t.Fatal("General, Terminal or Keybindings were not restored")
 	}
 	if !validMCPToken(runningDataDir, receiverToken) || validMCPToken(runningDataDir, sourceToken) {
@@ -364,9 +367,10 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 
 func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
 	const password = "example archive password"
+	const proxy = "socks5://localhost:1081"
 	base := portable(Settings{Theme: "light", StartupWindow: "last"}, noteLibrary{}, true)
-	local := portable(Settings{Theme: "light", GPU: true, Display: "wayland", StartupWindow: "default", AutoCheckUpdates: true}, noteLibrary{}, true)
-	remote := portable(Settings{Theme: "dark", Display: "x11", StartupWindow: "maximized"}, noteLibrary{}, true)
+	local := portable(Settings{Theme: "light", GPU: true, Display: "wayland", StartupWindow: "default", AutoCheckUpdates: true, UpdateProxy: proxy}, noteLibrary{}, true)
+	remote := portable(Settings{Theme: "dark", Display: "x11", StartupWindow: "maximized", UpdateProxy: "http://localhost:9081"}, noteLibrary{}, true)
 	remote["host-group/remote"] = json.RawMessage(`"remote"`)
 	archive, err := sealBackup(remote, password)
 	if err != nil {
@@ -397,7 +401,8 @@ func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefs, _, err := restorePortable(result, Settings{}, noteLibrary{})
-	if err != nil || prefs.Theme != "dark" || !prefs.GPU || prefs.Display != "wayland" || prefs.StartupWindow != "default" || !prefs.AutoCheckUpdates || !slices.Contains(prefs.HostGroups, "remote") {
+	if err != nil || prefs.Theme != "dark" || !prefs.GPU || prefs.Display != "wayland" || prefs.StartupWindow != "default" ||
+		!prefs.AutoCheckUpdates || prefs.UpdateProxy != proxy || !slices.Contains(prefs.HostGroups, "remote") {
 		t.Fatalf("sync did not preserve local and merge shared settings: %+v (%v)", prefs, err)
 	}
 	cloud, err := unsealBackup(archive, password)
@@ -408,7 +413,7 @@ func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
 	if err := json.Unmarshal(cloud["device/preferences"], &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"GPU", "Display", "StartupWindow", "Maximized", "AutoCheckUpdates"} {
+	for _, name := range []string{"GPU", "Display", "StartupWindow", "Maximized", "AutoCheckUpdates", "UpdateProxy"} {
 		if _, ok := fields[name]; ok {
 			t.Fatalf("cloud backup included the local %s setting", name)
 		}

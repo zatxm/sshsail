@@ -41,8 +41,9 @@ type backupDevice struct {
 	WindowPreset     windowSize   `json:",omitzero"`
 	Maximized        *bool
 	GPU              bool
-	Display          string `json:",omitempty"`
-	AutoCheckUpdates *bool  `json:",omitempty"`
+	Display          string  `json:",omitempty"`
+	AutoCheckUpdates *bool   `json:",omitempty"`
+	UpdateProxy      *string `json:",omitempty"`
 }
 
 func sealBackup(records portableRecords, pass string) ([]byte, error) {
@@ -151,7 +152,8 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 		put("device", "preferences", backupDevice{
 			Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow,
 			WindowSizes: s.WindowSizes, WindowPreset: s.WindowPreset,
-			Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal, AutoCheckUpdates: &s.AutoCheckUpdates,
+			Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal,
+			AutoCheckUpdates: &s.AutoCheckUpdates, UpdateProxy: &s.UpdateProxy,
 		})
 		put("mcp", "preferences", s.MCP)
 	}
@@ -333,6 +335,12 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			s.Display = d.Display
 			if d.AutoCheckUpdates != nil {
 				s.AutoCheckUpdates = *d.AutoCheckUpdates
+			}
+			if d.UpdateProxy != nil {
+				if _, err := httpProxyURL(*d.UpdateProxy); err != nil {
+					return s, l, bad
+				}
+				s.UpdateProxy = *d.UpdateProxy
 			}
 		default:
 			return s, l, bad

@@ -81,7 +81,7 @@ func TestControlPanelSectionSearch(t *testing.T) {
 	cases := []struct{ label, headerAction, query, keep, hide string }{
 		{"搜索主机", "新增主机", "prod.local", "Production", "Staging"},
 		{"搜索密钥", "添加密钥", "work", "Work key", "Personal key"},
-		{"搜索快捷命令", "新增快捷命令", "df", "Disk usage", "List files"},
+		{"搜索指令集", "新增指令集", "df", "Disk usage", "List files"},
 		{"搜索笔记标题或正文", "新建笔记", "deploy", "Runbook", "Journal"},
 	}
 	for _, tc := range cases {
@@ -144,7 +144,7 @@ func TestControlPanelNoteEditing(t *testing.T) {
 	a.toggleControlSection(notesSection)
 	frame()
 	search := host.node("搜索笔记标题或正文")
-	global := host.node("搜索主机、密钥和快捷命令")
+	global := host.node("搜索主机、密钥和指令集")
 	section := host.node("新建笔记")
 	if search.ID == 0 || global.ID != 0 || section.ID == 0 || search.Bounds.Min.Y-section.Bounds.Max.Y < 8 || host.node("work").Bounds.Min.Y-search.Bounds.Max.Y < 8 {
 		t.Fatal("missing notes search")
@@ -264,7 +264,7 @@ func TestControlPanelNoteEditing(t *testing.T) {
 	a.refreshActions()
 	frame()
 	noteButton := sessionButton(host, "笔记")
-	if noteButton.ID == 0 || noteButton.Disabled || sessionButton(host, "录制").ID != 0 || sessionButton(host, "快捷命令").ID != 0 {
+	if noteButton.ID == 0 || noteButton.Disabled || sessionButton(host, "录制").ID != 0 || sessionButton(host, "指令集").ID != 0 {
 		t.Fatal("notes must be available in a session without linked notes")
 	}
 	view.Event(fego.Event{Kind: fego.AccessAction, AccessID: noteButton.ID, Action: "press"})
@@ -585,7 +585,7 @@ func TestControlPanelStaysOpenAcrossNavigation(t *testing.T) {
 	}
 	a.toggleControlSection(snippetSection)
 	if !a.snippetsExpanded || !a.hostsCollapsed {
-		t.Fatal("selecting quick commands should fold the hosts section")
+		t.Fatal("selecting command sets should fold the hosts section")
 	}
 	a.controlQueries[snippetSection] = "needle"
 	a.toggleControlSection(snippetSection)
@@ -656,27 +656,27 @@ func TestBusyTerminalCompactActions(t *testing.T) {
 	defer v.Close()
 	draw := func() { a.refreshActions(); v.Event(fego.Event{Kind: fego.Paint}) }
 	draw()
-	send := sessionButton(h, "快捷命令")
+	send := sessionButton(h, "指令集")
 	if send.ID == 0 {
 		t.Fatal("idle shell missing command action")
 	}
 	shell.shellBusy = true
 	draw()
 	record, files := sessionButton(h, "录制"), sessionButton(h, "SFTP")
-	if sessionButton(h, "快捷命令").ID != 0 || sessionButton(h, "笔记").ID == 0 || record.ID == 0 || files.ID == 0 || record.Bounds.Min.X != send.Bounds.Min.X || files.Bounds.Min.X-record.Bounds.Max.X != 3 {
+	if sessionButton(h, "指令集").ID != 0 || sessionButton(h, "笔记").ID == 0 || record.ID == 0 || files.ID == 0 || record.Bounds.Min.X != send.Bounds.Min.X || files.Bounds.Min.X-record.Bounds.Max.X != 3 {
 		t.Fatalf("unexpected action layout: command %v, record %v, files %v", send.Bounds, record.Bounds, files.Bounds)
 	}
 	key := fego.Event{Kind: fego.KeyDown, Control: true, Shift: true, Key: "k"}
 	if a.handleShortcut(key) {
-		t.Fatal("busy shell accepted the quick command shortcut")
+		t.Fatal("busy shell accepted the command set shortcut")
 	}
 	shell.shellBusy = false
 	draw()
-	if sessionButton(h, "快捷命令").ID == 0 {
+	if sessionButton(h, "指令集").ID == 0 {
 		t.Fatal("command action did not return after busy shell became idle")
 	}
 	if !a.handleShortcut(key) || a.currentDialog() == nil {
-		t.Fatal("idle shell did not open the quick command dialog")
+		t.Fatal("idle shell did not open the command set dialog")
 	}
 	a.doc.CloseDialog()
 	shell.recording = &terminalRecording{}

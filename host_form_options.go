@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -18,7 +19,7 @@ type hostFormOptions struct {
 	pass, seed                                              *secretEditor
 	forgetOTP                                               *ui.Element
 	encoding                                                *ui.Element
-	proxy, jump, jumpSlot, jumpFields, systemJump, addJump  *ui.Element
+	proxy, jump, jumpSlot, systemJump                       *ui.Element
 	algorithm, login, otpBox, x11, only, interactive        *ui.Element
 	clipboard, console, legacy, standard, audio, chromeless *ui.Element
 	depthV, depthR, pixel, vncFields, consoleFields         *ui.Element
@@ -28,6 +29,7 @@ type hostFormOptions struct {
 	tunnel                                                  sshTunnel
 	tunnelIndex                                             int
 	tunnelPassword                                          string
+	editTunnel                                              func()
 	keepAlive, keepAliveRow                                 *ui.Element
 	lineFields                                              bool
 	resolution, resolutionWidth, resolutionHeight           *ui.Element
@@ -57,9 +59,7 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 	f.tunnel = p.Tunnel
 	f.jumpSlot = ui.Box().FillWidth()
 	f.setJumps(a, p.Name, p.JumpHost, hosts, p.Tunnel.Address != "")
-	f.addJump = ui.Button(a.tr("自定义SSH通道"), nil)
-	f.jumpFields = ui.Column(f.jumpSlot, f.addJump).AlignItems(ui.Start).Gap(8).FillWidth()
-	f.route = ui.Column(f.proxy, f.jumpFields).FillWidth()
+	f.route = ui.Column(f.proxy, f.jumpSlot).FillWidth()
 	if p.Jump != "" {
 		f.systemJump = ui.Select([]string{a.tr("系统OpenSSH配置"), p.Jump}, 1).
 			FloatingLabel(a.tr("SSH通道")).FillWidth().Hidden(true)
@@ -194,26 +194,33 @@ func (f *hostFormOptions) setJumps(a *workspace, current, selected string, hosts
 			labels = append(labels, h.Name+" · "+h.Address)
 		}
 	}
-	if selected != "" && !slices.Contains(f.hops, selected) {
-		f.hops = append(f.hops, selected)
-		labels = append(labels, selected)
-	}
-	index := max(0, slices.Index(f.hops, selected))
+	index := slices.Index(f.hops, selected)
 	if f.legacyJump != "" {
 		if index == 0 {
 			index = len(labels)
 		}
 		labels = append(labels, f.legacyJump)
 	}
-	f.tunnelIndex = -1
+	f.tunnelIndex = len(labels)
+	tunnelLabel := a.tr("自定义SSH通道")
 	if f.tunnel.Address != "" {
-		f.tunnelIndex = len(labels)
-		labels = append(labels, a.tr("自定义SSH通道")+" · "+f.tunnel.Address)
+		tunnelLabel += " · " + f.tunnel.Address
 		if custom {
 			index = f.tunnelIndex
 		}
 	}
-	f.jump = ui.Select(labels, index).FloatingLabel(a.tr("SSH通道")).FillWidth()
+	labels = append(labels, tunnelLabel)
+	f.jump = ui.Select(labels, index).FloatingLabel(a.tr("SSH通道")).
+		Placeholder(a.tr("请选择有效的SSH通道")).PersistentPlaceholder(true).FillWidth().OnSelect(func(i int) {
+		if i != f.tunnelIndex {
+			index = i
+			return
+		}
+		f.jump.SetSelected(index)
+		if f.editTunnel != nil {
+			f.editTunnel()
+		}
+	})
 	f.jumpSlot.Children(f.jump)
 }
 
@@ -239,7 +246,7 @@ func (f *hostFormOptions) update(proto, auth string) {
 	f.keepAliveRow.Hidden(lines || !ssh && proto != "FTP")
 	f.route.Hidden(proto == "串口" || proto == "ADB" || system && f.systemJump == nil)
 	f.proxy.Hidden(system)
-	f.jumpFields.Hidden(!native && !desk)
+	f.jumpSlot.Hidden(!native && !desk)
 	if f.systemJump != nil {
 		f.systemJump.Hidden(!system)
 	}
@@ -282,11 +289,15 @@ func (f *hostFormOptions) collect(h *Profile) error {
 			h.Jump = f.legacyJump
 		}
 	} else if ssh || proto == "VNC" || proto == "RDP" {
-		if i := f.jump.Selected(); i >= 0 && i == f.tunnelIndex {
+		i := f.jump.Selected()
+		switch {
+		case i < 0:
+			return errors.New("请选择有效的SSH通道")
+		case i == f.tunnelIndex:
 			h.Tunnel = f.tunnel
-		} else if i == len(f.hops) {
+		case i == len(f.hops):
 			h.Jump = f.legacyJump
-		} else if i >= 0 {
+		default:
 			h.JumpHost = f.hops[i]
 		}
 	}

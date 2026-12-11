@@ -78,6 +78,33 @@ func TestHostRDPResolutionRoundTrip(t *testing.T) {
 	}
 }
 
+func TestHostTunnelPickerExcludesCurrentHostAndOtherProtocols(t *testing.T) {
+	hosts := []Profile{
+		{Name: "current", Protocol: "SSH", Address: "current.example"},
+		{Name: "bastion", Protocol: "SSH", Address: "bastion.example"},
+		{Name: "files", Protocol: "SFTP", Address: "files.example"},
+		{Name: "desktop", Protocol: "RDP", Address: "desktop.example"},
+	}
+	for _, jump := range []string{"", "bastion", "current", "files", "missing"} {
+		t.Run(jump, func(t *testing.T) {
+			p := Profile{Name: "current", Protocol: "SSH", Auth: "auto", JumpHost: jump}
+			f := (&workspace{}).newHostFormOptions(p, hosts)
+			if !slices.Equal(f.hops, []string{"", "bastion"}) {
+				t.Fatalf("unexpected SSH channel candidates: %v", f.hops)
+			}
+			next := Profile{Protocol: p.Protocol, Auth: p.Auth}
+			err := f.collect(&next)
+			if jump == "" || jump == "bastion" {
+				if err != nil || next.JumpHost != jump {
+					t.Fatalf("valid route did not round-trip: %q, %v", next.JumpHost, err)
+				}
+			} else if err == nil || f.jump.Selected() != -1 {
+				t.Fatal("an invalid saved route should require a new selection")
+			}
+		})
+	}
+}
+
 func TestCustomSSHChannelStaysInHostDraft(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -101,10 +128,20 @@ func TestCustomSSHChannelStaysInHostDraft(t *testing.T) {
 	press("高级设置")
 	v.Event(fego.Event{Kind: fego.Scroll, X: 560, Y: 450, DY: 144})
 	frame()
+	if h.node("自定义SSH通道").ID != 0 {
+		t.Fatal("custom tunnel should be offered only inside the selector")
+	}
+	press("SSH通道")
 	press("自定义SSH通道")
 	if a.currentDialog() == parent {
 		t.Fatal("creating the tunnel did not open a child form")
 	}
+	press("取消")
+	if a.currentDialog() != parent || h.node("SSH通道").Value != "直连" {
+		t.Fatal("canceling the custom tunnel changed the current route")
+	}
+	press("SSH通道")
+	press("自定义SSH通道")
 	for _, field := range []string{"分组", "协议", "高级设置", "保存并连接"} {
 		if h.node(field).ID != 0 {
 			t.Fatalf("tunnel editor includes host-only field %q", field)
@@ -129,7 +166,8 @@ func TestCustomSSHChannelStaysInHostDraft(t *testing.T) {
 	if cfg, err := loadSettings(); err != nil || len(cfg.Hosts) != 0 {
 		t.Fatalf("saving the tunnel draft created a host: %v", err)
 	}
-	press("自定义SSH通道")
+	press("SSH通道")
+	press("自定义SSH通道 · bastion.example")
 	if h.node("主机地址").Value != "bastion.example" || h.node("认证方式").Value != "私钥" {
 		t.Fatal("the tunnel draft did not prefill on reopen")
 	}

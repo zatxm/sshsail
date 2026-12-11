@@ -17,7 +17,7 @@ type backupScope struct {
 }
 
 var backupSections = []struct{ id, title, icon string }{
-	{"hosts", "主机", "hosts"}, {"commands", "快捷命令", "snippets"}, {"notes", "笔记", "notes"},
+	{"hosts", "主机", "hosts"}, {"commands", "指令集", "command-set"}, {"notes", "笔记", "notes"},
 	{"preferences", "设置", "settings"}, {"ai", "AI", "ai"}, {"mcp", "MCP", "mcp"}, {"bookmarks", "SFTP书签", "star"},
 	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "copy-private"},
 }
@@ -130,7 +130,7 @@ func copyBackupDeviceSettings(records, source portableRecords) error {
 	if source[key] != nil && json.Unmarshal(source[key], &local) != nil {
 		return errors.New("备份包含无效记录")
 	}
-	for _, name := range []string{"StartupWindow", "WindowSizes", "WindowPreset", "Maximized", "GPU", "Display", "AutoCheckUpdates"} {
+	for _, name := range []string{"StartupWindow", "WindowSizes", "WindowPreset", "Maximized", "GPU", "Display", "AutoCheckUpdates", "UpdateProxy"} {
 		if value, ok := local[name]; ok {
 			fields[name] = value
 		} else {
@@ -162,6 +162,9 @@ func sameBackupRecord(key string, a, b json.RawMessage) bool {
 		if key == "device/preferences" {
 			if string(fields["AutoCheckUpdates"]) == "false" {
 				delete(fields, "AutoCheckUpdates")
+			}
+			if string(fields["UpdateProxy"]) == `""` {
+				delete(fields, "UpdateProxy")
 			}
 		} else {
 			for _, name := range []string{"Proxy", "CLIPath"} {

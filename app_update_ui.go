@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/zatxm/fego/v26/ui"
@@ -60,6 +61,7 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 	})
 	autoRow := ui.Row(glyph("refresh"), ui.Column(ui.Text(label), timing).Gap(4).Grow(1), auto).
 		Gap(12).Padding(8, 18).MinHeight(52).FillWidth()
+	proxyRow, refreshProxy := a.appUpdateProxyRow()
 
 	current := ui.Column(ui.Text(a.tr("当前版本")).Muted().FontSize(13), ui.Text(version).Bold()).Gap(4).Grow(1)
 	check := ui.Button(a.tr("检查更新"), func() {
@@ -90,6 +92,7 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		u := &a.update
 		auto.SetChecked(a.cfg.AutoCheckUpdates)
 		timing.Hidden(!a.cfg.AutoCheckUpdates)
+		refreshProxy()
 		working := u.phase == updateDownloading || u.phase == updateInstalling
 		check.Busy(u.checking || working).Disabled(u.checking || working).SetText(a.tr("检查更新"))
 		if u.phase == updateInstalled {
@@ -119,7 +122,54 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		}
 	}
 	refresh()
-	return settingsSection(a.tr("应用更新"), settingsCard(autoRow, versions)), refresh
+	return settingsSection(a.tr("应用更新"), settingsCard(autoRow, proxyRow, versions)), refresh
+}
+
+func (a *workspace) appUpdateProxyRow() (*ui.Element, func()) {
+	label, title := a.tr("代理"), a.tr("设置更新代理")
+	toggle := ui.Switch("", false).Label(label)
+	address := ui.WrappedText("").FillWidth().Muted().FontSize(13)
+	edit := iconButton("edit", title, nil)
+	refresh := func() {
+		on := a.cfg.UpdateProxy != ""
+		toggle.SetChecked(on)
+		address.SetText(a.cfg.UpdateProxy).Hidden(!on)
+		edit.Hidden(!on)
+	}
+	save := func(value string) bool {
+		next := a.cfg
+		next.UpdateProxy = value
+		ok := value == a.cfg.UpdateProxy || a.savePreferences(next)
+		refresh()
+		return ok
+	}
+	open := func() {
+		field := ui.TextInput(a.cfg.UpdateProxy).FloatingLabel(a.tr("代理地址")).
+			Placeholder("socks5://127.0.0.1:1081").PersistentPlaceholder(true).FillWidth()
+		status := ui.WrappedText("").FillWidth().TextColor(a.cfg.colorTheme().Danger).Hidden(true)
+		confirm := func() {
+			value := strings.TrimSpace(field.Text())
+			if _, err := httpProxyURL(value); err != nil {
+				status.SetText(a.tr(err.Error())).Hidden(false)
+			} else if save(value) {
+				a.doc.CloseDialog()
+			}
+		}
+		field.OnSubmit(confirm)
+		a.showDialog(ui.Dialog(title, ui.Column(field, status),
+			ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), confirm)).Width(460), nil)
+	}
+	edit.OnClick(open)
+	toggle.OnToggle(func(on bool) {
+		if on {
+			toggle.SetChecked(false)
+			open()
+		} else {
+			save("")
+		}
+	})
+	info := ui.Column(ui.Text(label), address).Gap(4).Grow(1)
+	return ui.Row(glyph("port"), info, edit, toggle).Gap(12).Padding(8, 18).MinHeight(52).FillWidth(), refresh
 }
 
 func (a *workspace) openUpdateNotes() {
@@ -150,6 +200,7 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 	u.checking, u.checkErr, u.installErr = true, nil, nil
 	u.nextCheck = time.Now().Add(appUpdateCheckHours * time.Hour)
 	a.refreshAppUpdate()
+	proxy := a.cfg.UpdateProxy
 	go func() {
 		var format string
 		if runtime.GOOS == "linux" {
@@ -160,7 +211,12 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 			}
 			format = linuxUpdateFormat(executable, string(osRelease))
 		}
-		result, err := fetchAppUpdate(a.ctx, githubUpdateClient, updateLatestAPI, version, runtime.GOOS, runtime.GOARCH, format)
+		var result appUpdate
+		client, release, err := appUpdateClient(proxy)
+		if err == nil {
+			defer release()
+			result, err = fetchAppUpdate(a.ctx, client, updateLatestAPI, version, runtime.GOOS, runtime.GOARCH, format)
+		}
 		if err != nil && a.ctx.Err() == nil {
 			zap.L().Warn("检查应用更新失败", zap.Error(err))
 		}
@@ -226,7 +282,14 @@ func (a *workspace) startAppUpdate() {
 	a.doc.CloseDialog()
 	a.refreshAppUpdate()
 	a.update.progress.show(a.tr("正在下载并校验安装包"), a.tr("关闭"))
+	proxy := a.cfg.UpdateProxy
 	go func() {
+		client, release, err := appUpdateClient(proxy)
+		if err != nil {
+			a.post(func() { a.appUpdateFailed(err) })
+			return
+		}
+		defer release()
 		dir, err := os.MkdirTemp("", "sshsail-update-*")
 		if err != nil {
 			a.post(func() { a.appUpdateFailed(err) })
@@ -240,7 +303,7 @@ func (a *workspace) startAppUpdate() {
 				}
 			})
 		}
-		if err := downloadAppUpdate(a.ctx, githubUpdateClient, target.Asset, path, report); err != nil {
+		if err := downloadAppUpdate(a.ctx, client, target.Asset, path, report); err != nil {
 			removeAppInstaller(path)
 			a.post(func() { a.appUpdateFailed(err) })
 			return

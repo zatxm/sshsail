@@ -166,7 +166,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	groupField, groupName := a.hostGroupPicker(a.tr("分组"), p.Group)
 	groupField.Hidden(channel)
 	extra := a.newHostFormOptions(p, a.cfg.Hosts)
-	extra.addJump.OnClick(func() {
+	extra.editTunnel = func() {
 		tunnel := extra.tunnel.profile()
 		if tunnel.Port == 0 {
 			tunnel.Port, tunnel.Auth = 22, "auto"
@@ -177,7 +177,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 			extra.tunnelPassword = h.trialPassword
 			extra.setJumps(a, p.Name, "", a.cfg.Hosts, true)
 		})
-	})
+	}
 	more := ui.Column(extra.route, extra.general, extra.authAdvanced, forward, extra.keepAliveRow, extra.desktop).FillWidth().Hidden(true)
 	disclosure := ui.Switch(a.tr("高级设置"), false)
 	setAdvanced := func(on bool) {

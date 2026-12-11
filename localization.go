@@ -74,7 +74,7 @@ func (a *workspace) relabelNavigation() {
 		element *ui.Element
 		label   string
 	}{
-		{a.hostsNav, "主机"}, {a.keychainNav, "密钥链"}, {a.snippetsNav, "快捷命令"}, {a.notesNav, "笔记"}, {a.restartNav, "重启应用"}, {a.lockNav, "锁定工作区"}, {a.aiNav, "AI"}, {a.settingsNav, "设置"},
+		{a.hostsNav, "主机"}, {a.keychainNav, "密钥链"}, {a.snippetsNav, "指令集"}, {a.notesNav, "笔记"}, {a.restartNav, "重启应用"}, {a.lockNav, "锁定工作区"}, {a.aiNav, "AI"}, {a.settingsNav, "设置"},
 		{a.toolboxNav, "工具箱"},
 	} {
 		label := a.tr(item.label)

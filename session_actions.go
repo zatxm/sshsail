@@ -53,7 +53,7 @@ func (a *workspace) refreshActions() {
 	}
 	var actions []*ui.Element
 	if run := a.sessionAction("send-snippet"); run != nil {
-		actions = append(actions, button("snippets", "快捷命令", run))
+		actions = append(actions, button("command-set", "指令集", run))
 	}
 	if run := a.sessionAction("stop-recording"); run != nil {
 		actions = append(actions, button("stop-recording", "停止录制", run).Background(a.cfg.colorTheme().Raised))

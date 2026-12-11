@@ -268,7 +268,7 @@ func (a *workspace) reviewJob(target jobTarget, suggestion string, start func(st
 		body.Append(ui.Text(a.tr("客户端建议命令")).Muted(), ui.ScrollView(ui.Text(suggestion).FillWidth()).Height(48))
 	}
 	edit := ui.TextArea(commands[selected]).FloatingLabel(a.tr("实际运行的命令")).FillWidth().Grow(1)
-	choose := ui.Select(names, selected).FloatingLabel(a.tr("快捷命令")).OnSelect(func(i int) {
+	choose := ui.Select(names, selected).FloatingLabel(a.tr("指令集")).OnSelect(func(i int) {
 		if i >= 0 && i < len(commands) {
 			edit.SetText(commands[i])
 		}

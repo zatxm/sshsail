@@ -285,7 +285,7 @@ func (a *workspace) refreshControlRows() {
 	}{
 		{hostSection, "主机连接", !a.hostsCollapsed},
 		{keySection, "密钥链", a.keysExpanded},
-		{snippetSection, "快捷命令", a.snippetsExpanded},
+		{snippetSection, "指令集", a.snippetsExpanded},
 		{notesSection, "笔记", a.notesExpanded && a.notes != nil},
 	} {
 		rows = append(rows, controlRow{kind: section.kind, text: a.tr(section.title)})
@@ -474,7 +474,7 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 		}).Size(28, 30), more)
 		return ui.Column(header).Padding(12, 0, 0, 0)
 	case sectionSearchRow:
-		labels := [...]string{hostSection: "搜索主机", keySection: "搜索密钥", snippetSection: "搜索快捷命令", notesSection: "搜索笔记标题或正文"}
+		labels := [...]string{hostSection: "搜索主机", keySection: "搜索密钥", snippetSection: "搜索指令集", notesSection: "搜索笔记标题或正文"}
 		label := a.tr(labels[row.section])
 		field := ui.TextInput(a.controlQueries[row.section]).Placeholder(label).Label(label).FillWidth().OnChange(func(query string) {
 			a.controlQueries[row.section] = query
@@ -494,12 +494,12 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 		}, iconButton("folder-add", a.tr("新建分组"), func() { a.groupNameDialog("", "") }).Size(28, 30),
 			iconButton("plus", a.tr("新增主机"), func() { a.newHost("") }).Size(28, 30), a.controlMenu(a.tr("主机更多操作"), func() []ui.MenuItem { return []ui.MenuItem{a.pasteHostItem("")} }))
 	case snippetSection:
-		header := a.controlSection(row.text, "snippets", a.snippetsExpanded, func() {
+		header := a.controlSection(row.text, "command-set", a.snippetsExpanded, func() {
 			a.setFilesExpanded(false)
 			a.snippetsExpanded = !a.snippetsExpanded
 			a.refreshControlRows()
 		}, iconButton("folder-add", a.tr("新建分组"), func() { a.editSnippetGroup("") }).Size(28, 30),
-			iconButton("plus", a.tr("新增快捷命令"), func() { a.snippetForm(-1, snippet{}) }).Size(28, 30))
+			iconButton("plus", a.tr("新增指令集"), func() { a.snippetForm(-1, snippet{}) }).Size(28, 30))
 		return ui.Column(header).Gap(0).Padding(12, 0, 0, 0)
 	case fileKeyRow:
 		return a.buildFileKeyRow(row.text)
@@ -549,7 +549,7 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			more := a.controlMenu(a.trf("%s的更多操作", row.text), func() []ui.MenuItem { return a.hostGroupMenu(row.text) })
 			return ui.Row(label, add, more).Height(controlRowHeight).Padding(0, 4, 0, left).Gap(5)
 		}
-		add := iconButton("plus", a.tr("新增快捷命令"), func() { a.snippetForm(-1, snippet{Group: row.text}) }).Size(26, 28)
+		add := iconButton("plus", a.tr("新增指令集"), func() { a.snippetForm(-1, snippet{Group: row.text}) }).Size(26, 28)
 		edit := iconButton("edit", a.tr("编辑分组"), func() { a.editSnippetGroup(row.text) }).Tooltip("").Size(26, 28)
 		remove := ui.Box().Size(26, 28)
 		if row.emptyGroup {

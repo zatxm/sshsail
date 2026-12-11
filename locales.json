@@ -10,6 +10,7 @@
   "宽度": ["Width", "寬度"],
   "高度": ["Height", "高度"],
   "SSH通道": ["SSH tunnel", "SSH通道"],
+  "请选择有效的SSH通道": ["Choose a valid SSH tunnel", "請選擇有效的SSH通道"],
   "自定义SSH通道": ["Custom SSH tunnel", "自訂SSH通道"],
   "无效的自定义SSH通道": ["Invalid custom SSH tunnel", "無效的自訂SSH通道"],
   "自定义SSH通道需要使用应用内SSH认证": ["Custom SSH tunnels require in-app SSH authentication", "自訂SSH通道需要使用應用程式內的SSH驗證"],
@@ -386,6 +387,14 @@
   "应用更新": [
     "App updates",
     "應用程式更新"
+  ],
+  "代理": [
+    "Proxy",
+    "代理伺服器"
+  ],
+  "设置更新代理": [
+    "Configure update proxy",
+    "設定更新代理伺服器"
   ],
   "当前版本": [
     "Current version",
@@ -1783,9 +1792,9 @@
     "Delete conversation",
     "刪除對話"
   ],
-  "删除快捷命令": [
-    "Delete quick command",
-    "刪除快捷命令"
+  "删除指令集": [
+    "Delete command set",
+    "刪除指令集"
   ],
   "删除文件夹": [
     "Delete folder",
@@ -2079,9 +2088,9 @@
     "Working…",
     "處理中"
   ],
-  "备份主机、快捷命令、笔记和偏好设置。私钥和系统钥匙串凭据保存在本机。": [
-    "Back up hosts, quick commands, notes and preferences. Private keys and system keychain credentials stay on this device.",
-    "備份主機、快捷命令、筆記和偏好設定。私鑰和系統鑰匙串憑據儲存在本機。"
+  "备份主机、指令集、笔记和偏好设置。私钥和系统钥匙串凭据保存在本机。": [
+    "Back up hosts, command sets, notes and preferences. Private keys and system keychain credentials stay on this device.",
+    "備份主機、指令集、筆記和偏好設定。私鑰和系統鑰匙串憑據儲存在本機。"
   ],
   "备份包含无效记录": [
     "The backup contains an invalid record",
@@ -2591,17 +2600,17 @@
     "Forget saved host passwords and one-time code secrets, and unlink shared credentials from hosts. Shared credentials will stay in your library. You will be prompted the next time a host requires a password.",
     "忘記所有主機儲存的密碼和動態驗證碼，並解除主機與共用憑證的關聯。共用憑證會保留。下次使用密碼登入時，需要重新輸入密碼。"
   ],
-  "快捷命令": [
-    "Quick commands",
-    "快捷命令"
+  "指令集": [
+    "Command sets",
+    "指令集"
   ],
-  "快捷命令「%s」": [
-    "the quick command “%s”",
-    "快捷命令「%s」"
+  "指令集「%s」": [
+    "the command set “%s”",
+    "指令集「%s」"
   ],
-  "快捷命令分组「%s」": [
-    "the quick command group “%s”",
-    "快捷命令群組「%s」"
+  "指令集分组「%s」": [
+    "the command set group “%s”",
+    "指令集群組「%s」"
   ],
   "恢复": [
     "Restore",
@@ -2731,9 +2740,9 @@
     "Search keys",
     "搜尋金鑰"
   ],
-  "搜索快捷命令": [
-    "Search quick commands",
-    "搜尋快捷命令"
+  "搜索指令集": [
+    "Search command sets",
+    "搜尋指令集"
   ],
   "搜索模型": [
     "Search models",
@@ -2839,9 +2848,9 @@
     "Add group",
     "新增分組"
   ],
-  "新增快捷命令": [
-    "New quick command",
-    "新增快捷命令"
+  "新增指令集": [
+    "New command set",
+    "新增指令集"
   ],
   "新对话": [
     "New conversation",
@@ -3059,9 +3068,9 @@
     "No shared credentials",
     "尚無共用登入憑證"
   ],
-  "暂无匹配的快捷命令": [
-    "No matching commands",
-    "暫無符合的快捷命令"
+  "暂无匹配的指令集": [
+    "No matching command sets",
+    "暫無符合的指令集"
   ],
   "暂无密钥": [
     "No keys yet",
@@ -4027,9 +4036,9 @@
     "Edit group",
     "編輯分組"
   ],
-  "编辑快捷命令": [
-    "Edit quick command",
-    "編輯快捷命令"
+  "编辑指令集": [
+    "Edit command set",
+    "編輯指令集"
   ],
   "编辑服务商": [
     "Edit provider",
@@ -4195,9 +4204,9 @@
     "Move the hosts out of this group first",
     "請先移出分組內的主機"
   ],
-  "请先移出分组内的快捷命令": [
+  "请先移出分组内的指令集": [
     "Move the commands out of this group first",
-    "請先移出群組內的快捷命令"
+    "請先移出群組內的指令集"
   ],
   "请先设置主密码": [
     "Set a master password first",

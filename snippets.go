@@ -45,7 +45,7 @@ func (a *workspace) snippetRows(rows []controlRow) []controlRow {
 		}
 	}
 	if len(rows) == start {
-		rows = append(rows, controlRow{kind: controlNote, text: a.tr("暂无匹配的快捷命令")})
+		rows = append(rows, controlRow{kind: controlNote, text: a.tr("暂无匹配的指令集")})
 	}
 	return rows
 }
@@ -54,10 +54,10 @@ func (a *workspace) buildSnippetRow(row controlRow) *ui.Element {
 	c := a.cfg.Snippets[row.index]
 	edit := func() { a.snippetForm(row.index, c) }
 	preview, _, _ := strings.Cut(c.Command, "\n")
-	editButton := iconButton("edit", a.tr("编辑快捷命令"), edit).Tooltip("").Size(26, 28)
-	remove := iconButton("trash", a.tr("删除快捷命令"), func() {
+	editButton := iconButton("edit", a.tr("编辑指令集"), edit).Tooltip("").Size(26, 28)
+	remove := iconButton("trash", a.tr("删除指令集"), func() {
 		msg := ui.Text("").Hidden(true)
-		a.showDialog(a.deleteDialog(a.trf("快捷命令「%s」", c.Name), msg, a.deleteButton(func() {
+		a.showDialog(a.deleteDialog(a.trf("指令集「%s」", c.Name), msg, a.deleteButton(func() {
 			s := a.cfg
 			i := slices.Index(s.Snippets, c)
 			if i < 0 {
@@ -72,9 +72,9 @@ func (a *workspace) buildSnippetRow(row controlRow) *ui.Element {
 }
 
 func (a *workspace) snippetForm(idx int, old snippet) {
-	title := a.tr("新增快捷命令")
+	title := a.tr("新增指令集")
 	if idx >= 0 {
-		title = a.tr("编辑快捷命令")
+		title = a.tr("编辑指令集")
 	}
 	name := ui.TextInput(old.Name).FloatingLabel(a.tr("名称")).FillWidth()
 	groups, selected := a.snippetGroupPicker(a.tr("分组"), a.cfg.SnippetGroups, old.Group)
@@ -128,7 +128,7 @@ func (a *workspace) pickSnippet(t *terminalTab) {
 			names[i] = s.Group + " / " + s.Name
 		}
 	}
-	picker := ui.Select(names, -1).FloatingLabel(a.tr("快捷命令")).FillWidth()
+	picker := ui.Select(names, -1).FloatingLabel(a.tr("指令集")).FillWidth()
 	input := ui.TextArea("").FloatingLabel(a.tr("命令")).FillWidth()
 	run := ui.Switch(a.tr("立即执行"), true)
 	lines := ui.Switch(a.tr("逐行发送"), false)
@@ -212,7 +212,7 @@ func (a *workspace) pickSnippet(t *terminalTab) {
 		}
 		a.showDialog(ui.Dialog(a.tr("命令变量"), ui.Column(ui.ScrollView(fields).Height(220), problem), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), confirm)).Width(480), nil)
 	}
-	a.showDialog(ui.Dialog(a.tr("快捷命令"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), send)).Width(540), nil)
+	a.showDialog(ui.Dialog(a.tr("指令集"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), send)).Width(540), nil)
 }
 
 func (t *terminalTab) sendSnippet(command string, run, byLine bool) {

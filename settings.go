@@ -295,6 +295,7 @@ func (a *workspace) resetGeneralSettings() {
 	next := previous
 	next.Language, next.Theme, next.StartupWindow, next.Display = "", "", "", ""
 	next.GPU, next.AutoCheckUpdates, next.Maximized = false, false, nil
+	next.UpdateProxy = ""
 	next.WindowSizes, next.WindowPreset = nil, windowSize{}
 	if !a.savePreferences(next) {
 		return
@@ -349,25 +350,25 @@ func (a *workspace) displayBackendRow() *ui.Element {
 }
 
 func (a *workspace) settings() {
-	shortcuts := a.tr("键盘快捷键")
+	link := func(icon, key string, open func()) *ui.Element {
+		title := a.tr(key)
+		return settingsRow(icon, title, glyph("right")).Label(title).OnClick(open)
+	}
 	about := a.tr("关于")
 	recordings := a.tr("查看录制")
 	recordingRow := settingsRow("playback", recordings, glyph("right")).Label(recordings)
 	application := settingsGroup(a.tr("应用"),
-		settingsRow("settings", a.tr("通用"), glyph("right")).Label(a.tr("通用")).OnClick(a.generalSettings),
-		settingsRow("terminal", a.tr("终端"), glyph("right")).Label(a.tr("终端")).OnClick(a.terminalSettings),
-		settingsRow("keys", shortcuts, glyph("right")).Label(shortcuts).OnClick(a.shortcutSettings),
-		recordingRow.OnClick(func() { a.openRecording(recordingRow) }),
+		link("settings", "通用", a.generalSettings),
+		link("terminal", "终端", a.terminalSettings),
+		link("keychain", "安全", a.securityPage),
+		link("cloud-sync", "备份和同步", a.backupPage),
+		link("keys", "键盘快捷键", a.shortcutSettings),
 		settingsRow("info", about, ui.Text(version).Muted(), glyph("right")).Label(about).OnClick(a.about))
-	var features []*ui.Element
-	for _, item := range []struct {
-		icon, title string
-		open        func()
-	}{{"keychain", "安全", a.securityPage}, {"cloud-sync", "备份和同步", a.backupPage}, {"ai", "AI", a.aiSettings}, {"mcp", "MCP", a.mcpPage}} {
-		title := a.tr(item.title)
-		features = append(features, settingsRow(item.icon, title, glyph("right")).Label(title).OnClick(item.open))
-	}
-	a.showSettingsPage("settings", settingsSurface(application, settingsGroup(a.tr("工具"), features...)))
+	tools := settingsGroup(a.tr("工具"),
+		recordingRow.OnClick(func() { a.openRecording(recordingRow) }),
+		link("ai", "AI", a.aiSettings),
+		link("mcp", "MCP", a.mcpPage))
+	a.showSettingsPage("settings", settingsSurface(application, tools))
 }
 
 func (a *workspace) about() {

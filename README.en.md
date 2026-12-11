@@ -37,7 +37,7 @@ For Android connections, install Android SDK Platform-Tools. In an **ADB** host,
 | To | How |
 | --- | --- |
 | Organize tabs | Drag tabs to reorder them, double-click a local terminal tab to rename it, or right-click a tab to close several at once. Closing the last tab leaves the window open |
-| Reuse commands | Save frequently used commands in groups under **Quick commands** and send them from the session toolbar. Turn off immediate execution to edit a command before pressing Enter |
+| Reuse commands | Save frequently used commands in groups under **Command sets** and send them from the session toolbar. Turn off immediate execution to edit a command before pressing Enter |
 | Complete commands | Turn on **Command completion** under **Settings → Terminal**. It is off by default. Use `↑` and `↓` to choose a suggestion and Enter to insert it. Press `Ctrl+Shift+Space` to toggle completion |
 | Record or replay a terminal | Start or stop recording from the session toolbar and replay it under **Settings → View recordings**. Recordings include terminal input and output, including passwords that were hidden as you typed them |
 | Adjust the interface | Change the language and theme under **Settings → General**. Under **Terminal**, choose an original or classic palette and adjust the font, spacing, and cursor. To change key bindings, open **Keyboard shortcuts** |
@@ -59,7 +59,7 @@ Pasting screenshots on Linux requires `wl-clipboard` on Wayland or `xclip` on X1
 
 ## Your data and backups
 
-Under **Settings → Backup and sync → Backup contents**, choose what to keep, including hosts, quick commands, notes, settings, AI, MCP, login credentials, and SSH private keys. Select **Export encrypted backup** to save a local file. Restore it from the same settings page on another computer, and keep your backup password.
+Under **Settings → Backup and sync → Backup contents**, choose what to keep, including hosts, command sets, notes, settings, AI, MCP, login credentials, and SSH private keys. Select **Export encrypted backup** to save a local file. Restore it from the same settings page on another computer, and keep your backup password.
 
 **Cloud backup** works with WebDAV, S3, GitHub Gist, Gitee, Gitea, GitLab, Google Drive, OneDrive, and Baidu Netdisk. You can save several services. Open a service’s **More** menu to test the connection, enable the service, or back up to it while it is inactive.
 

@@ -39,7 +39,7 @@ type syncPrefs struct {
 var syncKinds = []string{"WebDAV", "S3", "GitHub Gist", "Gitee", "Gitea", "GitLab", googleDrive, oneDrive, baiduDrive}
 
 func (p syncPrefs) validate() error {
-	if _, err := syncProxyURL(p.Proxy); err != nil {
+	if _, err := httpProxyURL(p.Proxy); err != nil {
 		return err
 	}
 	switch p.Kind {
