@@ -63,16 +63,10 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		Gap(12).Padding(8, 18).MinHeight(52).FillWidth()
 	proxyRow, refreshProxy := a.appUpdateProxyRow()
 
-	current := ui.Column(ui.Text(a.tr("当前版本")).Muted().FontSize(13), ui.Text(version).Bold()).Gap(4).Grow(1)
-	check := ui.Button(a.tr("检查更新"), func() {
-		if a.update.phase == updateInstalled {
-			a.restartAfterUpdate()
-			return
-		}
-		a.checkAppUpdate(false)
-	})
-	var message string
-	statusLabel := a.tr("更新状态")
+	checkLabel := a.tr("检查更新")
+	check := iconButton("refresh", checkLabel, func() { a.checkAppUpdate(false) })
+	restart := ui.Button(a.tr("重启"), a.restartAfterUpdate)
+	status := ui.WrappedText("").Muted().FontSize(13).Grow(1)
 	folder := iconButton("folder", a.tr("打开下载文件夹"), func() {
 		if path := a.update.savedPath; path != "" {
 			go func() {
@@ -82,44 +76,37 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 			}()
 		}
 	})
-	status := iconButton("info", statusLabel, func() {
-		folder.Hidden(a.update.savedPath == "" || a.update.installErr == nil)
-		a.showDialog(ui.Dialog(statusLabel, ui.WrappedText(message),
-			folder, ui.Button(a.tr("关闭"), a.doc.CloseDialog)).Width(500), nil)
-	})
-	versions := ui.Row(glyph("info"), current, status, check).Gap(10).Padding(12, 18).FillWidth()
+	feedback := ui.Row(status, folder).Gap(8).FillWidth()
+	current := ui.Column(ui.Text(a.tr("当前版本")).Muted().FontSize(13), ui.Text(version).Bold(), feedback).Gap(4).Grow(1)
+	versions := ui.Row(glyph("info"), current, check, restart).Gap(10).Padding(12, 18).FillWidth()
 	refresh := func() {
 		u := &a.update
 		auto.SetChecked(a.cfg.AutoCheckUpdates)
 		timing.Hidden(!a.cfg.AutoCheckUpdates)
 		refreshProxy()
 		working := u.phase == updateDownloading || u.phase == updateInstalling
-		check.Busy(u.checking || working).Disabled(u.checking || working).SetText(a.tr("检查更新"))
-		if u.phase == updateInstalled {
-			check.SetText(a.tr("重启"))
-		}
-		message = ""
+		installed := u.phase == updateInstalled
+		check.Busy(u.checking || working).Disabled(u.checking || working).Hidden(installed)
+		restart.Hidden(!installed)
+		tip, message := checkLabel, ""
 		switch {
 		case u.installErr != nil:
 			message = a.trf("更新失败：%s", a.tr(u.installErr.Error()))
 		case u.checkErr != nil:
 			message = a.trf("检查更新失败：%s", a.tr(u.checkErr.Error()))
 		case u.phase == updateDownloading:
-			message = a.tr("正在下载并校验安装包")
+			tip = a.tr("正在下载并校验安装包")
 		case u.phase == updateInstalling:
-			message = a.tr("正在安装更新")
-		case u.phase == updateInstalled:
+			tip = a.tr("正在安装更新")
+		case installed:
 			message = a.tr("更新已安装，重启后生效。")
 		case u.release.Newer && u.release.Asset.Name == "":
 			message = a.tr("适用于此设备的安装包暂不可下载，请稍后重试。")
-		case !u.release.Newer && u.release.Version != "":
-			message = a.tr("当前没有可用的更新。")
 		}
-		status.Hidden(message == "" || working)
-		check.Tooltip("")
-		if working {
-			check.Tooltip(message)
-		}
+		status.SetText(message)
+		folder.Hidden(u.savedPath == "" || u.installErr == nil)
+		feedback.Hidden(message == "" || working)
+		check.Tooltip(tip)
 	}
 	refresh()
 	return settingsSection(a.tr("应用更新"), settingsCard(autoRow, proxyRow, versions)), refresh

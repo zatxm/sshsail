@@ -288,10 +288,6 @@
     "Checks when enabled, at startup, and every %d hours while running. Confirm to download, install, and restart.",
     "開啟時及每次啟動時檢查，執行期間每%d小時檢查一次。確認更新後會自動下載、安裝並重新啟動。"
   ],
-  "更新状态": [
-    "Update status",
-    "更新狀態"
-  ],
   "更新SshSail": [
     "Update SshSail",
     "更新SshSail"

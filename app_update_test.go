@@ -155,6 +155,38 @@ func TestAppUpdateSelectsVerifiedInstaller(t *testing.T) {
 	}
 }
 
+func TestAppUpdateCheckIconAndStatus(t *testing.T) {
+	a := &workspace{}
+	section, refresh := a.appUpdateSection()
+	a.doc = ui.View(section)
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1036, Height: 640, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	render := func() {
+		refresh()
+		v.Event(fego.Event{Kind: fego.Paint})
+	}
+	render()
+	if check := h.node("检查更新"); check.ID == 0 || check.Role == "text" || check.Bounds.Dx() != 34 {
+		t.Fatalf("expected a compact check icon: %+v", check)
+	}
+	a.update.checking = true
+	render()
+	if !h.node("检查更新").Disabled {
+		t.Fatal("the check action can be repeated while busy")
+	}
+	a.update.checking, a.update.checkErr = false, os.ErrPermission
+	render()
+	if h.node(a.trf("检查更新失败：%s", a.tr(os.ErrPermission.Error()))).ID == 0 || h.node("更新状态").ID != 0 {
+		t.Fatal("check errors should appear inline without a status action")
+	}
+	a.update.checkErr, a.update.phase = nil, updateInstalled
+	render()
+	if h.node("检查更新").ID != 0 || h.node("重启").ID == 0 {
+		t.Fatal("installation should offer the restart action")
+	}
+}
+
 func TestAppUpdateLinuxPackageFollowsInstallation(t *testing.T) {
 	const version = "26.1202.185339"
 	for _, test := range []struct {
