@@ -192,8 +192,8 @@ func (a *workspace) removeCredential(c sharedCredential) {
 	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
 	confirm := func() {
 		var cfg Settings
-		err := writeSettings(func() (Settings, error) {
-			current, err := loadSettings()
+		err := writeSettings(func(dir string) (Settings, error) {
+			current, err := readSettings(dir)
 			if err != nil {
 				return current, err
 			}

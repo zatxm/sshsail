@@ -416,8 +416,8 @@ func (a *workspace) forgetLogins() {
 	a.showDialog(a.deleteDialog(a.tr("所有主机保存的登录凭证"), ui.Text(message), a.deleteButton(func() {
 		var cfg Settings
 		var keyErr error
-		err := writeSettings(func() (Settings, error) {
-			current, err := loadSettings()
+		err := writeSettings(func(dir string) (Settings, error) {
+			current, err := readSettings(dir)
 			if err != nil {
 				return current, err
 			}

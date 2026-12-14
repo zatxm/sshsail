@@ -67,7 +67,7 @@ func backupCategory(key string) string {
 	switch k {
 	case "host", "host-group":
 		return "hosts"
-	case "command", "command-group":
+	case "command", "shell-script", "command-group":
 		return "commands"
 	case "note", "note-image", "note-file", "folder":
 		return "notes"

@@ -1,4 +1,58 @@
 {
+  "监控": ["Monitor", "監控"],
+  "概览": ["Overview", "概覽"],
+  "进程": ["Processes", "程序"],
+  "网络": ["Network", "網路"],
+  "内存": ["Memory", "記憶體"],
+  "刷新间隔": ["Refresh interval", "重新整理間隔"],
+  "1秒": ["1 sec", "1秒"],
+  "2秒": ["2 sec", "2秒"],
+  "5秒": ["5 sec", "5秒"],
+  "10秒": ["10 sec", "10秒"],
+  "15秒": ["15 sec", "15秒"],
+  "20秒": ["20 sec", "20秒"],
+  "30秒": ["30 sec", "30秒"],
+  "关闭监控": ["Close monitor", "關閉監控"],
+  "暂停监控": ["Pause monitoring", "暫停監控"],
+  "继续监控": ["Resume monitoring", "繼續監控"],
+  "等待监控数据…": ["Waiting for metrics…", "等待監控資料…"],
+  "获取监控数据超时": ["Monitoring request timed out", "取得監控資料逾時"],
+  "无法获取监控数据": ["Could not fetch metrics", "無法取得監控資料"],
+  "此主机暂不支持监控": ["Monitoring is unavailable on this host", "此主機暫不支援監控"],
+  "主磁盘": ["Main disk", "主磁碟"],
+  "可用内存": ["Available memory", "可用記憶體"],
+  "负载（1 / 5 / 15分钟）": ["Load (1 / 5 / 15 min)", "負載（1 / 5 / 15分鐘）"],
+  "运行时长": ["Uptime", "運行時間"],
+  "CPU核心分布": ["CPU cores", "CPU核心分布"],
+  "磁盘挂载分区": ["Mounted filesystems", "磁碟掛載分割區"],
+  "展开（%d）": ["Show %d more", "展開（%d）"],
+  "写入": ["Write", "寫入"],
+  "收起": ["Collapse", "收合"],
+  "未获取到磁盘信息": ["Disk information unavailable", "未取得磁碟資訊"],
+  "硬件信息": ["Hardware information", "硬體資訊"],
+  "设备型号": ["Device model", "裝置型號"],
+  "处理器": ["Processor", "處理器"],
+  "磁盘容量": ["Disk capacity", "磁碟容量"],
+  "显卡": ["Graphics", "顯示卡"],
+  "架构": ["Architecture", "架構"],
+  "系统": ["System", "系統"],
+  "内核版本": ["Kernel version", "核心版本"],
+  "物理内存": ["Physical memory", "實體記憶體"],
+  "登录用户": ["Logged-in users", "登入使用者"],
+  "没有匹配的进程": ["No matching processes", "沒有符合的程序"],
+  "按名称或PID搜索": ["Search by name or PID", "依名稱或PID搜尋"],
+  "CPU排序": ["Sort by CPU", "依CPU排序"],
+  "内存排序": ["Sort by memory", "依記憶體排序"],
+  "PID排序": ["Sort by PID", "依PID排序"],
+  "网络接口": ["Network interfaces", "網路介面"],
+  "未获取到监听端口": ["Listening ports unavailable", "未取得接聽連接埠"],
+  "没有监听端口": ["No listening ports", "沒有接聽連接埠"],
+  "远端目录已存在": ["Remote directory already exists", "遠端目錄已存在"],
+  "保留目录": ["Keep directory", "保留目錄"],
+  "删除并重建": ["Delete and rebuild", "刪除並重建"],
+  "删除并重建会清除该目录中的全部内容。": ["Deleting and rebuilding will remove everything in this directory.", "刪除並重建會清除該目錄中的所有內容。"],
+  "已保留远端目录「%s」，脚本未运行": ["Kept remote directory %s. The script did not run.", "已保留遠端目錄「%s」，指令碼未執行"],
+  "正在重建目录并上传文件…": ["Rebuilding directory and uploading files…", "正在重建目錄並上傳檔案…"],
   "分辨率": ["Resolution", "解析度"],
   "管理分辨率": ["Manage resolutions", "管理解析度"],
   "尺寸预设": ["Size presets", "尺寸預設"],
@@ -948,6 +1002,34 @@
     "SSH host fingerprint",
     "SSH主機指紋"
   ],
+  "已知主机": ["Known hosts", "已知主機"],
+  "搜索主机、类型、指纹或注释": ["Search hosts, types, fingerprints, or comments", "搜尋主機、類型、指紋或註解"],
+  "重新信任": ["Verify again", "重新信任"],
+  "选择所有匹配记录": ["Select all matching entries", "選取所有符合的記錄"],
+  "行": ["Line", "列"],
+  "主机模式": ["Host pattern", "主機模式"],
+  "标记 / 哈希": ["Marker / hash", "標記／雜湊"],
+  "密钥类型": ["Key type", "金鑰類型"],
+  "指纹": ["Fingerprint", "指紋"],
+  "注释": ["Comment", "註解"],
+  "选择第%d行主机记录": ["Select the host entry on line %d", "選取第%d列主機記錄"],
+  "查看主机指纹": ["View host fingerprint", "查看主機指紋"],
+  "暂时没有已知主机": ["No known hosts yet", "尚無已知主機"],
+  "没有匹配的主机记录": ["No matching host entries", "沒有符合的主機記錄"],
+  "已跳过%d条无法识别的记录": ["Skipped %d unreadable entries", "已略過%d筆無法辨識的記錄"],
+  "%d条主机信任记录": ["%d host trust entries", "%d筆主機信任記錄"],
+  "删除仅影响以后建立的连接。请核对所选记录。": ["Deleting these entries affects future connections. Check the selected entries.", "刪除僅影響之後建立的連線。請核對所選記錄。"],
+  "所选记录包含撤销规则，删除后该规则将失效。": ["The selection includes a revocation rule. Deleting the entry removes that rule.", "所選記錄包含撤銷規則，刪除後該規則將失效。"],
+  "核对具体地址的现有主机指纹": ["Verify host fingerprints for explicit addresses", "核對明確位址的主機指紋"],
+  "返回安全设置": ["Back to security settings", "返回安全設定"],
+  "已知主机记录已更改，请重新选择": ["Known hosts changed. Select the entries again.", "已知主機記錄已變更，請重新選取"],
+  "正在获取主机指纹…": ["Reading host fingerprints…", "正在讀取主機指紋…"],
+  "未获取到主机指纹": ["No host fingerprint received", "未收到主機指紋"],
+  "实际连接地址与所选主机不一致": ["The connected address differs from the selected host", "實際連線位址與所選主機不一致"],
+  "无法重新验证主机：%s": ["Could not reverify host: %s", "無法重新驗證主機：%s"],
+  "请核对服务器当前指纹，再确认是否替换所选记录。": ["Check the server fingerprints before confirming the change.", "請核對伺服器目前的指紋，再確認是否取代所選記錄。"],
+  "已保存：%s %s": ["Saved: %s %s", "已儲存：%s %s"],
+  "当前：%s %s": ["Current: %s %s", "目前：%s %s"],
   "SSH后台任务": [
     "SSH background tasks",
     "SSH背景工作"
@@ -1267,10 +1349,6 @@
   "从云端恢复": [
     "Restore from cloud",
     "從雲端恢復"
-  ],
-  "从密钥链移除文件引用？": [
-    "Remove this file reference from the keychain?",
-    "從鑰匙圈移除檔案參照？"
   ],
   "从文件导入": [
     "Import from file",
@@ -2260,10 +2338,6 @@
     "The key ID does not match",
     "金鑰編號不匹配"
   ],
-  "密钥链": [
-    "Keychain",
-    "金鑰鏈"
-  ],
   "对话「%s」": [
     "the conversation “%s”",
     "對話「%s」"
@@ -2599,6 +2673,34 @@
   "指令集": [
     "Command sets",
     "指令集"
+  ],
+  "指令类型": [
+    "Command type",
+    "指令類型"
+  ],
+  "Shell脚本": [
+    "Shell script",
+    "Shell指令碼"
+  ],
+  "导入Shell脚本": [
+    "Import Shell script",
+    "匯入Shell指令碼"
+  ],
+  "请选择.sh文件": [
+    "Choose a .sh file",
+    "請選擇.sh檔案"
+  ],
+  "请选择UTF-8编码的Shell脚本": [
+    "Choose a UTF-8 Shell script",
+    "請選擇UTF-8編碼的Shell指令碼"
+  ],
+  "脚本文件为空": [
+    "The script file is empty",
+    "指令碼檔案是空的"
+  ],
+  "脚本过长，无法在终端直接运行": [
+    "The script is too long to run directly in the terminal",
+    "指令碼太長，無法在終端機直接執行"
   ],
   "指令集「%s」": [
     "the command set “%s”",
@@ -4064,9 +4166,9 @@
     "Automatic sync",
     "自動同步"
   ],
-  "自动尝试密钥链和默认身份文件": [
-    "Try keychain and default identities",
-    "自動嘗試金鑰鏈和預設身份檔案"
+  "自动尝试已保存密钥和默认身份文件": [
+    "Try saved keys and default identity files",
+    "自動嘗試已儲存金鑰和預設身分檔案"
   ],
   "自动（SFTP / SCP）": [
     "Automatic (SFTP / SCP)",
@@ -4308,6 +4410,10 @@
     "Enter a name and a command",
     "請輸入名稱和命令"
   ],
+  "请输入名称和脚本": [
+    "Enter a name and a script",
+    "請輸入名稱和指令碼"
+  ],
   "请输入名称和模型ID": [
     "Enter a name and model ID",
     "請輸入名稱和模型ID"
@@ -4315,6 +4421,10 @@
   "请输入命令": [
     "Enter a command",
     "請輸入命令"
+  ],
+  "请输入脚本": [
+    "Enter a script",
+    "請輸入指令碼"
   ],
   "请输入完整的仓库路径": [
     "Enter the full repository path",
@@ -4580,6 +4690,38 @@
     "Running",
     "執行中"
   ],
+  "运行脚本": [
+    "Run script",
+    "執行指令碼"
+  ],
+  "脚本运行": ["Script run", "指令碼執行"],
+  "脚本通过 $1 读取文件夹路径": ["The script receives the folder path in $1", "指令碼透過 $1 取得資料夾路徑"],
+  "选择本地文件夹": ["Choose local folder", "選擇本機資料夾"],
+  "清除预选文件夹": ["Clear preselected folder", "清除預選資料夾"],
+  "远端接收目录": ["Remote destination folder", "遠端接收目錄"],
+  "相对路径以远端登录目录为准": ["Relative paths start in the remote login directory", "相對路徑以遠端登入目錄為準"],
+  "上传并运行": ["Upload and run", "上傳並執行"],
+  "上传进度": ["Upload progress", "上傳進度"],
+  "取消上传": ["Cancel upload", "取消上傳"],
+  "此会话不支持上传脚本文件夹": ["This session does not support script folder uploads", "此工作階段不支援上傳指令碼資料夾"],
+  "正在读取文件夹…": ["Reading folder…", "正在讀取資料夾…"],
+  "无法读取文件夹：%s": ["Could not read folder: %s", "無法讀取資料夾：%s"],
+  "%d 个文件 · %s": ["%d files · %s", "%d 個檔案 · %s"],
+  "正在上传文件夹…": ["Uploading folder…", "正在上傳資料夾…"],
+  "已取消上传，脚本未运行": ["Upload canceled. Script did not run.", "已取消上傳，指令碼未執行"],
+  "正在启动脚本…": ["Starting script…", "正在啟動指令碼…"],
+  "脚本运行中，请按输出提示输入": ["Script running. Respond to prompts in the output.", "指令碼執行中，請依輸出提示輸入"],
+  "脚本输入": ["Script input", "指令碼輸入"],
+  "输入密码": ["Enter password", "輸入密碼"],
+  "密码输入": ["Password mode", "密碼輸入"],
+  "停止脚本": ["Stop script", "停止指令碼"],
+  "脚本已停止": ["Script stopped", "指令碼已停止"],
+  "脚本执行成功": ["Script completed successfully", "指令碼執行成功"],
+  "脚本执行失败（退出码 %d）": ["Script failed (exit code %d)", "指令碼執行失敗（結束代碼%d）"],
+  "脚本执行失败：%s": ["Script failed: %s", "指令碼執行失敗：%s"],
+  "请先结束正在运行的脚本": ["Stop or finish the current script first", "請先結束正在執行的指令碼"],
+  "请在当前会话重新打开指令集": ["Reopen Command Set from the current session", "請在目前工作階段重新開啟指令集"],
+  "脚本支持本地终端、SSH、Mosh和ADB会话": ["Scripts support local terminal, SSH, Mosh, and ADB sessions", "指令碼支援本機終端機、SSH、Mosh與ADB工作階段"],
   "近30天": [
     "Last 30 days",
     "近30天"

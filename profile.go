@@ -265,12 +265,25 @@ func settingsPath() (string, error) {
 }
 
 func loadSettings() (Settings, error) {
-	var s Settings
-	path, err := settingsPath()
+	dir, err := dataDirectory()
 	if err != nil {
-		return s, err
+		return Settings{}, err
 	}
-	b, err := os.ReadFile(path)
+	lock, err := filelock.Acquire(filepath.Join(dir, ".library-write.lock"), filelock.Read)
+	if errors.Is(err, os.ErrNotExist) {
+		return Settings{}, nil
+	}
+	if err != nil {
+		return Settings{}, err
+	}
+	defer lock.Close()
+	return readSettings(dir)
+}
+
+// Callers hold the library lock while resolving script files from settings.
+func readSettings(dir string) (Settings, error) {
+	var s Settings
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if os.IsNotExist(err) {
 		return s, nil
 	}
@@ -279,6 +292,9 @@ func loadSettings() (Settings, error) {
 	}
 	if err = json.Unmarshal(b, &s); err != nil {
 		return s, fmt.Errorf("读取设置失败：%w", err)
+	}
+	if err = loadSnippetScripts(dir, s.Snippets); err != nil {
+		return s, err
 	}
 	s.normalizeWindowPresets()
 	s.normalizeHostGroups()
@@ -292,16 +308,15 @@ func loadSettings() (Settings, error) {
 	return s, nil
 }
 func saveSettings(s Settings) error {
-	return writeSettings(func() (Settings, error) { return s, nil })
+	return writeSettings(func(string) (Settings, error) { return s, nil })
 }
 
 // Read-modify-write operations run their update under the same lock as saves and restores.
-func writeSettings(update func() (Settings, error)) error {
-	path, err := settingsPath()
+func writeSettings(update func(string) (Settings, error)) error {
+	dir, err := dataDirectory()
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -313,21 +328,9 @@ func writeSettings(update func() (Settings, error)) error {
 	if err = finishRestore(dir); err != nil {
 		return err
 	}
-	s, err := update()
+	s, err := update(dir)
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".settings-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err = json.NewEncoder(f).Encode(s); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return commitSettings(dir, s)
 }

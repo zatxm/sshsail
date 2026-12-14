@@ -12,13 +12,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
+	"github.com/zatxm/sshsail/internal/filelock"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
-
-var trustFileMu sync.Mutex
 
 type hostKeys struct {
 	path    string
@@ -106,25 +104,20 @@ func (keys *hostKeys) save(address string, key ssh.PublicKey, replace bool) erro
 	if host == "" || strings.ContainsAny(host, " \t\r\n,*?!|") {
 		return errors.New("sshconn: invalid host in known-hosts record")
 	}
-	trustFileMu.Lock()
-	defer trustFileMu.Unlock()
-	original, err := os.ReadFile(keys.path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	data := original
-	if replace {
-		data = make([]byte, 0, len(original)+128)
-		for raw := range bytes.SplitAfterSeq(original, []byte{10}) {
-			data = append(data, withoutHost(raw, host, key.Type())...)
+	return editTrustFile(keys.path, func(original []byte) ([]byte, error) {
+		data := original
+		if replace {
+			data = make([]byte, 0, len(original)+128)
+			for raw := range bytes.SplitAfterSeq(original, []byte{10}) {
+				data = append(data, withoutHost(raw, host, key.Type())...)
+			}
 		}
-	}
-	entry := knownhosts.Line([]string{address}, key)
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		data = append(data, '\n')
-	}
-	data = append(data, entry...)
-	return replaceTrustFile(keys.path, append(data, '\n'))
+		if len(data) > 0 && data[len(data)-1] != '\n' {
+			data = append(data, '\n')
+		}
+		data = append(data, knownhosts.Line([]string{address}, key)...)
+		return append(data, '\n'), nil
+	})
 }
 
 // An entry may name several hosts sharing the key. Remove the exact address
@@ -208,36 +201,49 @@ func replaceTrustFile(path string, data []byte) error {
 // MergeTrustFile applies the changes between base and target to the current
 // file so a host accepted since the backup snapshot does not get lost.
 func MergeTrustFile(path, base, target string) error {
-	trustFileMu.Lock()
-	defer trustFileMu.Unlock()
+	return editTrustFile(path, func(data []byte) ([]byte, error) {
+		if string(data) == target {
+			return data, nil
+		}
+		if string(data) == base {
+			return []byte(target), nil
+		}
+		original := trustRecords(base)
+		desired := trustRecords(target)
+		var merged strings.Builder
+		present := make(map[string]bool)
+		for line := range bytes.SplitSeq(data, []byte{10}) {
+			row := string(line)
+			if row != "" && (!original[row] || desired[row]) {
+				merged.WriteString(row + "\n")
+				present[row] = true
+			}
+		}
+		for row := range strings.SplitSeq(target, "\n") {
+			if row != "" && !present[row] && !original[row] {
+				merged.WriteString(row + "\n")
+				present[row] = true
+			}
+		}
+		return []byte(merged.String()), nil
+	})
+}
+
+func editTrustFile(path string, edit func([]byte) ([]byte, error)) error {
+	lease, err := filelock.Acquire(path+".lock", filelock.Write)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if string(data) == target {
-		return nil
+	updated, err := edit(data)
+	if err != nil || bytes.Equal(updated, data) {
+		return err
 	}
-	if string(data) == base {
-		return replaceTrustFile(path, []byte(target))
-	}
-	original := trustRecords(base)
-	desired := trustRecords(target)
-	var merged strings.Builder
-	present := make(map[string]bool)
-	for line := range bytes.SplitSeq(data, []byte{10}) {
-		row := string(line)
-		if row != "" && (!original[row] || desired[row]) {
-			merged.WriteString(row + "\n")
-			present[row] = true
-		}
-	}
-	for row := range strings.SplitSeq(target, "\n") {
-		if row != "" && !present[row] && !original[row] {
-			merged.WriteString(row + "\n")
-			present[row] = true
-		}
-	}
-	return replaceTrustFile(path, []byte(merged.String()))
+	return replaceTrustFile(path, updated)
 }
 
 func trustRecords(text string) map[string]bool {

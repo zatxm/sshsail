@@ -18,6 +18,13 @@ func (a *workspace) updateAssistantEntries() {
 }
 
 func (a *workspace) assistant() {
+	if a.cfg.assistantAvailable() {
+		a.closeMonitor()
+	}
+
+	if a.cfg.assistantAvailable() && a.scriptPaneOpen {
+		a.setScriptPaneVisible(false)
+	}
 	if !a.cfg.assistantAvailable() || a.aiPaneOpen && a.aiPanePage == "chat" {
 		return
 	}
@@ -31,6 +38,7 @@ func (a *workspace) assistant() {
 }
 
 func (a *workspace) setAssistantPanel(page string, content *ui.Element) {
+	a.closeMonitor()
 	a.aiPaneOpen = true
 	a.aiPanePage = page
 	if page != "chat" {
@@ -44,7 +52,7 @@ func (a *workspace) setAssistantPanel(page string, content *ui.Element) {
 	a.closeChatHistory()
 	a.aiHistorySlot = ui.Box().Hidden(true)
 	layers := ui.Stack(ui.Row(rule(), content).Gap(0).Fill(), a.aiHistorySlot).AlignItems(ui.End).Fill()
-	a.aiPane.Children(layers).Hidden(false)
+	a.aiPane.Children(layers).Hidden(a.scriptPaneOpen)
 	a.refreshRail()
 }
 
@@ -84,7 +92,7 @@ func (a *workspace) layoutAssistant() {
 			a.panelContent.Width(w)
 		}
 	}
-	if !a.aiPaneOpen {
+	if !a.aiPaneOpen || a.scriptPaneOpen || a.monitor != nil && a.monitor.visible {
 		return
 	}
 	if width := a.aiRow.Bounds().W; width > 0 {
@@ -99,7 +107,7 @@ func (a *workspace) layoutAssistant() {
 }
 
 func (a *workspace) assistantPointer(e fego.Event) bool {
-	if !a.aiPaneOpen {
+	if !a.aiPaneOpen || a.scriptPaneOpen || a.monitor != nil && a.monitor.visible {
 		return false
 	}
 	switch e.Kind {

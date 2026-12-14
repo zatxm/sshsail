@@ -165,6 +165,7 @@ func (g *appGuard) switchLock(on bool) {
 }
 func (a *workspace) isLocked() bool { return a.guard != nil && a.guard.locked }
 func (a *workspace) blockWorkspace() {
+	a.syncMonitor()
 	a.setNotebookCursor("")
 	a.dismissNotice()
 	a.closeChatHistory()
@@ -244,6 +245,7 @@ func (a *workspace) blockWorkspace() {
 	a.w.Invalidate()
 }
 func (a *workspace) resumeWorkspace() {
+	a.syncMonitor()
 	if a.lockView != nil {
 		a.lockView.Close()
 		a.lockView = nil
@@ -323,8 +325,11 @@ func (a *workspace) securityPage() {
 		a.loginCard = ui.Box(a.sharedCredentials()).FillWidth()
 		lock, fitLock := a.lockSettings()
 		history, fitHistory := a.journalSettings()
+		known := a.tr("已知主机")
+		knownRow := settingsRow("certificate", known, glyph("right")).Label(known).OnClick(a.knownHostsPage)
 		a.featurePage("security", "安全", settingsSection(a.tr("应用锁"), settingsCard(lock)),
-			settingsSection(a.tr("登录凭证"), a.loginCard), settingsSection(a.tr("会话历史"), settingsCard(history)))
+			settingsSection(a.tr("登录凭证"), a.loginCard), settingsSection(a.tr("SSH主机信任记录"), settingsCard(knownRow)),
+			settingsSection(a.tr("会话历史"), settingsCard(history)))
 		a.preferences.pairLayouts = []func(){fitLock, fitHistory}
 	}
 }

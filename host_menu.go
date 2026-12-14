@@ -113,9 +113,9 @@ func (a *workspace) confirmRemoveHostPassword(p Profile) {
 
 func updateHosts(change func(*Settings) error) (Settings, error) {
 	var s Settings
-	err := writeSettings(func() (Settings, error) {
+	err := writeSettings(func(dir string) (Settings, error) {
 		var err error
-		s, err = loadSettings()
+		s, err = readSettings(dir)
 		if err == nil {
 			err = change(&s)
 		}

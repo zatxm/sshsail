@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -156,5 +158,41 @@ func TestSCPDirectoryView(t *testing.T) {
 	}
 	if _, err := r.Getwd(); !errors.Is(err, ErrChannelNoise) {
 		t.Fatalf("banner: %v", err)
+	}
+}
+
+func TestSCPEmptyDirectoryProbe(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("requires a Unix shell and filenames")
+	}
+	dir := t.TempDir()
+	r := NewSCP(func(command string) (scpclient.Channel, error) {
+		data, err := exec.CommandContext(t.Context(), "sh", "-c", command).Output()
+		if err != nil {
+			return nil, err
+		}
+		return &listingTranscript{Reader: bytes.NewReader(data)}, nil
+	}, nil).(*scpRemote)
+	defer r.Close()
+	if empty, err := r.directoryEmpty(dir); !empty || err != nil {
+		t.Fatalf("empty directory: %t, %v", empty, err)
+	}
+	for _, name := range []string{".hidden", "\n", "..entry"} {
+		item := filepath.Join(dir, name)
+		if err := os.WriteFile(item, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if empty, err := r.directoryEmpty(dir); empty || err != nil {
+			t.Fatalf("directory with %q: %t, %v", name, empty, err)
+		}
+		if err := os.Remove(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("missing", filepath.Join(dir, ".link")); err != nil {
+		t.Fatal(err)
+	}
+	if empty, err := r.directoryEmpty(dir); empty || err != nil {
+		t.Fatalf("directory with dangling link: %t, %v", empty, err)
 	}
 }

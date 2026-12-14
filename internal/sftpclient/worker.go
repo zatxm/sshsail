@@ -25,7 +25,12 @@ var (
 	ErrInterrupted           = errors.New("sftp: connection interrupted the transfer")
 )
 
-type ConflictError struct{ Path string }
+type ConflictError struct {
+	Path      string
+	directory fs.FileInfo
+}
+
+func (c *ConflictError) IsDirectory() bool { return c.directory != nil }
 
 func (c *ConflictError) Error() string { return fmt.Sprintf("%s: %s", ErrDestinationExists, c.Path) }
 func (*ConflictError) Unwrap() error   { return ErrDestinationExists }
@@ -119,6 +124,8 @@ type request struct {
 	id                         uint64
 	local, remote, destination string
 	recursive                  bool
+	requireDirectory           bool
+	rebuildDirectory           fs.FileInfo
 	policy                     ExistingPolicy
 	trusted, trustedTotal      int64
 	trustedModTime             time.Time

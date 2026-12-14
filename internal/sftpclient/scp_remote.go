@@ -153,6 +153,37 @@ func (r *scpRemote) ReadDir(dir string) ([]fs.FileInfo, error) {
 	return items, nil
 }
 
+// A parsed ls listing can omit unsupported file names. Probe on the host so
+// hidden entries, broken links and names containing newlines still count.
+func (r *scpRemote) directoryEmpty(name string) (bool, error) {
+	command, err := scpclient.Command(`sh -c '
+dir=$1
+[ -d "$dir" ] && [ ! -L "$dir" ] && [ -r "$dir" ] && [ -x "$dir" ] || exit 1
+for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+	if [ -e "$entry" ] || [ -L "$entry" ]; then
+		printf "nonempty\n"
+		exit
+	fi
+done
+printf "empty\n"
+' sh {}`, name)
+	if err != nil {
+		return false, err
+	}
+	data, err := r.client.Run(command, 32)
+	if err != nil {
+		return false, err
+	}
+	switch string(data) {
+	case "empty\n":
+		return true, nil
+	case "nonempty\n":
+		return false, nil
+	default:
+		return false, ErrChannelNoise
+	}
+}
+
 func (r *scpRemote) lookup(name string, follow bool) (fs.FileInfo, error) {
 	it, err := r.client.Stat(name, follow)
 	if err != nil {

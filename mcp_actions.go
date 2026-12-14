@@ -250,7 +250,7 @@ func (a *workspace) reviewJob(target jobTarget, suggestion string, start func(st
 	commands := []string{""}
 	selected := 0
 	for _, s := range a.cfg.Snippets {
-		if s.Command == "" || !reviewable(s.Command, 8192, true) || strings.Contains(s.Command, "{{") {
+		if s.ShellScript || s.Command == "" || !reviewable(s.Command, 8192, true) || strings.Contains(s.Command, "{{") {
 			continue
 		}
 		names = append(names, s.Name)

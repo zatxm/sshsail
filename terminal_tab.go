@@ -270,6 +270,9 @@ func (t *terminalTab) connectNetwork(p Profile) {
 	}
 }
 func (t *terminalTab) finish(err error) {
+	if t.a.monitor != nil && t.a.monitor.owner == t {
+		t.a.closeMonitor()
+	}
 	t.hideCompletion()
 	if err == nil {
 		t.a.removeTab(t.tab)

@@ -229,6 +229,7 @@ func (n *notesView) openSessionNote(id string) {
 }
 
 func (a *workspace) showSessionNotePanel(content *ui.Element) {
+	a.closeMonitor()
 	n := a.notes
 	header := ui.Row().Gap(6).FillWidth()
 	if n.sessionDetail != nil || n.compact != nil {

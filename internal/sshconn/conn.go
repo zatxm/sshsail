@@ -257,6 +257,8 @@ type Config struct {
 	KnownHostsPath string
 	// TrustedFiles are additional read-only OpenSSH host-key databases.
 	TrustedFiles []string
+	// InspectHostKey returns the target's key before user authentication.
+	InspectHostKey bool
 	// IdentityFiles lists private keys to try. Nil means ~/.ssh/id_ed25519,
 	// id_ecdsa, and id_rsa when they exist; an empty slice disables defaults.
 	IdentityFiles []string
@@ -817,7 +819,8 @@ func (conn *Conn) handshake(endpoint Endpoint, role EndpointRole, socket net.Con
 
 	isTarget := role == EndpointTarget
 	policy := conn.config.authenticationFor(endpoint)
-	if policy.Methods&AuthKerberos != 0 && !KerberosAvailable {
+	inspect := isTarget && conn.config.InspectHostKey
+	if !inspect && policy.Methods&AuthKerberos != 0 && !KerberosAvailable {
 		_ = socket.Close()
 		return nil, "", errors.New("Kerberos authentication is not available in this build")
 	}
@@ -840,7 +843,16 @@ func (conn *Conn) handshake(endpoint Endpoint, role EndpointRole, socket net.Con
 		},
 	}
 	exchange := authExchange{conn: conn}
-	exchange.configure(endpoint, policy, &config)
+	if inspect {
+		config.HostKeyCallback = func(host string, remote net.Addr, key ssh.PublicKey) error {
+			if err := known.check(host, remote, key); !isHostKeyDecision(err) {
+				return err
+			}
+			return &ObservedHostKey{Address: host, Key: key}
+		}
+	} else {
+		exchange.configure(endpoint, policy, &config)
+	}
 
 	keepAlive := conn.keepAliveFor(endpoint)
 	tcp := (keepAlive.UseTCP || isTarget && conn.config.InteractiveOnly) &&

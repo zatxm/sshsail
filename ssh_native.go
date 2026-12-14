@@ -145,18 +145,30 @@ func sshAuthentication(p Profile) (sshconn.Authentication, error) {
 }
 
 func nativeSSHConnect(ctx context.Context, p Profile, interactive, test bool) (*sshconn.Conn, sshconn.Endpoint, error) {
-	p, err := loadCredentialProfile(p, !test)
-	if err != nil {
-		return nil, sshconn.Endpoint{}, err
+	return nativeSSHConnection(ctx, p, interactive, test, "")
+}
+
+func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool, inspectAddress string) (*sshconn.Conn, sshconn.Endpoint, error) {
+	inspect := inspectAddress != ""
+	if !inspect {
+		var err error
+		p, err = loadCredentialProfile(p, !test)
+		if err != nil {
+			return nil, sshconn.Endpoint{}, err
+		}
 	}
 	ep, trusted := sshEndpoint(ctx, p)
+	if inspect && !strings.EqualFold(inspectAddress, net.JoinHostPort(ep.Host, strconv.Itoa(int(ep.Port)))) {
+		return nil, ep, errors.New(connectionText(ctx, "实际连接地址与所选主机不一致"))
+	}
 	path, err := settingsPath()
 	if err != nil {
 		return nil, ep, err
 	}
 	notify := make(chan struct{}, 1)
 	cfg := sshconn.Config{Host: ep.Host, Port: ep.Port, User: ep.User, KnownHostsPath: filepath.Join(filepath.Dir(path), "known_hosts"), TrustedFiles: trusted,
-		DialTimeout: 12 * time.Second, PrimaryShell: interactive, NoProbes: true, InteractiveOnly: p.InteractiveOnly, Proxy: p.proxy(), Authentication: map[sshconn.Endpoint]sshconn.Authentication{}, Algorithms: map[string]sshconn.Algorithms{},
+		InspectHostKey: inspect,
+		DialTimeout:    12 * time.Second, PrimaryShell: interactive, NoProbes: true, InteractiveOnly: p.InteractiveOnly, Proxy: p.proxy(), Authentication: map[sshconn.Endpoint]sshconn.Authentication{}, Algorithms: map[string]sshconn.Algorithms{},
 		Notify: func() {
 			select {
 			case notify <- struct{}{}:
@@ -182,11 +194,13 @@ func nativeSSHConnect(ctx context.Context, p Profile, interactive, test bool) (*
 		cfg.TrustedFiles = append(cfg.TrustedFiles, files...)
 	}
 	for endpoint, profile := range profiles {
-		a, e := sshAuthentication(profile)
-		if e != nil {
-			return nil, ep, e
+		if !inspect || endpoint != ep {
+			a, e := sshAuthentication(profile)
+			if e != nil {
+				return nil, ep, e
+			}
+			cfg.Authentication[endpoint] = a
 		}
-		cfg.Authentication[endpoint] = a
 		switch profile.AlgorithmMode {
 		case "兼容":
 			cfg.Algorithms[net.JoinHostPort(endpoint.Host, strconv.Itoa(int(endpoint.Port)))] = sshconn.CompatibleAlgorithms()

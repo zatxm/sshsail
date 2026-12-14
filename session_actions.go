@@ -70,6 +70,9 @@ func (a *workspace) refreshActions() {
 		actions = append(actions, button("open-sftp", "SFTP", run))
 	}
 	actions = append(actions, button("notes", "笔记", a.openSessionNotes))
+	if t.canMonitor() {
+		actions = append(actions, button("host-monitor", "监控", a.toggleMonitor))
+	}
 	a.actions.Children(actions...).Hidden(false)
 }
 

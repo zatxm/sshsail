@@ -28,7 +28,7 @@ The interface starts in Simplified Chinese. To switch to English, click the sett
 3. Choose **Save and connect**. Next time, double-click the host to reconnect. On your first SSH connection, verify the server's host key fingerprint with its administrator.
 4. To transfer files, click **SFTP** at the bottom of an SSH session. The file browser opens in the control panel. Double-click a folder to open it, upload from the toolbar, or right-click a file to download it. For file-only access, create an FTP or SFTP host and double-click it to open its directory.
 
-You can also connect over Telnet, serial, Mosh, VNC, RDP, or ADB. Import or generate SSH private keys in the **Keychain**. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
+You can also connect over Telnet, serial, Mosh, VNC, RDP, or ADB. Import or generate SSH private keys in **Keys**, and open **Known hosts** directly from its header. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
 
 For Android connections, install Android SDK Platform-Tools. In an **ADB** host, detect an authorized device or enter its serial number or wireless debugging address and port. Install scrcpy to open screen mirroring when connecting.
 

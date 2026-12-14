@@ -57,6 +57,14 @@ type settingsTab struct {
 }
 
 type workspace struct {
+	monitorPane                                    *ui.Element
+	monitor                                        *monitorPanel
+	monitorWorker                                  *monitorWorker
+	monitorWidth                                   float32
+	monitorUnfocused                               bool
+	scriptPane                                     *ui.Element
+	scriptPanel                                    *scriptRunPanel
+	scriptPaneOpen, scriptPaneDrag                 bool
 	preferences                                    *settingsTab
 	toolbox                                        *toolboxTab
 	toolboxNav                                     *ui.Element
@@ -463,6 +471,11 @@ func (a *workspace) ResetPresenter() {
 	a.view.(interface{ ResetPresenter() }).ResetPresenter()
 }
 func (a *workspace) Event(e fego.Event) {
+	if e.Kind == fego.Focus {
+		a.monitorUnfocused = !e.Focused
+		a.syncMonitor()
+	}
+
 	if e.Kind == fego.Resize && a.w != nil {
 		a.captureWindowState()
 	}
@@ -537,6 +550,9 @@ func (a *workspace) Event(e fego.Event) {
 	if a.handleTitleEdit(e) || a.handleTabPointer(e) {
 		return
 	}
+	if a.monitorPointer(e) || !a.doc.OverlayOpen() && a.scriptPointer(e) {
+		return
+	}
 	if a.handleNoteResize(e) || a.handlePanelResize(e) {
 		return
 	}
@@ -568,7 +584,7 @@ func (a *workspace) Event(e fego.Event) {
 			r := button.Bounds()
 			return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
 		}
-		if inside(a.selectedSectionNav()) || a.aiPaneOpen && a.aiPanePage == "chat" && inside(a.aiNav) ||
+		if inside(a.selectedSectionNav()) || a.aiPaneOpen && !a.scriptPaneOpen && a.aiPanePage == "chat" && inside(a.aiNav) ||
 			a.settingsVisible() && inside(a.settingsNav) || a.page == "toolbox" && inside(a.toolboxNav) {
 			return
 		}
@@ -594,7 +610,7 @@ func (a *workspace) Event(e fego.Event) {
 		return
 	}
 	uiPointer := false
-	if a.uiTyping || a.update.progress.shown && a.update.progress.card.ContainsFocus() ||
+	if a.uiTyping || a.monitor != nil && a.monitor.visible && a.monitorPane.ContainsFocus() || a.scriptPaneOpen && a.scriptPane.ContainsFocus() || a.update.progress.shown && a.update.progress.card.ContainsFocus() ||
 		a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() {
 		switch e.Kind {
 		case fego.KeyDown, fego.KeyUp, fego.Text, fego.TextEdit, fego.TextSelection, fego.TextPreedit:
@@ -654,6 +670,8 @@ func (a *workspace) Close() {
 		a.notes.close()
 	}
 	a.closed = true
+	a.closeMonitor()
+	a.stopScriptRun()
 	for _, b := range a.fileViews {
 		a.closeFiles(b)
 	}
@@ -679,7 +697,7 @@ func (a *workspace) Close() {
 func (a *workspace) build() {
 	a.caretPeriod = cursorBlinkInterval
 	a.hostsNav = iconButton("hosts", a.tr("主机"), func() { a.toggleControlSection(hostSection) }).Size(36, 37)
-	a.keychainNav = iconButton("keychain", a.tr("密钥链"), func() { a.toggleControlSection(keySection) }).Size(36, 37)
+	a.keychainNav = iconButton("keychain", a.keysSectionLabel(), func() { a.toggleControlSection(keySection) }).Size(36, 37)
 	a.snippetsNav = iconButton("command-set", a.tr("指令集"), func() { a.toggleControlSection(snippetSection) }).Size(36, 37)
 	a.notesNav = iconButton("notes", a.tr("笔记"), func() { a.toggleControlSection(notesSection) }).Size(36, 37)
 	a.restartNav = iconButton("refresh", a.tr("重启应用"), a.confirmRestart).Size(36, 37)
@@ -706,7 +724,9 @@ func (a *workspace) build() {
 	a.completionLayer = ui.Box().Hidden(true)
 	sessions := ui.Stack(a.body, a.noteLayer, a.completionLayer).AlignItems(ui.End).Grow(1).FillHeight().Clip()
 	a.aiPane = ui.Column().Width(386).FillHeight().Hidden(true).Clip()
-	a.aiRow = ui.Row(sessions, a.aiPane).Gap(0).Grow(1).FillWidth().Clip()
+	a.scriptPane = ui.Column().Width(defaultSessionNoteWidth).FillHeight().Padding(12).Gap(8).Hidden(true).Clip()
+	a.monitorPane = ui.Box().Width(defaultMonitorWidth).FillHeight().Clip().Hidden(true)
+	a.aiRow = ui.Row(sessions, a.aiPane, a.scriptPane, a.monitorPane).Gap(0).Grow(1).FillWidth().Clip()
 	right := ui.Column(a.bar, ui.Separator(), a.aiRow, a.footer).Gap(0).Grow(1).FillHeight()
 	a.hostPanel = ui.Box().Width(0).FillHeight().Clip().Hidden(true)
 	content := ui.Row(a.rail, rule(), a.hostPanel, right).Gap(0).Fill()
@@ -759,6 +779,12 @@ func (a *workspace) applyTheme() {
 	a.rail.Background(theme.Sidebar)
 	a.footer.Background(theme.Sidebar)
 	a.noteLayer.Background(theme.Surface).Border(theme.Border)
+	a.scriptPane.Background(theme.Surface).Border(theme.Border)
+	a.monitorPane.Background(theme.Surface).Border(theme.Border)
+	if a.monitor != nil {
+		a.monitor.buildPage()
+	}
+
 	a.hostPanel.Background(theme.Sidebar)
 	a.refreshControlRows()
 	for _, tab := range a.tabs {
@@ -939,6 +965,10 @@ func (a *workspace) showPage(id string, e *ui.Element) {
 		}
 	}
 	a.page = id
+	a.syncMonitor()
+	if a.scriptPaneOpen && a.scriptPanel != nil {
+		a.scriptPanel.refreshReply()
+	}
 	a.showChrome(id != "" || a.active == nil || a.active.remote == nil || !a.hideBars)
 	if a.aiPaneContext != nil {
 		a.aiPaneContext()
@@ -1004,6 +1034,10 @@ func (a *workspace) problem(err error) {
 	}
 }
 func (a *workspace) release(t *tab) {
+	if a.monitor != nil && a.monitor.owner.tab == t {
+		a.closeMonitor()
+	}
+
 	a.endVisit(t, "已结束")
 	if t.remote != nil {
 		t.remote.close()
@@ -1098,6 +1132,7 @@ func (a *workspace) layoutTerminal() {
 		return
 	}
 	a.layoutAssistant()
+	a.layoutMonitor()
 	a.layoutNotebook()
 	a.layoutCompletion()
 	if p := a.toolbox; a.page == "toolbox" && p != nil && p.selected == toolboxPasswordTool && p.layoutPasswordOptions != nil {

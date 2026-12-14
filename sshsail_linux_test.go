@@ -148,6 +148,14 @@ func TestUnifiedDataDirectoryMigration(t *testing.T) {
 func fileWorkerFixture(t *testing.T) (*sftpclient.Worker, string) {
 	t.Helper()
 	root := t.TempDir()
+	c := newSFTPFixture(t, root)
+	w := sftpclient.NewWorker(func() (sftpclient.Remote, error) { return c, nil }, nil)
+	t.Cleanup(w.Close)
+	return w, root
+}
+
+func newSFTPFixture(t *testing.T, root string) sftpclient.Remote {
+	t.Helper()
 	clientSide, serverSide := net.Pipe()
 	server, err := sftp.NewServer(serverSide, sftp.WithServerWorkingDirectory(root))
 	if err != nil {
@@ -158,9 +166,8 @@ func fileWorkerFixture(t *testing.T) (*sftpclient.Worker, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := sftpclient.NewWorker(func() (sftpclient.Remote, error) { return sftpclient.FromClient(c), nil }, nil)
-	t.Cleanup(w.Close)
-	return w, root
+	t.Cleanup(func() { _ = c.Close() })
+	return sftpclient.FromClient(c)
 }
 
 func waitFileResult(t *testing.T, w *sftpclient.Worker) sftpclient.Result {

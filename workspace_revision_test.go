@@ -266,6 +266,12 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		Snippets:      []snippet{{Name: "Example", Command: "pwd", Group: "Examples"}},
 		SnippetGroups: []string{"Examples"},
 	}
+	scripts := []snippet{
+		{Name: "Example", Group: "Local", Command: "#!/bin/sh\nprintf 'local\\n'\n", ShellScript: true},
+		{Name: "Example", Group: "Remote", Command: "#!/bin/sh\nprintf 'remote\\n'\n", ShellScript: true, SelectFolder: true, LocalFolder: filepath.Join(t.TempDir(), "only-on-another-device")},
+	}
+	settings.Snippets = append(settings.Snippets, scripts...)
+	settings.SnippetGroups = append(settings.SnippetGroups, "Local", "Remote")
 	if err := saveSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -305,14 +311,23 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	}
 	scope.set("ai", false)
 	scope.set("mcp", false)
+	scope.set("commands", false)
 	skipped := scope.part(local, true)
 	for _, k := range []string{"ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
 		if skipped[k] != nil {
 			t.Fatalf("disabled backup section included %s", k)
 		}
 	}
+	for _, script := range scripts {
+		key := "shell-script/" + scriptBackupID(script)
+		var entry snippet
+		if json.Unmarshal(archive[key], &entry) != nil || entry != script || skipped[key] != nil {
+			t.Fatalf("script did not follow the command-set backup scope: %+v", entry)
+		}
+	}
 	scope.set("ai", true)
 	scope.set("mcp", true)
+	scope.set("commands", true)
 	var uploaded []byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -346,6 +361,17 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	restored, err := applyPortable(selected, current, true, scope)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, script := range settings.Snippets {
+		if !slices.Contains(restored.Snippets, script) {
+			t.Fatalf("restore lost command-set entry %q in %q", script.Name, script.Group)
+		}
+	}
+	for _, script := range scripts {
+		data, err := os.ReadFile(filepath.Join(runningDataDir, scriptsDirectory, scriptFilename(script.Command)))
+		if err != nil || string(data) != script.Command {
+			t.Fatalf("restore did not recreate the script file for %q: %v", script.Group, err)
+		}
 	}
 	secret, err := providerKey(restored.Providers[0])
 	if err != nil || secret != "fixture-api-key" || restored.Providers[0].KeyRef == keyRef {

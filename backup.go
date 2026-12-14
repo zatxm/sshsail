@@ -96,8 +96,30 @@ func unsealBackup(data []byte, pass string) (portableRecords, error) {
 	if err = json.Unmarshal(plain, &e); err != nil || e.Format != "sshsail/1" || e.Records == nil {
 		return nil, errors.New("无效的SshSail备份")
 	}
+	// Earlier builds archived scripts as commands. Normalize remote archives
+	// and sync baselines to the same keys as the current local records.
+	for key, record := range e.Records {
+		name, ok := strings.CutPrefix(key, "command/")
+		if !ok {
+			continue
+		}
+		var c snippet
+		if json.Unmarshal(record, &c) == nil && c.ShellScript && c.Name == name && name != "" {
+			scriptKey := "shell-script/" + scriptBackupID(c)
+			if existing, found := e.Records[scriptKey]; found && !bytes.Equal(existing, record) {
+				return nil, errors.New("备份包含重复的指令集脚本")
+			}
+			e.Records[scriptKey] = record
+			delete(e.Records, key)
+		}
+	}
 	return e.Records, nil
 }
+
+func scriptBackupID(c snippet) string {
+	return c.Name + "/" + shaText([]byte(c.Group))
+}
+
 func portable(s Settings, l noteLibrary, device bool) portableRecords {
 	r := portableRecords{}
 	put := func(kind, k string, v any) { r[kind+"/"+k], _ = json.Marshal(v) }
@@ -113,7 +135,11 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 		put("host-group", g, g)
 	}
 	for _, x := range s.Snippets {
-		put("command", x.Name, x)
+		if x.ShellScript {
+			put("shell-script", scriptBackupID(x), x)
+		} else {
+			put("command", x.Name, x)
+		}
 	}
 	for _, g := range s.SnippetGroups {
 		put("command-group", g, g)
@@ -202,6 +228,7 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 	s.Snippets = nil
 	s.HostGroups = nil
 	s.SnippetGroups = nil
+	snippets := make(map[[2]string]bool)
 	l.Notes = slices.DeleteFunc(slices.Clone(l.Notes), func(n libraryNote) bool { return n.Link == "" })
 	l.Images, l.Files = nil, nil
 	var folders []string
@@ -268,11 +295,19 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 				break
 			}
 			s.Hosts = append(s.Hosts, p)
-		case "command":
+		case "command", "shell-script":
 			var c snippet
-			if json.Unmarshal(v, &c) != nil || c.Name != id || c.Command == "" {
+			if json.Unmarshal(v, &c) != nil || c.Name == "" || c.Command == "" || c.ScriptFile != "" {
 				return s, l, bad
 			}
+			if kind == "command" && c.Name != id || kind == "shell-script" && (!c.ShellScript || scriptBackupID(c) != id) {
+				return s, l, bad
+			}
+			identity := [2]string{c.Group, c.Name}
+			if snippets[identity] {
+				return s, l, bad
+			}
+			snippets[identity] = true
 			s.Snippets = append(s.Snippets, c)
 		case "host-group", "command-group", "folder":
 			var g string
@@ -377,16 +412,17 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 	return s, l, nil
 }
 func loadPortable(device bool, opts ...backupScope) (portableRecords, error) {
-	s, e := loadSettings()
-	if e != nil {
-		return nil, e
-	}
 	dir, e := dataDirectory()
 	if e != nil {
 		return nil, e
 	}
 	lock, e := filelock.Acquire(filepath.Join(dir, ".library-write.lock"), filelock.Read)
 	if e != nil {
+		return nil, e
+	}
+	s, e := readSettings(dir)
+	if e != nil {
+		lock.Close()
 		return nil, e
 	}
 	l, e := loadNotebookBackup(filepath.Join(dir, notebookIndex))
@@ -463,17 +499,15 @@ func finishRestore(dir string) error {
 			n.Document = nil
 		}
 	}
-	for _, v := range []struct {
-		name string
-		data any
-	}{{notebookIndex, j.Notes}, {"settings.json", j.Settings}} {
-		b, e := json.Marshal(v.data)
-		if e != nil {
-			return e
-		}
-		if e = writeAtomic(filepath.Join(dir, v.name), bytes.NewReader(b)); e != nil {
-			return e
-		}
+	b, e := json.Marshal(j.Notes)
+	if e != nil {
+		return e
+	}
+	if e = writeAtomic(notes, bytes.NewReader(b)); e != nil {
+		return e
+	}
+	if e = commitSettings(dir, j.Settings); e != nil {
+		return e
 	}
 	if j.Trust != nil {
 		if e = sshconn.MergeTrustFile(filepath.Join(dir, "known_hosts"), j.Trust.Base, j.Trust.Target); e != nil {
@@ -508,7 +542,7 @@ func applyPortable(r, expected portableRecords, device bool, opts ...backupScope
 	if e = finishRestore(dir); e != nil {
 		return Settings{}, e
 	}
-	s, e := loadSettings()
+	s, e := readSettings(dir)
 	if e != nil {
 		return s, e
 	}

@@ -283,12 +283,12 @@ func (a *workspace) refreshControlRows() {
 		title    string
 		expanded bool
 	}{
-		{hostSection, "主机连接", !a.hostsCollapsed},
-		{keySection, "密钥链", a.keysExpanded},
-		{snippetSection, "指令集", a.snippetsExpanded},
-		{notesSection, "笔记", a.notesExpanded && a.notes != nil},
+		{hostSection, a.tr("主机连接"), !a.hostsCollapsed},
+		{keySection, a.keysSectionLabel(), a.keysExpanded},
+		{snippetSection, a.tr("指令集"), a.snippetsExpanded},
+		{notesSection, a.tr("笔记"), a.notesExpanded && a.notes != nil},
 	} {
-		rows = append(rows, controlRow{kind: section.kind, text: a.tr(section.title)})
+		rows = append(rows, controlRow{kind: section.kind, text: section.title})
 		if section.expanded {
 			rows = append(rows, controlRow{kind: sectionSearchRow, section: section.kind})
 			rows = a.sectionResults(rows, section.kind)
@@ -511,7 +511,8 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			if a.keysExpanded {
 				a.reloadControlKeys()
 			}
-		}, iconButton("plus", a.tr("添加密钥"), func() { a.keyForm(nil) }).Size(28, 30))
+		}, iconButton("open", a.tr("已知主机"), a.knownHostsPage).Size(28, 30),
+			iconButton("plus", a.tr("添加密钥"), func() { a.keyForm(nil) }).Size(28, 30))
 		return ui.Column(header).Gap(0).Padding(12, 0, 0, 0)
 	case snippetRow:
 		return a.buildSnippetRow(row)

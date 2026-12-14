@@ -1,0 +1,171 @@
+package hostmonitor
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+const firstFrame = `=basic
+cpu 100 0 20 500 10 0 0 0 50 0
+cpu0 100 0 20 500 10 0 0 0 50 0
+MemTotal: 64000 kB
+MemAvailable: 32000 kB
+net eth0: 4000 2000
+uptime 100
+load 0.01 0.03 0.07
+=diskio
+8:1 10 20
+=disk
+Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/sda1 1000 200 750 21% /
+/dev/sda2 1000 400 550 42% /name with spaces
+=mounts
+36 35 8:1 / / rw - ext4 /dev/sda1 rw
+37 36 8:2 / /name\040with\040spaces rw - ext4 /dev/sda2 rw
+=processes
+1 30 1 20 18 server ) name
+2 40 0 15 22 other
+=system
+6.8.0
+fixture
+65536
+"Test Linux"
+=end
+`
+const nextFrame = `=basic
+cpu 150 0 20 550 10 0 0 0 55 0
+cpu0 150 0 20 550 10 0 0 0 55 0
+MemTotal: 64000 kB
+MemAvailable: 32000 kB
+net eth0: 6000 2100
+uptime 102
+=diskio
+8:1 20 24
+=processes
+1 40 1 20 20 server ) name
+2 50 0 27 22 other
+=end
+`
+
+func TestMonitorSnapshotRates(t *testing.T) {
+	reader := newReader(strings.NewReader(firstFrame + nextFrame))
+	var c calculator
+	first, err := reader.sample()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := c.update(first, "hrdp")
+	next, err := reader.sample()
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := c.update(next, "rp")
+	if before.CPU != -1 || before.Network.Valid || after.CPU != 50 || after.Cores[0].Usage != 50 ||
+		after.Network.Read != 1000 || after.Network.Write != 50 || after.Disks[0].IO.Read != 2560 ||
+		after.Disks[1].Mount != "/name with spaces" {
+		t.Fatalf("bad rates or disk paths: %+v", after)
+	}
+	if after.Processes[0].CPU != 10 || after.Processes[0].RSS != 20*65536 || after.Processes[0].Name != "server ) name" ||
+		after.Processes[1].CPU != -1 || after.System.Name != "Test Linux" {
+		t.Fatalf("bad process rate, page size, or PID reuse: %+v", after.Processes)
+	}
+}
+
+func TestMonitorHardware(t *testing.T) {
+	extra := "=hardware\nprocessor\tAMD Ryzen Test\narch\tx86_64\nvendor\tFixture Brand\nmodel\tFixture Board\n" +
+		"disk-sectors\t1000000000\ndisk-sectors\t21289984\n=gpu\nFixture Graphics\n=end\n"
+	raw, err := newReader(strings.NewReader(strings.Replace(firstFrame, "=end\n", extra, 1))).sample()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := raw.System
+	if h.Processor != "AMD Ryzen Test" || h.Architecture != "x86_64" || h.Manufacturer != "Fixture Brand" || h.Model != "Fixture Board" ||
+		h.DiskCapacity != 1021289984*512 || strings.Join(h.GPU, ",") != "Fixture Graphics" {
+		t.Fatalf("incorrect hardware info: %+v", h)
+	}
+	if !strings.Contains(requestFor(Overview, true, true, false), "w") || strings.Contains(requestFor(Overview, false, true, false), "w") ||
+		strings.Contains(requestFor(Processes, true, true, false), "w") {
+		t.Fatal("hardware should be requested only on the first overview sample")
+	}
+}
+
+func TestMonitorMountedFilesystems(t *testing.T) {
+	raw, err := newReader(strings.NewReader(strings.Replace(firstFrame, "=mounts\n", `tmpfs 95744 712 95032 1% /run
+tmpfs 489000 0 489000 0% /dev/shm
+none 1024 0 1024 0% /run/credentials/systemd-resolved.service
+/dev/loop0 64 64 0 100% /snap/example/1
+tmpfs 95744 712 95032 1% /run
+proc 0 0 0 - /proc
+=mounts
+`, 1))).sample()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c calculator
+	snapshot := c.update(raw, "rd")
+	var paths []string
+	for _, d := range snapshot.Disks {
+		paths = append(paths, d.Mount)
+	}
+	want := "/|/dev/shm|/name with spaces|/run|/run/credentials/systemd-resolved.service|/snap/example/1"
+	if actual := strings.Join(paths, "|"); actual != want {
+		t.Fatalf("unexpected mounts: %s", actual)
+	}
+}
+
+func TestMonitorLocalStreamCancellation(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux procfs")
+	}
+	for _, tc := range []struct {
+		name      string
+		page      Page
+		listeners bool
+	}{
+		{"overview", Overview, false},
+		{"processes", Processes, false},
+		{"network", Network, true},
+		{"network with ports collapsed", Network, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+			defer cancel()
+			var snapshots []Snapshot
+			err := Collect(ctx, Local, tc.page, 120*time.Millisecond, tc.listeners, func(s Snapshot) {
+				snapshots = append(snapshots, s)
+				if len(snapshots) == 2 {
+					cancel()
+				}
+			})
+			if !errors.Is(err, context.Canceled) || len(snapshots) != 2 {
+				t.Fatalf("snapshots=%d, cancellation=%v", len(snapshots), err)
+			}
+			a, b := snapshots[0], snapshots[1]
+			if a.Memory.Total == 0 || len(a.Cores) == 0 || b.CPU < 0 || b.Uptime <= a.Uptime {
+				t.Fatal("local CPU or memory unavailable")
+			}
+			if (tc.page == Processes) != (len(b.Processes) > 0) || (!tc.listeners && (b.ListenersAvailable || len(b.Listeners) > 0)) {
+				t.Fatal("received metrics for an inactive panel section")
+			}
+			if tc.page == Processes && (len(b.Interfaces) != 0 || b.Load[0] != "") {
+				t.Fatal("the process page collected overview or network data")
+			}
+		})
+	}
+}
+
+func BenchmarkMonitorSnapshot(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		r := newReader(strings.NewReader(firstFrame + nextFrame))
+		var c calculator
+		s, _ := r.sample()
+		c.update(s, "hrdp")
+		s, _ = r.sample()
+		c.update(s, "rp")
+	}
+}

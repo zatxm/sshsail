@@ -168,7 +168,7 @@ func persistHostGroup(old, dest string, remove bool) (Settings, error) {
 	if err := finishRestore(dir); err != nil {
 		return Settings{}, err
 	}
-	s, err := loadSettings()
+	s, err := readSettings(dir)
 	if err != nil {
 		return s, err
 	}

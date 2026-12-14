@@ -47,7 +47,19 @@ func runTransferParts(count, parallel int64, run func(int64) error) error {
 const uploadFilesInFlight = 32
 
 func (w *Worker) uploadTree(r transferRemote, req request, gen uint64, tree transferTree) (int, int64, int64, error) {
-	if err := ensureRemoteRoot(r, req.remote, req.policy); err != nil {
+	if err := w.removeApprovedUploadDirectory(r, req, gen); err != nil {
+		return 0, 0, 0, err
+	}
+	var err error
+	if req.requireDirectory {
+		if !w.holdWhilePaused(gen, req.id) {
+			return 0, 0, 0, ErrCanceled
+		}
+		err = prepareUploadDirectory(r, req.remote, r.Mkdir, req.rebuildDirectory == nil)
+	} else {
+		err = ensureRemoteRoot(r, req.remote, req.policy)
+	}
+	if err != nil {
 		return 0, 0, 0, err
 	}
 	var folders [][]int
@@ -78,7 +90,12 @@ func (w *Worker) uploadTree(r transferRemote, req request, gen uint64, tree tran
 		})
 	}
 	for _, level := range folders {
-		if err := apply(level, uploadFilesInFlight, func(_ transferEntry, dst string) error { return ensureRemoteDirectory(r, dst) }); err != nil {
+		if err := apply(level, uploadFilesInFlight, func(_ transferEntry, dst string) error {
+			if req.requireDirectory {
+				return prepareDirectory(r.Lstat, r.Mkdir, dst, true)
+			}
+			return ensureRemoteDirectory(r, dst)
+		}); err != nil {
 			return 0, 0, 0, err
 		}
 	}
@@ -91,7 +108,7 @@ func (w *Worker) uploadTree(r transferRemote, req request, gen uint64, tree tran
 			return 0, 0, 0, err
 		}
 	}
-	err := apply(files, uploadFilesInFlight, func(entry transferEntry, dst string) error {
+	err = apply(files, uploadFilesInFlight, func(entry transferEntry, dst string) error {
 		_, _, err := w.uploadFile(r, entry.source, dst, entry.info, req.policy, gen, req.id, 0, &progress)
 		if err == nil {
 			progress.fileFinished()

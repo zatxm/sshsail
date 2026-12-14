@@ -210,10 +210,51 @@ func prepareDirectory(probe fileProbe, mkdir func(string) error, name string, ex
 		return fmt.Errorf("%w: %s", ErrSymbolicLink, name)
 	}
 	if exclusive || !info.IsDir() {
-		return &ConflictError{Path: name}
+		conflict := &ConflictError{Path: name}
+		if info.IsDir() {
+			conflict.directory = info
+		}
+		return conflict
 	}
 	return nil
 }
+func prepareUploadDirectory(r interface {
+	Remote
+	remoteLinker
+}, name string, mkdir func(string) error, allowEmpty bool) error {
+	err := prepareDirectory(r.Lstat, mkdir, name, true)
+	if !allowEmpty {
+		return err
+	}
+	conflict, ok := errors.AsType[*ConflictError](err)
+	if !ok || !conflict.IsDirectory() {
+		return err
+	}
+	var empty bool
+	var listErr error
+	if scp, ok := r.(*scpRemote); ok {
+		empty, listErr = scp.directoryEmpty(name)
+	} else {
+		var entries []fs.FileInfo
+		entries, listErr = r.ReadDir(name)
+		empty = len(entries) == 0
+	}
+	if listErr != nil {
+		return fmt.Errorf("sftp: check destination %s: %w", name, listErr)
+	}
+	if !empty {
+		return err
+	}
+	current, statErr := r.Lstat(name)
+	if statErr != nil {
+		return statErr
+	}
+	if !current.IsDir() || current.Mode() != conflict.directory.Mode() || !current.ModTime().Equal(conflict.directory.ModTime()) {
+		return err
+	}
+	return nil
+}
+
 func ensureRemoteRoot(r transferRemote, name string, p ExistingPolicy) error {
 	return prepareDirectory(r.Lstat, r.Mkdir, name, p == ExistingFail)
 }

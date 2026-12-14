@@ -262,9 +262,20 @@ func TestToolboxTabAndCopyPassword(t *testing.T) {
 	v := a.doc.Mount(h)
 	a.view = v
 	defer v.Close()
+	inputNode := func(label string) fego.AccessNode {
+		for _, node := range h.nodes {
+			if node.Role == "input" && node.Label == label {
+				return node
+			}
+		}
+		return fego.AccessNode{}
+	}
 	act := func(label, action, value string) {
 		t.Helper()
 		n := h.node(label)
+		if action == "setValue" {
+			n = inputNode(label)
+		}
 		if n.ID == 0 {
 			t.Fatalf("missing %q", label)
 		}
@@ -338,7 +349,7 @@ func TestToolboxTabAndCopyPassword(t *testing.T) {
 	}
 	act("工具", "select", strconv.Itoa(slices.Index(toolboxTools[:], "OpenSSL加解密")))
 	checkInline("算法", "密文格式", 0)
-	key := h.node("密钥")
+	key := inputNode("密钥")
 	iv := h.node("IV（16字节）").Bounds
 	eye := h.node("显示密钥").Bounds
 	groupIndex := slices.IndexFunc(h.nodes, func(n fego.AccessNode) bool { return n.ID == key.Parent })
@@ -365,7 +376,7 @@ func TestToolboxTabAndCopyPassword(t *testing.T) {
 	}
 	act("工具", "select", strconv.Itoa(slices.Index(toolboxTools[:], "Navicat")))
 	checkInline("Navicat密文", "解密", 10)
-	if h.node("密钥").ID != 0 || h.node("IV（16字节）").ID != 0 {
+	if inputNode("密钥").ID != 0 || inputNode("IV（16字节）").ID != 0 {
 		t.Fatal("Navicat should only require the ciphertext")
 	}
 	act("Navicat密文", "setValue", navicatFixtureHex)

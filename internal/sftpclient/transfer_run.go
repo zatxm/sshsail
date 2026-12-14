@@ -58,8 +58,11 @@ func (w *Worker) transferPath(server transferRemote, req request, gen uint64) (i
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	w.setTotals(req.id, tree.files, tree.bytes)
 	info := tree.entries[0].info
+	if req.requireDirectory && !info.IsDir() {
+		return 0, 0, 0, fs.ErrInvalid
+	}
+	w.setTotals(req.id, tree.files, tree.bytes)
 	if push && info.IsDir() {
 		return w.uploadTree(server, req, gen, tree)
 	}

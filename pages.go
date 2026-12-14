@@ -125,7 +125,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	var keyChoice *ui.Element
 	keySlot := ui.Box().FillWidth()
 	fillKeys = func(id string) {
-		labels := []string{a.tr("自动尝试密钥链和默认身份文件"), a.tr("指定身份文件…")}
+		labels := []string{a.tr("自动尝试已保存密钥和默认身份文件"), a.tr("指定身份文件…")}
 		choiceID = []string{"", "file"}
 		ks, err := identities()
 		if err != nil {

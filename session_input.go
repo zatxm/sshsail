@@ -8,7 +8,8 @@ import (
 
 func (a *workspace) sessionWantsTextInput() bool {
 	if a.active == nil || a.page != "" || a.doc.OverlayOpen() ||
-		a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() {
+		a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() ||
+		a.monitor != nil && a.monitor.visible && a.monitorPane.ContainsFocus() {
 		return false
 	}
 	if t := a.active.term; t != nil {

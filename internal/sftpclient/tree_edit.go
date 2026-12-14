@@ -164,6 +164,46 @@ func (t *treeEdit) visit(name string, mode fs.FileMode, depth int) error {
 	return t.apply(name, true)
 }
 
+// Check every parent before using the recursive remover. User approval is
+// tied to the displayed directory, including its observed mode and mtime.
+func (w *Worker) removeApprovedUploadDirectory(r Remote, req request, gen uint64) error {
+	if req.rebuildDirectory == nil {
+		return nil
+	}
+	name := path.Clean(req.remote)
+	if !path.IsAbs(name) || name == "/" || w.stopped(gen, req.id) {
+		return fs.ErrInvalid
+	}
+	stat, ok := r.(remoteLinker)
+	if !ok {
+		return ErrUnsupported
+	}
+	for dir := path.Dir(name); dir != "/"; dir = path.Dir(dir) {
+		info, err := stat.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrPathTraversal, dir)
+		}
+	}
+	info, err := stat.Lstat(name)
+	if IsPathNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode() != req.rebuildDirectory.Mode() || !info.ModTime().Equal(req.rebuildDirectory.ModTime()) {
+		return fmt.Errorf("sftp: destination directory changed: %s", name)
+	}
+	if _, ok := r.(remoteDirectoryRemover); !ok {
+		return ErrUnsupported
+	}
+	job := treeEdit{worker: w, remote: r, generation: gen, remove: true}
+	return job.visit(name, info.Mode(), 0)
+}
+
 func (w *Worker) removeDirectory(r Remote, name string, force bool, gen uint64) (int, error) {
 	if name == "" {
 		return 0, fs.ErrInvalid

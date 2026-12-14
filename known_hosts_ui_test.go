@@ -1,0 +1,122 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/zatxm/fego/v26"
+	"github.com/zatxm/fego/v26/ui"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+func TestKeysHeaderOpensKnownHosts(t *testing.T) {
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = old })
+	for _, tc := range []struct{ language, keys, knownHosts string }{
+		{"zh-CN", "密钥", "已知主机"},
+		{"zh-TW", "金鑰", "已知主機"},
+		{"en", "Keys", "Known hosts"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			a := &workspace{cfg: Settings{Language: tc.language}, hostPanelOpen: true}
+			a.build()
+			a.buildControlPanel()
+			a.hostPanel.Width(minPanelWidth).Hidden(false)
+			host := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: 900, Scale: 1}}
+			view := a.doc.Mount(host)
+			defer view.Close()
+			view.Event(fego.Event{Kind: fego.Paint})
+			button, add := host.node(tc.knownHosts), host.node(a.tr("添加密钥"))
+			if button.ID == 0 || add.ID == 0 || button.Bounds.Min.Y != add.Bounds.Min.Y || button.Bounds.Max.X > add.Bounds.Min.X {
+				t.Fatalf("known hosts link is missing or outside the key header: %v, %v", button.Bounds, add.Bounds)
+			}
+			labels := 0
+			for _, node := range host.nodes {
+				if node.Role == "group" && node.Label == tc.keys {
+					labels++
+				}
+			}
+			if labels != 2 {
+				t.Fatalf("expected the navigation and header both to read %q, found %d", tc.keys, labels)
+			}
+			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: button.ID, Action: "press"})
+			view.Event(fego.Event{Kind: fego.Paint})
+			heading := slices.ContainsFunc(host.nodes, func(node fego.AccessNode) bool {
+				return node.Role == "text" && node.Label == tc.knownHosts
+			})
+			if a.page != "known-hosts" || !heading || a.keysExpanded {
+				t.Fatal("the key header link did not open the known hosts page directly")
+			}
+		})
+	}
+}
+
+func TestKnownHostsPageFiltersAndDeletesSelectedRow(t *testing.T) {
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = old })
+	public, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := knownhosts.Line([]string{"first.test:22"}, key) + " keep this\n"
+	remove := knownhosts.Line([]string{"second.test:2202"}, key) + " remove this\n"
+	file := filepath.Join(runningDataDir, "known_hosts")
+	if err := os.WriteFile(file, []byte(keep+remove), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := &workspace{guard: &appGuard{}}
+	a.build()
+	a.securityPage()
+	host := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: 900, Scale: 1}}
+	view := a.doc.Mount(host)
+	defer view.Close()
+	frame := func() { view.Event(fego.Event{Kind: fego.Paint}) }
+	act := func(label, role, verb, value string) {
+		t.Helper()
+		frame()
+		for _, node := range host.nodes {
+			if node.Label == label && (role == "" || role == node.Role) {
+				view.Event(fego.Event{Kind: fego.AccessAction, AccessID: node.ID, Action: verb, Text: value})
+				return
+			}
+		}
+		t.Fatalf("missing control %q", label)
+	}
+	act("已知主机", "group", "press", "")
+	frame()
+	if !host.node("重新信任").Disabled || !host.node("删除").Disabled || host.node("first.test").ID == 0 || host.node("[second.test]:2202").ID == 0 {
+		t.Fatal("known host table did not display both entries with disabled bulk actions")
+	}
+	act("搜索主机、类型、指纹或注释", "", "setValue", "remove this")
+	frame()
+	if host.node("first.test").ID != 0 || host.node("[second.test]:2202").ID == 0 {
+		t.Fatal("search by comment did not filter the trust entries")
+	}
+	before := host.node("[second.test]:2202").Bounds
+	act("选择第2行主机记录", "checkbox", "press", "")
+	frame()
+	if host.node("重新信任").Disabled || host.node("删除").Disabled {
+		t.Fatal("actions stayed disabled after selecting a concrete host")
+	}
+	if after := host.node("[second.test]:2202").Bounds; after != before || host.node("已选1条记录").ID != 0 {
+		t.Fatalf("selecting a row moved the table: %v -> %v", before, after)
+	}
+	act("删除", "button", "press", "")
+	act("确定", "button", "press", "")
+	frame()
+	got, err := os.ReadFile(file)
+	if err != nil || string(got) != keep || host.node("没有匹配的主机记录").ID == 0 {
+		t.Fatalf("delete modified an unselected row or failed to refresh: %q, %v", got, err)
+	}
+}

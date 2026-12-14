@@ -2,6 +2,7 @@ package sftpclient
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,19 @@ import (
 	"path/filepath"
 	"slices"
 )
+
+// InspectUploadDirectory reports what the upload planner would send. The
+// worker plans the upload again after confirmation to validate the live tree.
+func InspectUploadDirectory(ctx context.Context, root string) (files int, bytes int64, err error) {
+	tree, err := localTransferSource().plan(root, true, func() bool { return ctx.Err() != nil })
+	if err != nil {
+		return 0, 0, err
+	}
+	if !tree.entries[0].info.IsDir() {
+		return 0, 0, fs.ErrInvalid
+	}
+	return tree.files, tree.bytes, nil
+}
 
 type transferEntry struct {
 	source, relative, link string

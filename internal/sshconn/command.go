@@ -214,3 +214,38 @@ func startExec(ctx context.Context, session *ssh.Session, command string) error 
 		return ctx.Err()
 	}
 }
+
+// RunCommandPipes exchanges data over a single non-interactive exec channel
+// on the authenticated connection. The callback returns when it has finished
+// using the streams. Cancellation closes only this exec channel.
+func (conn *Conn) RunCommandPipes(ctx context.Context, command string, exchange func(io.Writer, io.Reader) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	stop := context.AfterFunc(ctx, func() { _ = writer.CloseWithError(ctx.Err()) })
+	defer stop()
+	var input io.WriteCloser
+	var output io.Reader
+	return conn.execute(ctx, command, func(session *ssh.Session) error {
+		var err error
+		if input, err = session.StdinPipe(); err != nil {
+			return err
+		}
+		output, err = session.StdoutPipe()
+		return err
+	}, func() (bool, error) {
+		// The peer may delay replying to channel close. Closing the local pipe
+		// wakes the exchange without waiting for that SSH acknowledgement.
+		go func() {
+			_, err := io.Copy(writer, output)
+			_ = writer.CloseWithError(err)
+		}()
+		if err := exchange(input, reader); err != nil {
+			return true, err
+		}
+		return false, input.Close()
+	})
+}

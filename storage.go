@@ -143,7 +143,7 @@ func importData(src, dst string) error {
 			return err
 		}
 	}
-	for _, name := range []string{"keys", "identities", notebookPages, notebookImages, notebookFiles} {
+	for _, name := range []string{"keys", "identities", notebookPages, notebookImages, notebookFiles, scriptsDirectory} {
 		source := filepath.Join(src, name)
 		entries, err := os.ReadDir(source)
 		if errors.Is(err, os.ErrNotExist) {

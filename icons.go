@@ -396,6 +396,10 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			}
 		case "star":
 			path(10, 2, 12.5, 7, 18, 8, 14, 12, 15, 17, 10, 14.5, 5, 17, 6, 12, 2, 8, 7.5, 7, 10, 2)
+		case "host-monitor":
+			arc(10, 11, 7, 155, 385)
+			line(10, 11, 13, 7)
+			circle(10, 11, 1.15, ink)
 		case "pause":
 			line(7, 4, 7, 16)
 			line(13, 4, 13, 16)

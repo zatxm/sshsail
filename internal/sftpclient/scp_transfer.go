@@ -227,23 +227,45 @@ func (w *Worker) scpUpload(r *scpRemote, req request, gen uint64) (int, int64, i
 		return 0, 0, 0, err
 	}
 	files, bytes := tree.files, tree.bytes
-	w.setTotals(req.id, files, bytes)
 	root := tree.entries[0].info
-	dst, err := r.Lstat(target)
-	switch {
-	case err == nil:
-		if dst.Mode()&fs.ModeSymlink != 0 {
-			return 0, 0, 0, fmt.Errorf("%w: %s", ErrSymbolicLink, target)
-		}
-		if dst.IsDir() != root.IsDir() || req.policy == ExistingFail {
-			return 0, 0, 0, &ConflictError{Path: target}
-		}
-		if req.policy == ExistingSkip {
-			w.setProgress(req.id, files, bytes, bytes)
-			return files, bytes, bytes, nil
-		}
-	case !errors.Is(err, fs.ErrNotExist):
+	if req.requireDirectory && !root.IsDir() {
+		return 0, 0, 0, fs.ErrInvalid
+	}
+	w.setTotals(req.id, files, bytes)
+	if err := w.removeApprovedUploadDirectory(r, req, gen); err != nil {
 		return 0, 0, 0, err
+	}
+	if req.requireDirectory {
+		if !w.holdWhilePaused(gen, req.id) {
+			return 0, 0, 0, ErrCanceled
+		}
+		mkdir := func(name string) error {
+			return creationError(r, name, r.change("mkdir -- {}", name))
+		}
+		if err := prepareUploadDirectory(r, target, mkdir, req.rebuildDirectory == nil); err != nil {
+			return 0, 0, 0, err
+		}
+	} else {
+		dst, err := r.Lstat(target)
+		switch {
+		case err == nil:
+			if dst.Mode()&fs.ModeSymlink != 0 {
+				return 0, 0, 0, fmt.Errorf("%w: %s", ErrSymbolicLink, target)
+			}
+			if dst.IsDir() != root.IsDir() || req.policy == ExistingFail {
+				conflict := &ConflictError{Path: target}
+				if dst.IsDir() {
+					conflict.directory = dst
+				}
+				return 0, 0, 0, conflict
+			}
+			if req.policy == ExistingSkip {
+				w.setProgress(req.id, files, bytes, bytes)
+				return files, bytes, bytes, nil
+			}
+		case !errors.Is(err, fs.ErrNotExist):
+			return 0, 0, 0, err
+		}
 	}
 	job := scpJob{worker: w, req: req, generation: gen}
 	keepTime := w.preserveTimes()

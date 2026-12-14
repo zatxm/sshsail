@@ -69,17 +69,26 @@ func (a *workspace) trOptions(options []string) []string {
 	return out
 }
 
+func (a *workspace) keysSectionLabel() string {
+	if a.cfg.language() == "en" {
+		return "Keys"
+	}
+	return a.tr("密钥")
+}
+
 func (a *workspace) relabelNavigation() {
 	for _, item := range []struct {
 		element *ui.Element
 		label   string
 	}{
-		{a.hostsNav, "主机"}, {a.keychainNav, "密钥链"}, {a.snippetsNav, "指令集"}, {a.notesNav, "笔记"}, {a.restartNav, "重启应用"}, {a.lockNav, "锁定工作区"}, {a.aiNav, "AI"}, {a.settingsNav, "设置"},
+		{a.hostsNav, "主机"}, {a.snippetsNav, "指令集"}, {a.notesNav, "笔记"}, {a.restartNav, "重启应用"}, {a.lockNav, "锁定工作区"}, {a.aiNav, "AI"}, {a.settingsNav, "设置"},
 		{a.toolboxNav, "工具箱"},
 	} {
 		label := a.tr(item.label)
 		item.element.Label(label).Tooltip(label)
 	}
+	keys := a.keysSectionLabel()
+	a.keychainNav.Label(keys).Tooltip(keys)
 	if p := a.toolbox; p != nil {
 		p.content = nil
 		clear(p.panels[:])

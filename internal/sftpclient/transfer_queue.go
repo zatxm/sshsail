@@ -90,6 +90,22 @@ func (w *Worker) QueueUpload(local, remote string, directory bool, policy Existi
 	return w.enqueueTransfer(request{operation: OperationUpload, remote: remote, local: local, policy: policy, recursive: directory})
 }
 
+// QueueUploadNewOrEmptyDirectory accepts a missing or empty destination and
+// returns a conflict when the destination already contains entries.
+func (w *Worker) QueueUploadNewOrEmptyDirectory(local, remote string) (uint64, bool) {
+	return w.enqueueTransfer(request{operation: OperationUpload, remote: remote, local: local, policy: ExistingFail, recursive: true, requireDirectory: true})
+}
+
+// QueueRebuildUploadDirectory replaces the directory identified by a confirmed
+// conflict. The worker checks the path again before deleting any contents.
+func (w *Worker) QueueRebuildUploadDirectory(local, remote string, conflict *ConflictError) (uint64, bool) {
+	if conflict == nil || !conflict.IsDirectory() {
+		return 0, false
+	}
+	return w.enqueueTransfer(request{operation: OperationUpload, remote: remote, local: local, policy: ExistingFail,
+		recursive: true, requireDirectory: true, rebuildDirectory: conflict.directory})
+}
+
 func (w *Worker) QueueDownload(remote, local string, directory bool, policy ExistingPolicy) (uint64, bool) {
 	return w.enqueueTransfer(request{operation: OperationDownload, remote: remote, local: local, policy: policy, recursive: directory})
 }
