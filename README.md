@@ -4,6 +4,8 @@
 
 SshSail 是一款非常轻量的桌面终端，Ubuntu 的 amd64 安装包约 7 MiB。你可以在同一个窗口切换本地终端和远程会话、传输文件、操作远程桌面，也可以边操作边记录笔记。
 
+[LINUX DO 社区](https://linux.do)
+
 ## 下载与安装
 
 下载与你的系统和处理器匹配的安装包。Intel 或 AMD 电脑一般选 `amd64` 或 `x86_64`，ARM 电脑选 `arm64` 或 `aarch64`。Mac 可在「关于本机」查看芯片，Apple M 系列选 `arm64`，Intel 选 `amd64`。[下载 SshSail](https://github.com/zatxm/sshsail/releases/latest)

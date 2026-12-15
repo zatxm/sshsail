@@ -4,6 +4,8 @@
 
 SshSail is a very lightweight desktop terminal. The Ubuntu amd64 installer is about 7 MiB. Switch between local terminals and remote sessions, transfer files, use remote desktops, and take notes without leaving the window.
 
+[LINUX DO community](https://linux.do)
+
 ## Download and install
 
 Choose a package for your system and processor. Most Intel and AMD computers use `amd64` or `x86_64`. ARM computers use `arm64` or `aarch64`. On a Mac, check **About This Mac** and choose `arm64` for Apple silicon or `amd64` for Intel. [Download SshSail](https://github.com/zatxm/sshsail/releases/latest)
