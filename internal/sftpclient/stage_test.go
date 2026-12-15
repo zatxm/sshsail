@@ -30,7 +30,7 @@ func TestStagedReplacementRollback(t *testing.T) {
 		}
 	}
 	p := &stageRenamePeer{failOn: stage}
-	if err := commitRemote(p, stage, dst, true); err == nil {
+	if err := CommitRemote(p, stage, dst, true); err == nil {
 		t.Fatal("expected commit failure")
 	}
 	assertContent := func(name, want string) {
@@ -43,7 +43,7 @@ func TestStagedReplacementRollback(t *testing.T) {
 	assertContent(dst, "original")
 	assertContent(stage, "replacement")
 	p.failOn = ""
-	if err := commitRemote(p, stage, dst, true); err != nil {
+	if err := CommitRemote(p, stage, dst, true); err != nil {
 		t.Fatal(err)
 	}
 	assertContent(dst, "replacement")

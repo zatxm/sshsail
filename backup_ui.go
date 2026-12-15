@@ -22,6 +22,14 @@ type syncConnectionTest struct {
 	err    error
 }
 
+func (a *workspace) syncTestContext(ctx context.Context, p syncPrefs) context.Context {
+	if p.isFileServer() {
+		ctx = context.WithValue(ctx, promptWorkspace{}, a)
+		ctx = context.WithValue(ctx, sshAllowTestTrust{}, true)
+	}
+	return ctx
+}
+
 func testSyncTarget(ctx context.Context, p syncPrefs, entered string) error {
 	credential, err := p.credential(entered)
 	if err != nil {
@@ -612,8 +620,9 @@ func (a *workspace) testSync(p syncPrefs) {
 	probe := &syncConnectionTest{target: p}
 	a.syncTests[p.ID] = probe
 	a.refreshBackupPage()
+	ctx := a.syncTestContext(a.connectionContext(), p)
 	go func() {
-		err := testSyncTarget(a.ctx, p, "")
+		err := testSyncTarget(ctx, p, "")
 		a.post(func() {
 			if a.syncTests[p.ID] != probe {
 				return

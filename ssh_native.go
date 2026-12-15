@@ -20,6 +20,9 @@ import (
 	"github.com/zatxm/sshsail/internal/x11fwd"
 )
 
+type sshAllowTestTrust struct{}
+type sshSavedOTP struct{}
+
 func (p Profile) nativeSSH() bool {
 	return p.authMethod() != "openssh" && !(p.authMethod() == "gssapi" && !sshconn.KerberosAvailable)
 }
@@ -248,7 +251,7 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 				return nil, ep, errors.New("SSH连接已关闭")
 			case sshconn.PhaseHostKeyPrompt:
 				k := st.HostKey
-				if test {
+				if test && ctx.Value(sshAllowTestTrust{}) != true {
 					return nil, ep, fmt.Errorf(connectionText(ctx, "尚未信任主机%s的指纹%s"), k.Address, k.Fingerprint)
 				}
 				message := k.Address + "\n" + k.Type + "  " + k.Fingerprint
@@ -288,11 +291,12 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 				var missing []int
 				var questions []sshconn.Question
 				for i, q := range st.Questions {
-					if profile.OTPRef != "" && otp.LooksLikeQuestion(q.Text) && !test {
+					passwordQuestion := q.Text == "" || strings.Contains(strings.ToLower(q.Text), "password") || strings.Contains(q.Text, "密码")
+					if profile.OTPRef != "" && otp.LooksLikeQuestion(q.Text) && (!test || ctx.Value(sshSavedOTP{}) == true) {
 						answers[i], err = hostOTP(ctx, profile.OTPRef)
-					} else if profile.trialPassword != "" && test && st.Attempt <= 1 && (q.Text == "" || strings.Contains(strings.ToLower(q.Text), "password")) {
+					} else if profile.trialPassword != "" && test && st.Attempt <= 1 && passwordQuestion {
 						answers[i] = profile.trialPassword
-					} else if profile.Secret != "" && st.Attempt <= 1 && (q.Text == "" || strings.Contains(strings.ToLower(q.Text), "password") || strings.Contains(q.Text, "密码")) {
+					} else if profile.Secret != "" && st.Attempt <= 1 && passwordQuestion {
 						answers[i], err = keyring.Get(credentialsService, "password-"+profile.Secret)
 					} else {
 						err = keyring.ErrNotFound

@@ -95,7 +95,7 @@ func (a *workspace) snippetForm(idx int, old snippet) {
 		title = a.tr("编辑指令集")
 	}
 	name := ui.TextInput(old.Name).FloatingLabel(a.tr("名称")).FillWidth()
-	groups, selected := a.snippetGroupPicker(a.tr("分组"), a.cfg.SnippetGroups, old.Group)
+	groups, selected := a.snippetGroupPicker(a.tr("目录"), a.cfg.SnippetGroups, old.Group)
 	kindIndex := 0
 	if old.ShellScript {
 		kindIndex = 1
@@ -198,7 +198,7 @@ func (a *workspace) snippetForm(idx int, old snippet) {
 		s := a.cfg
 		for i, v := range s.Snippets {
 			if i != idx && v.Group == group && v.Name == c.Name {
-				msg.SetText(a.tr("分组内已存在同名命令"))
+				msg.SetText(a.tr("目录内已存在同名命令"))
 				return
 			}
 		}

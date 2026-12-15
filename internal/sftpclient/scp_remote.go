@@ -237,6 +237,16 @@ func (r *scpRemote) Rename(oldName, newName string) error {
 	return r.change("sh -c 'if [ -e \"$2\" ] || [ -L \"$2\" ]; then echo \"File exists\" >&2; exit 1; fi; mv -n -- \"$1\" \"$2\" && [ ! -e \"$1\" ] && [ ! -L \"$1\" ]' sh {} {}", oldName, newName)
 }
 
+func (r *scpRemote) MkdirExclusive(name string) error { return r.change("mkdir -- {}", name) }
+
+func (r *scpRemote) PosixRename(from, to string) error { return r.change("mv -f -- {} {}", from, to) }
+
+func (r *scpRemote) WriteFile(name string, contents io.Reader, size int64) error {
+	return r.client.Upload(path.Dir(name), false, func(out *scpclient.Sender) error {
+		return out.File(path.Base(name), 0600, time.Time{}, size, contents)
+	})
+}
+
 type previewSource struct {
 	io.Reader
 	close func()

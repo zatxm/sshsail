@@ -24,10 +24,10 @@ func groupLeaf(group string) string { return group[strings.LastIndexByte(group, 
 func childGroup(parent, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if !validLeaf(name) || strings.ContainsAny(name, "/\\\r\n") {
-		return "", errors.New("请输入有效的分组名称")
+		return "", errors.New("请输入有效的目录名称")
 	}
 	if folderDepth(parent) >= maxFolderLevels {
-		return "", errors.New("分组最多支持五级")
+		return "", errors.New("目录最多支持五级")
 	}
 	if parent == "" {
 		return name, nil
@@ -79,28 +79,28 @@ func (s Settings) canMoveGroup(old, parent string) bool {
 // old == "" creates a group. Deleting a subtree keeps its hosts at the parent.
 func (s *Settings) changeHostGroup(notes *noteLibrary, old, dest string, remove bool) error {
 	if !s.hasHostGroup(old) || !s.hasHostGroup(folderParent(dest)) {
-		return errors.New("分组已变更，请重新选择")
+		return errors.New("目录已变更，请重新选择")
 	}
 	if remove {
 		if old == "" {
-			return errors.New("请选择分组")
+			return errors.New("请选择目录")
 		}
 		dest = folderParent(old)
 	} else {
 		if dest == "" || !validNoteFolder(dest) {
-			return errors.New("请输入有效的分组名称")
+			return errors.New("请输入有效的目录名称")
 		}
 		if dest == old {
 			return nil
 		}
 		if s.hasHostGroup(dest) {
-			return errors.New("已存在同名分组")
+			return errors.New("已存在同名目录")
 		}
 		if old != "" && noteInFolder(dest, old) {
-			return errors.New("不能转移到自身或子分组")
+			return errors.New("不能移入自身或子目录")
 		}
 		if folderDepth(dest) > maxFolderLevels {
-			return errors.New("分组最多支持五级")
+			return errors.New("目录最多支持五级")
 		}
 	}
 	if old == "" {
@@ -116,7 +116,7 @@ func (s *Settings) changeHostGroup(notes *noteLibrary, old, dest string, remove 
 			}
 			group = dest + strings.TrimPrefix(group, old)
 			if folderDepth(group) > maxFolderLevels {
-				return errors.New("分组最多支持五级")
+				return errors.New("目录最多支持五级")
 			}
 		}
 		groups = append(groups, group)

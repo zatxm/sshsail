@@ -69,7 +69,7 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 				a.editHost(i)
 			}
 		}},
-		ui.MenuItem{Label: a.tr("移动分组"), Action: func() { a.moveHostToGroup(p) }},
+		ui.MenuItem{Label: a.tr("移动到目录"), Action: func() { a.moveHostToGroup(p) }},
 		ui.MenuItem{Label: a.tr("复制"), Action: func() { a.copiedHostName = p.Name }},
 		ui.MenuItem{Label: a.tr("移除已保存密码"), Disabled: busy || p.Secret == "" || p.Credential != "", Action: func() {
 			a.confirmRemoveHostPassword(p)
@@ -129,7 +129,7 @@ func (a *workspace) pasteHostItem(group string) ui.MenuItem {
 		updated, err := updateHosts(func(s *Settings) error {
 			i := s.hostIndex(a.copiedHostName)
 			if i < 0 || !s.hasHostGroup(group) {
-				return errors.New("主机或分组已变更，请重新选择")
+				return errors.New("主机或目录已变更，请重新选择")
 			}
 			p := s.Hosts[i]
 			base := a.trf("%s副本", p.Name)
@@ -156,8 +156,8 @@ func (a *workspace) hostGroupMenu(group string) []ui.MenuItem {
 	return []ui.MenuItem{
 		{Label: a.tr("修改"), Action: func() { a.groupNameDialog(group, folderParent(group)) }},
 		a.pasteHostItem(group),
-		{Label: a.tr("新增分组"), Disabled: folderDepth(group) >= maxFolderLevels, Action: func() { a.groupNameDialog("", group) }},
-		{Label: a.tr("转移分组"), Action: func() { a.moveGroupDialog(group) }},
+		{Label: a.tr("新建目录"), Disabled: folderDepth(group) >= maxFolderLevels, Action: func() { a.groupNameDialog("", group) }},
+		{Label: a.tr("移动目录"), Action: func() { a.moveGroupDialog(group) }},
 		{Label: a.tr("删除"), Action: func() { a.deleteHostGroup(group) }},
 	}
 }

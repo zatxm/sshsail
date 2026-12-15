@@ -17,7 +17,8 @@ import (
 	"github.com/zatxm/sshsail/internal/sftpclient"
 )
 
-func TestFTPHostAndFileQueue(t *testing.T) {
+func ftpTestHost(t *testing.T) (context.Context, Profile, string) {
+	t.Helper()
 	if err := exec.Command("python3", "-c", "from pyftpdlib.servers import FTPServer").Run(); err != nil {
 		t.Skip("requires pyftpdlib for a loopback server")
 	}
@@ -36,7 +37,7 @@ print(s.socket.getsockname()[1],flush=True)
 s.serve_forever()
 `
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, "python3", "-c", fixture, root)
 	stdout, e := cmd.StdoutPipe()
 	if e != nil {
@@ -45,7 +46,7 @@ s.serve_forever()
 	if e := cmd.Start(); e != nil {
 		t.Fatal(e)
 	}
-	defer func() { cancel(); cmd.Wait() }()
+	t.Cleanup(func() { cancel(); cmd.Wait() })
 	line, e := bufio.NewReader(stdout).ReadString('\n')
 	if e != nil {
 		t.Fatal(e)
@@ -55,6 +56,11 @@ s.serve_forever()
 		t.Fatal(e)
 	}
 	p := Profile{Name: "Files", Protocol: "FTP", Address: "127.0.0.1", Port: port, User: "test", trialPassword: "test-only"}
+	return ctx, p, root
+}
+
+func TestFTPHostAndFileQueue(t *testing.T) {
+	ctx, p, root := ftpTestHost(t)
 	if e := p.validate(); e != nil || !p.supportsFiles() || ports["FTP"] != 21 {
 		t.Fatal("invalid FTP host", e)
 	}

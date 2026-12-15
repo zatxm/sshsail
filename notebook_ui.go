@@ -224,7 +224,7 @@ func (n *notesView) chooseNotebookPage(id string) {
 			}
 		})
 	}
-	rename := ui.Row(title, action("file-link", "关联主机或分组", n.associate),
+	rename := ui.Row(title, action("file-link", "关联主机或目录", n.associate),
 		action("folder-move", "移动页面", n.moveNote), action("trash", "删除", n.remove)).Gap(5).FillWidth()
 	canvas.pageArea = window.page
 	window.page.Children(rename, canvas.content().Grow(1))

@@ -283,7 +283,7 @@ func (a *workspace) refreshControlRows() {
 		title    string
 		expanded bool
 	}{
-		{hostSection, a.tr("主机连接"), !a.hostsCollapsed},
+		{hostSection, a.tr("主机"), !a.hostsCollapsed},
 		{keySection, a.keysSectionLabel(), a.keysExpanded},
 		{snippetSection, a.tr("指令集"), a.snippetsExpanded},
 		{notesSection, a.tr("笔记"), a.notesExpanded && a.notes != nil},
@@ -491,14 +491,15 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			a.setFilesExpanded(false)
 			a.hostsCollapsed = !a.hostsCollapsed
 			a.refreshControlRows()
-		}, iconButton("folder-add", a.tr("新建分组"), func() { a.groupNameDialog("", "") }).Size(28, 30),
+		}, iconButton("open", a.tr("已知主机"), a.knownHostsPage).Size(28, 30),
+			iconButton("folder-add", a.tr("新建目录"), func() { a.groupNameDialog("", "") }).Size(28, 30),
 			iconButton("plus", a.tr("新增主机"), func() { a.newHost("") }).Size(28, 30), a.controlMenu(a.tr("主机更多操作"), func() []ui.MenuItem { return []ui.MenuItem{a.pasteHostItem("")} }))
 	case snippetSection:
 		header := a.controlSection(row.text, "command-set", a.snippetsExpanded, func() {
 			a.setFilesExpanded(false)
 			a.snippetsExpanded = !a.snippetsExpanded
 			a.refreshControlRows()
-		}, iconButton("folder-add", a.tr("新建分组"), func() { a.editSnippetGroup("") }).Size(28, 30),
+		}, iconButton("folder-add", a.tr("新建目录"), func() { a.editSnippetGroup("") }).Size(28, 30),
 			iconButton("plus", a.tr("新增指令集"), func() { a.snippetForm(-1, snippet{}) }).Size(28, 30))
 		return ui.Column(header).Gap(0).Padding(12, 0, 0, 0)
 	case fileKeyRow:
@@ -511,8 +512,7 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			if a.keysExpanded {
 				a.reloadControlKeys()
 			}
-		}, iconButton("open", a.tr("已知主机"), a.knownHostsPage).Size(28, 30),
-			iconButton("plus", a.tr("添加密钥"), func() { a.keyForm(nil) }).Size(28, 30))
+		}, iconButton("plus", a.tr("添加密钥"), func() { a.keyForm(nil) }).Size(28, 30))
 		return ui.Column(header).Gap(0).Padding(12, 0, 0, 0)
 	case snippetRow:
 		return a.buildSnippetRow(row)
@@ -534,7 +534,7 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			left += float32(min(8, folderDepth(row.text)-1) * 21)
 		}
 		label := ui.Row(disclosure, glyph("folder-item"), ui.Text(title).Bold().Grow(1).Clip()).
-			Grow(1).Height(controlRowHeight).Gap(5).Label(a.trf("分组%s", row.text)).Tooltip(row.text)
+			Grow(1).Height(controlRowHeight).Gap(5).Label(a.trf("目录%s", row.text)).Tooltip(row.text)
 		if row.canToggle {
 			label.OnClick(func() {
 				if expanded {
@@ -546,15 +546,15 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			})
 		}
 		if section == hostSection {
-			add := iconButton("plus", a.tr("在此分组新增主机"), func() { a.newHost(row.text) }).Size(26, 28)
+			add := iconButton("plus", a.tr("在此目录新增主机"), func() { a.newHost(row.text) }).Size(26, 28)
 			more := a.controlMenu(a.trf("%s的更多操作", row.text), func() []ui.MenuItem { return a.hostGroupMenu(row.text) })
 			return ui.Row(label, add, more).Height(controlRowHeight).Padding(0, 4, 0, left).Gap(5)
 		}
 		add := iconButton("plus", a.tr("新增指令集"), func() { a.snippetForm(-1, snippet{Group: row.text}) }).Size(26, 28)
-		edit := iconButton("edit", a.tr("编辑分组"), func() { a.editSnippetGroup(row.text) }).Tooltip("").Size(26, 28)
+		edit := iconButton("edit", a.tr("编辑目录"), func() { a.editSnippetGroup(row.text) }).Tooltip("").Size(26, 28)
 		remove := ui.Box().Size(26, 28)
 		if row.emptyGroup {
-			remove = iconButton("trash", a.tr("删除分组"), func() { a.deleteSnippetGroup(row.text) }).Size(26, 28)
+			remove = iconButton("trash", a.tr("删除目录"), func() { a.deleteSnippetGroup(row.text) }).Size(26, 28)
 		}
 		return ui.Row(label, add, edit, remove).Height(controlRowHeight).Padding(0, 4, 0, 5).Gap(5)
 	case hostRow:

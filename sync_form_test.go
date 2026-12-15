@@ -371,3 +371,76 @@ func TestRepositoryAndCloudSyncForms(t *testing.T) {
 		act("取消", "press", "")
 	}
 }
+
+func TestFileServerSyncForms(t *testing.T) {
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = old })
+	keyring.MockInit()
+	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
+	a.cfg.Hosts = []Profile{
+		{Name: "shell", Protocol: "SSH", Address: "shell.test", Port: 2200, User: "demo"},
+		{Name: "files", Protocol: "SFTP", Address: "sftp.test", Port: 23, User: "demo"},
+		{Name: "plain", Protocol: "FTP", Address: "ftp.test", Port: 21},
+	}
+	a.build()
+	a.backupPage()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1050, Height: 900, Scale: 1}}
+	view := a.doc.Mount(h)
+	defer view.Close()
+	paint := func() { view.Event(fego.Event{Kind: fego.Paint}) }
+	act := func(label, action, value string) {
+		t.Helper()
+		n := h.node(label)
+		if n.ID == 0 {
+			t.Fatalf("missing field %s", label)
+		}
+		view.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: action, Text: value})
+		paint()
+	}
+	for _, tc := range []struct {
+		kind, host, selection, port string
+	}{
+		{"SSH", "shell", "1", "22"},
+		{"SFTP", "files", "2", "22"},
+		{"FTP", "plain", "1", "21"},
+	} {
+		a.syncForm(syncPrefs{})
+		paint()
+		act("同步服务", "select", fmt.Sprint(slices.Index(syncKinds, tc.kind)))
+		if h.node("文件目录").Value != defaultDriveDirectory || h.node("文件名").Value != defaultDriveFile ||
+			h.node("端口").Value != tc.port || h.node("高级设置").ID != 0 || h.node("代理地址（可选）").ID != 0 {
+			t.Fatalf("unexpected defaults for %s", tc.kind)
+		}
+		act("选择主机", "select", tc.selection)
+		if h.node("主机地址").ID != 0 {
+			t.Fatalf("manual fields still displayed for %s", tc.kind)
+		}
+		act("备份密码", "setValue", "encryption-password")
+		act("保存", "press", "")
+		p := a.cfg.SyncServices[len(a.cfg.SyncServices)-1]
+		if p.Kind != tc.kind || p.Server.Name != tc.host || p.File != defaultDriveDirectory+"/"+defaultDriveFile || p.PassRef == "" || p.KeyRef != "" {
+			t.Fatalf("stored target: %+v", p)
+		}
+		a.syncForm(p)
+		paint()
+		if h.node("选择主机").Value != tc.host+" · "+tc.kind || h.node("主机地址").ID != 0 {
+			t.Fatalf("editing lost the selected %s host", tc.kind)
+		}
+		act("取消", "press", "")
+	}
+	a.syncForm(syncPrefs{})
+	paint()
+	act("同步服务", "select", fmt.Sprint(slices.Index(syncKinds, "SFTP")))
+	act("主机地址", "setValue", "manual.test")
+	act("用户名", "setValue", "demo")
+	act("密码", "setValue", "manual-login-password")
+	act("文件目录", "setValue", "Test/backup")
+	act("备份密码", "setValue", "encryption-password")
+	act("保存", "press", "")
+	p := a.cfg.SyncServices[len(a.cfg.SyncServices)-1]
+	password, err := p.credential("")
+	if p.Server.Address != "manual.test" || p.Server.Name != "" || p.File != "Test/backup/"+defaultDriveFile || err != nil || password != "manual-login-password" {
+		t.Fatalf("manual SFTP service was not saved: %+v, %v", p, err)
+	}
+}

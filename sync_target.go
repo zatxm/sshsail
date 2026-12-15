@@ -171,6 +171,13 @@ func (p *syncPrefs) buildObjectURL() error {
 }
 
 func (p syncPrefs) targetLabel() string {
+	if p.isFileServer() {
+		address := net.JoinHostPort(p.Server.Address, strconv.Itoa(p.Server.Port))
+		if p.Server.Name != "" {
+			address = p.Server.Name + " · " + address
+		}
+		return address + " · " + p.File
+	}
 	if p.Kind == baiduDrive {
 		if p.URL == "" {
 			return p.File

@@ -10,12 +10,12 @@ import (
 
 func (a *workspace) snippetGroupPicker(label string, groups []string, current string) (*ui.Element, func() (string, error)) {
 	labels := make([]string, 0, len(groups)+2)
-	labels = append(labels, a.tr("不分组"))
+	labels = append(labels, a.tr("根目录"))
 	labels = append(labels, groups...)
-	labels = append(labels, a.tr("新建分组…"))
+	labels = append(labels, a.tr("新建目录…"))
 	newIndex := len(labels) - 1
 	picker := ui.Select(labels, slices.Index(groups, strings.TrimSpace(current))+1)
-	name := ui.TextInput("").FloatingLabel(a.tr("新分组名称")).Hidden(true)
+	name := ui.TextInput("").FloatingLabel(a.tr("新目录名称")).Hidden(true)
 	picker.OnSelect(func(i int) { name.Hidden(i != newIndex) })
 	field := ui.Column(picker.FloatingLabel(label).FillWidth(), name.FillWidth()).Gap(10).FillWidth()
 	return field, func() (string, error) {
@@ -25,7 +25,7 @@ func (a *workspace) snippetGroupPicker(label string, groups []string, current st
 		case newIndex:
 			group := strings.TrimSpace(name.Text())
 			if group == "" {
-				return "", errors.New(a.tr("请输入分组名称"))
+				return "", errors.New(a.tr("请输入目录名称"))
 			}
 			return group, nil
 		default:
@@ -35,24 +35,24 @@ func (a *workspace) snippetGroupPicker(label string, groups []string, current st
 }
 
 func (a *workspace) editSnippetGroup(old string) {
-	title := "新建分组"
+	title := "新建目录"
 	if old != "" {
-		title = "编辑分组"
+		title = "编辑目录"
 	}
-	name := ui.TextInput(old).FloatingLabel(a.tr("分组名称")).FillWidth()
+	name := ui.TextInput(old).FloatingLabel(a.tr("目录名称")).FillWidth()
 	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	save := func() {
 		group := strings.TrimSpace(name.Text())
 		s := a.cfg
 		switch {
 		case group == "":
-			status.SetText(a.tr("请输入分组名称"))
+			status.SetText(a.tr("请输入目录名称"))
 			return
 		case group == old:
 			a.doc.CloseDialog()
 			return
 		case slices.Contains(s.SnippetGroups, group):
-			status.SetText(a.tr("已存在同名分组"))
+			status.SetText(a.tr("已存在同名目录"))
 			return
 		}
 		if old == "" {
@@ -60,7 +60,7 @@ func (a *workspace) editSnippetGroup(old string) {
 		} else {
 			i := slices.Index(s.SnippetGroups, old)
 			if i < 0 {
-				status.SetText(a.tr("分组已变更，请重新选择"))
+				status.SetText(a.tr("目录已变更，请重新选择"))
 				return
 			}
 			s.SnippetGroups = slices.Clone(s.SnippetGroups)
@@ -84,12 +84,12 @@ func (a *workspace) deleteSnippetGroup(group string) {
 	remove := func() {
 		s := a.cfg
 		if slices.ContainsFunc(s.Snippets, func(c snippet) bool { return c.Group == group }) {
-			status.SetText(a.tr("请先移出分组内的指令集"))
+			status.SetText(a.tr("请先移出目录内的指令集"))
 			return
 		}
 		i := slices.Index(s.SnippetGroups, group)
 		if i < 0 {
-			status.SetText(a.tr("分组已变更，请重新选择"))
+			status.SetText(a.tr("目录已变更，请重新选择"))
 			return
 		}
 		s.SnippetGroups = slices.Delete(slices.Clone(s.SnippetGroups), i, i+1)
@@ -97,11 +97,11 @@ func (a *workspace) deleteSnippetGroup(group string) {
 			delete(a.collapsedSnippets, group)
 		}
 	}
-	a.showDialog(a.deleteDialog(a.trf("指令集分组「%s」", group), status, a.deleteButton(remove)).Width(420), nil)
+	a.showDialog(a.deleteDialog(a.trf("指令集目录「%s」", group), status, a.deleteButton(remove)).Width(420), nil)
 }
 
 func (a *workspace) moveHostToGroup(p Profile) {
-	field, selectedGroup := a.hostGroupPicker(a.tr("目标分组"), p.Group)
+	field, selectedGroup := a.hostGroupPicker(a.tr("目标目录"), p.Group)
 	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	move := func() {
 		group, err := selectedGroup()
@@ -130,7 +130,7 @@ func (a *workspace) moveHostToGroup(p Profile) {
 		a.refreshControlRows()
 	}
 	body := ui.Column(ui.Text(p.Name).Bold(), field, status)
-	a.showDialog(ui.Dialog(a.tr("移动主机到分组"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("移动"), move)).Width(420), nil)
+	a.showDialog(ui.Dialog(a.tr("移动主机到目录"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("移动"), move)).Width(420), nil)
 }
 
 func (a *workspace) savePanelChange(s Settings, status *ui.Element) bool {
@@ -152,7 +152,7 @@ type hostGroupChoice struct {
 func (g hostGroupChoice) apply(s *Settings) error {
 	if !g.create {
 		if !s.hasHostGroup(g.path) {
-			return errors.New("分组已变更，请重新选择")
+			return errors.New("目录已变更，请重新选择")
 		}
 		return nil
 	}
@@ -162,8 +162,8 @@ func (g hostGroupChoice) apply(s *Settings) error {
 func (a *workspace) hostGroupPicker(label, current string) (*ui.Element, func() (hostGroupChoice, error)) {
 	groups := slices.Clone(a.cfg.HostGroups)
 	slices.Sort(groups)
-	labels := append([]string{a.tr("不分组")}, groups...)
-	labels = append(labels, a.tr("新建分组…"))
+	labels := append([]string{a.tr("根目录")}, groups...)
+	labels = append(labels, a.tr("新建目录…"))
 	pick := ui.Select(labels, slices.Index(groups, current)+1).FloatingLabel(label).FillWidth()
 
 	parents := []string{""}
@@ -173,9 +173,9 @@ func (a *workspace) hostGroupPicker(label, current string) (*ui.Element, func() 
 		}
 	}
 	parentLabels := slices.Clone(parents)
-	parentLabels[0] = a.tr("顶级")
-	parent := ui.Select(parentLabels, max(0, slices.Index(parents, current))).FloatingLabel(a.tr("上级分组")).FillWidth()
-	name := ui.TextInput("").FloatingLabel(a.tr("新分组名称")).FillWidth()
+	parentLabels[0] = a.tr("根目录")
+	parent := ui.Select(parentLabels, max(0, slices.Index(parents, current))).FloatingLabel(a.tr("上级目录")).FillWidth()
+	name := ui.TextInput("").FloatingLabel(a.tr("新目录名称")).FillWidth()
 	create := ui.Column(parent, name).Gap(10).FillWidth().Hidden(true)
 	newIndex := len(labels) - 1
 	pick.OnSelect(func(i int) { create.Hidden(i != newIndex) })
@@ -193,11 +193,11 @@ func (a *workspace) hostGroupPicker(label, current string) (*ui.Element, func() 
 }
 
 func (a *workspace) groupNameDialog(old, parent string) {
-	title, initial := "新增分组", ""
+	title, initial := "新建目录", ""
 	if old != "" {
-		title, initial = "编辑分组", groupLeaf(old)
+		title, initial = "编辑目录", groupLeaf(old)
 	}
-	name := ui.TextInput(initial).FloatingLabel(a.tr("分组名称")).FillWidth()
+	name := ui.TextInput(initial).FloatingLabel(a.tr("目录名称")).FillWidth()
 	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	save := func() {
 		dest, err := childGroup(parent, name.Text())
@@ -209,7 +209,7 @@ func (a *workspace) groupNameDialog(old, parent string) {
 	}
 	body := ui.Column().FillWidth()
 	if parent != "" {
-		body.Append(ui.Text(a.tr("上级分组") + " · " + parent).Muted())
+		body.Append(ui.Text(a.tr("上级目录") + " · " + parent).Muted())
 	}
 	body.Append(name.OnSubmit(save), msg)
 	a.showDialog(ui.Dialog(a.tr(title), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), save)).Width(420), nil)
@@ -222,16 +222,16 @@ func (a *workspace) moveGroupDialog(old string) {
 			paths = append(paths, parent)
 			label := parent
 			if label == "" {
-				label = a.tr("顶级")
+				label = a.tr("根目录")
 			}
 			labels = append(labels, label)
 		}
 	}
 	if len(paths) == 0 {
-		a.notice("没有可转移的目标分组")
+		a.notice("没有可用的目标目录")
 		return
 	}
-	pick := ui.Select(labels, 0).FloatingLabel(a.tr("上级分组")).FillWidth()
+	pick := ui.Select(labels, 0).FloatingLabel(a.tr("上级目录")).FillWidth()
 	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	move := func() {
 		dest, err := childGroup(paths[pick.Selected()], groupLeaf(old))
@@ -241,7 +241,7 @@ func (a *workspace) moveGroupDialog(old string) {
 		}
 		a.applyHostGroup(old, dest, false, msg)
 	}
-	a.showDialog(ui.Dialog(a.tr("转移分组"), ui.Column(ui.Text(old).Bold(), pick, msg), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("移动"), move)).Width(420), nil)
+	a.showDialog(ui.Dialog(a.tr("移动目录"), ui.Column(ui.Text(old).Bold(), pick, msg), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("移动"), move)).Width(420), nil)
 }
 
 func (a *workspace) deleteHostGroup(group string) {
@@ -259,18 +259,18 @@ func (a *workspace) deleteHostGroup(group string) {
 	}
 	lines := ui.Column()
 	if subgroups > 0 {
-		lines.Append(ui.Text(a.trf("此分组下的%d个子分组也会删除。", subgroups)))
+		lines.Append(ui.Text(a.trf("此目录下的%d个子目录也会删除。", subgroups)))
 	}
 	if count > 0 {
 		dest := folderParent(group)
 		if dest == "" {
-			dest = a.tr("不分组")
+			dest = a.tr("根目录")
 		}
-		lines.Append(ui.Text(a.trf("将把%d台主机移出此分组，放入「%s」。", count, dest)))
+		lines.Append(ui.Text(a.trf("此目录中的%d台主机会移到「%s」。", count, dest)))
 	}
 	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	lines.Append(msg)
-	a.showDialog(a.deleteDialog(a.trf("主机分组「%s」", group), lines,
+	a.showDialog(a.deleteDialog(a.trf("主机目录「%s」", group), lines,
 		a.deleteButton(func() { a.applyHostGroup(group, "", true, msg) })).Width(460), nil)
 }
 

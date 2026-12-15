@@ -186,7 +186,7 @@ func TestControlPanelNoteEditing(t *testing.T) {
 	}
 	view.Event(fego.Event{Kind: fego.KeyDown, Key: "z", Control: true})
 	frame()
-	for _, label := range []string{"置顶", "移动到文件夹", "关联主机或分组", "导出Markdown", "删除笔记", "标签", "编辑", "保存", "确定", "已保存", "待保存", "fixture"} {
+	for _, label := range []string{"置顶", "移动到文件夹", "关联主机或目录", "导出Markdown", "删除笔记", "标签", "编辑", "保存", "确定", "已保存", "待保存", "fixture"} {
 		if host.node(label).ID != 0 {
 			t.Fatal("duplicate editor action", label)
 		}

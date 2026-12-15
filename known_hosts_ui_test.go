@@ -14,14 +14,14 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-func TestKeysHeaderOpensKnownHosts(t *testing.T) {
+func TestHostsHeaderOpensKnownHosts(t *testing.T) {
 	old := runningDataDir
 	runningDataDir = t.TempDir()
 	t.Cleanup(func() { runningDataDir = old })
-	for _, tc := range []struct{ language, keys, knownHosts string }{
-		{"zh-CN", "密钥", "已知主机"},
-		{"zh-TW", "金鑰", "已知主機"},
-		{"en", "Keys", "Known hosts"},
+	for _, tc := range []struct{ language, hosts, knownHosts string }{
+		{"zh-CN", "主机", "已知主机"},
+		{"zh-TW", "主機", "已知主機"},
+		{"en", "Hosts", "Known hosts"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			a := &workspace{cfg: Settings{Language: tc.language}, hostPanelOpen: true}
@@ -32,18 +32,18 @@ func TestKeysHeaderOpensKnownHosts(t *testing.T) {
 			view := a.doc.Mount(host)
 			defer view.Close()
 			view.Event(fego.Event{Kind: fego.Paint})
-			button, add := host.node(tc.knownHosts), host.node(a.tr("添加密钥"))
+			button, add := host.node(tc.knownHosts), host.node(a.tr("新增主机"))
 			if button.ID == 0 || add.ID == 0 || button.Bounds.Min.Y != add.Bounds.Min.Y || button.Bounds.Max.X > add.Bounds.Min.X {
-				t.Fatalf("known hosts link is missing or outside the key header: %v, %v", button.Bounds, add.Bounds)
+				t.Fatalf("known hosts link is missing or outside the host header: %v, %v", button.Bounds, add.Bounds)
 			}
 			labels := 0
 			for _, node := range host.nodes {
-				if node.Role == "group" && node.Label == tc.keys {
+				if node.Role == "group" && node.Label == tc.hosts {
 					labels++
 				}
 			}
 			if labels != 2 {
-				t.Fatalf("expected the navigation and header both to read %q, found %d", tc.keys, labels)
+				t.Fatalf("expected the navigation and header both to read %q, found %d", tc.hosts, labels)
 			}
 			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: button.ID, Action: "press"})
 			view.Event(fego.Event{Kind: fego.Paint})
@@ -51,7 +51,7 @@ func TestKeysHeaderOpensKnownHosts(t *testing.T) {
 				return node.Role == "text" && node.Label == tc.knownHosts
 			})
 			if a.page != "known-hosts" || !heading || a.keysExpanded {
-				t.Fatal("the key header link did not open the known hosts page directly")
+				t.Fatal("the host header link did not open the known hosts page directly")
 			}
 		})
 	}

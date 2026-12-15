@@ -28,7 +28,7 @@ The interface starts in Simplified Chinese. To switch to English, click the sett
 3. Choose **Save and connect**. Next time, double-click the host to reconnect. On your first SSH connection, verify the server's host key fingerprint with its administrator.
 4. To transfer files, click **SFTP** at the bottom of an SSH session. The file browser opens in the control panel. Double-click a folder to open it, upload from the toolbar, or right-click a file to download it. For file-only access, create an FTP or SFTP host and double-click it to open its directory.
 
-You can also connect over Telnet, serial, Mosh, VNC, RDP, or ADB. Import or generate SSH private keys in **Keys**, and open **Known hosts** directly from its header. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
+You can also connect over Telnet, serial, Mosh, VNC, RDP, or ADB. Import or generate SSH private keys in **Keys**, and open **Known hosts** from the **Hosts** header. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
 
 For Android connections, install Android SDK Platform-Tools. In an **ADB** host, detect an authorized device or enter its serial number or wireless debugging address and port. Install scrcpy to open screen mirroring when connecting.
 
@@ -37,7 +37,7 @@ For Android connections, install Android SDK Platform-Tools. In an **ADB** host,
 | To | How |
 | --- | --- |
 | Organize tabs | Drag tabs to reorder them, double-click a local terminal tab to rename it, or right-click a tab to close several at once. Closing the last tab leaves the window open |
-| Reuse commands | Save frequently used commands in groups under **Command sets** and send them from the session toolbar. Turn off immediate execution to edit a command before pressing Enter |
+| Reuse commands | Save frequently used commands in folders under **Command sets** and send them from the session toolbar. Turn off immediate execution to edit a command before pressing Enter |
 | Complete commands | Turn on **Command completion** under **Settings → Terminal**. It is off by default. Use `↑` and `↓` to choose a suggestion and Enter to insert it. Press `Ctrl+Shift+Space` to toggle completion |
 | Record or replay a terminal | Start or stop recording from the session toolbar and replay it under **Settings → View recordings**. Recordings include terminal input and output, including passwords that were hidden as you typed them |
 | Adjust the interface | Change the language and theme under **Settings → General**. Under **Terminal**, choose an original or classic palette and adjust the font, spacing, and cursor. To change key bindings, open **Keyboard shortcuts** |
@@ -51,7 +51,7 @@ Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to move between tabs, or `Ctrl+1` through `C
 
 1. Choose **Notes** in the sidebar, then **Open notebooks** to edit in the **Notebooks** tab. Organize your notes into notebooks, sections, and pages. Use the search box in the control panel to find notes by title or contents.
 2. Click an empty spot on the page to start typing. While editing, use the toolbar to insert code blocks, tasks, images, or files at the caret. Press `Ctrl+V` (`⌘V` on Mac) to paste text or a screenshot. Use the handle at the top of a block to move it, or drag the right edge to resize it. Text wraps automatically, and changes are saved as you work.
-3. Choose **Link hosts or groups** next to the page title to link a note to a host, a host group, or the local terminal. Select **Notes** in the session toolbar to open and edit linked pages in the sidebar. If there are none, SshSail creates one. You can widen the sidebar, zoom, or scroll horizontally.
+3. Choose **Link hosts or folders** next to the page title to link a note to a host, a host folder, or the local terminal. Select **Notes** in the session toolbar to open and edit linked pages in the sidebar. If there are none, SshSail creates one. You can widen the sidebar, zoom, or scroll horizontally.
 
 Images can be viewed on the page. Other files can be downloaded. Attachments larger than 2 MiB can be encrypted and uploaded to the enabled sync service for download. The limit is 20 MiB per attachment. Use the import and export buttons at the top of the notebook tab to move notebooks between devices.
 
@@ -61,9 +61,11 @@ Pasting screenshots on Linux requires `wl-clipboard` on Wayland or `xclip` on X1
 
 Under **Settings → Backup and sync → Backup contents**, choose what to keep, including hosts, command sets, notes, settings, AI, MCP, login credentials, and SSH private keys. Select **Export encrypted backup** to save a local file. Restore it from the same settings page on another computer, and keep your backup password.
 
-**Cloud backup** works with WebDAV, S3, GitHub Gist, Gitee, Gitea, GitLab, Google Drive, OneDrive, and Baidu Netdisk. You can save several services. Open a service’s **More** menu to test the connection, enable the service, or back up to it while it is inactive.
+**Cloud backup** works with WebDAV, S3, GitHub Gist, Gitee, Gitea, GitLab, Google Drive, OneDrive, Baidu Netdisk, SSH, SFTP, and FTP. You can save several services. Open a service’s **More** menu to test the connection, enable the service, or back up to it while it is inactive.
 
 Google Drive, OneDrive, and Baidu Netdisk have separate **Folder** and **File name** fields. Enter a name like `aaa` or a nested path like `aaa/backup`. The first backup creates any missing folders. Google Drive defaults to **My Drive/SshSail**. New OneDrive and Baidu Netdisk profiles prefill `SshSail` as a subfolder of their app folders.
+
+For SSH, SFTP, and FTP, pick a saved host or enter its details manually. The default folder is `SshSail` inside the remote login directory. Use **Folder** to change it.
 
 Select **Notes** under **Backup content** to include note text, local images, and local files in the encrypted backup. Large attachments uploaded directly to the cloud are stored alongside the backup. The archive stores a reference to each one. GitHub Gist and Gitee keep large attachments in separate private snippets. After restoring, downloading large attachments requires access to the original cloud service.
 

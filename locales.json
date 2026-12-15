@@ -1142,10 +1142,6 @@
     "As last closed",
     "上次關閉"
   ],
-  "上级分组": [
-    "Parent group",
-    "上層分組"
-  ],
   "上级文件夹": [
     "Parent folder",
     "上層資料夾"
@@ -1198,10 +1194,6 @@
     "Download selection",
     "下載選取項目"
   ],
-  "不分组": [
-    "Ungrouped",
-    "不分組"
-  ],
   "不可用": [
     "Unavailable",
     "無法使用"
@@ -1210,9 +1202,9 @@
     "Unsupported OpenCode version",
     "不支援的OpenCode版本"
   ],
-  "不能转移到自身或子分组": [
-    "A group cannot be moved into itself or one of its subgroups.",
-    "不能移入自身或子分組"
+  "不能移入自身或子目录": [
+    "A folder cannot be moved into itself or one of its subfolders.",
+    "不能移入自身或子目錄"
   ],
   "不能选择自己作为跳板": [
     "A host cannot be its own jump host",
@@ -1266,9 +1258,9 @@
     "the host “%s”",
     "主機「%s」"
   ],
-  "主机分组「%s」": [
-    "the host group “%s”",
-    "主機群組「%s」"
+  "主机目录「%s」": [
+    "the host folder “%s”",
+    "主機目錄「%s」"
   ],
   "主机列表已变更，请重试保存。": [
     "The host list has changed. Try saving again.",
@@ -1282,17 +1274,13 @@
     "Host address",
     "主機地址"
   ],
-  "主机或分组已变更，请重新选择": [
-    "The host or group has changed. Select it again.",
-    "主機或分組已變更，請重新選擇"
+  "主机或目录已变更，请重新选择": [
+    "The host or folder has changed. Select it again.",
+    "主機或目錄已變更，請重新選擇"
   ],
   "主机更多操作": [
     "More host actions",
     "更多主機操作"
-  ],
-  "主机连接": [
-    "Host connections",
-    "主機連線"
   ],
   "主机配置已变更，请重新选择": [
     "The host has changed. Select it again.",
@@ -1678,9 +1666,9 @@
     "Link",
     "關聯"
   ],
-  "关联主机或分组": [
-    "Link hosts or groups",
-    "關聯主機或群組"
+  "关联主机或目录": [
+    "Link hosts or folders",
+    "關聯主機或目錄"
   ],
   "关联目录超过4096篇笔记或32MiB": [
     "Linked folder exceeds 4,096 notes or 32 MiB",
@@ -1786,29 +1774,29 @@
     "Split view",
     "分欄"
   ],
-  "分组": [
-    "Group",
-    "分組"
+  "目录": [
+    "Folder",
+    "目錄"
   ],
-  "分组%s": [
-    "Group %s",
-    "分組%s"
+  "目录%s": [
+    "Folder %s",
+    "目錄%s"
   ],
-  "分组内已存在同名命令": [
-    "A command with this name already exists in this group",
-    "群組內已有同名命令"
+  "目录内已存在同名命令": [
+    "A command with this name already exists in this folder",
+    "目錄內已有同名命令"
   ],
-  "分组名称": [
-    "Group name",
-    "分組名稱"
+  "目录名称": [
+    "Folder name",
+    "目錄名稱"
   ],
-  "分组已变更，请重新选择": [
-    "The group has changed. Select it again.",
-    "分組已變更，請重新選擇"
+  "目录已变更，请重新选择": [
+    "The folder has changed. Select it again.",
+    "目錄已變更，請重新選擇"
   ],
-  "分组最多支持五级": [
-    "Groups can be nested up to five levels.",
-    "分組最多支援五層"
+  "目录最多支持五级": [
+    "Folders can be nested up to five levels.",
+    "目錄最多支援五層"
   ],
   "列间距": [
     "Cell spacing",
@@ -1846,13 +1834,9 @@
     "Delete credential",
     "刪除憑據"
   ],
-  "删除分组": [
-    "Delete group",
-    "刪除分組"
-  ],
-  "删除分组？": [
-    "Delete group?",
-    "刪除分組？"
+  "删除目录": [
+    "Delete folder",
+    "刪除目錄"
   ],
   "删除密钥": [
     "Delete key",
@@ -2146,9 +2130,9 @@
     "Register a desktop redirect URI of http://localhost and the delegated Files.ReadWrite.AppFolder permission in Microsoft Entra. Use the same client and account on each device.",
     "在微軟應用程式註冊中新增桌面重新導向位址http://localhost，授予Files.ReadWrite.AppFolder委派權限。各裝置使用同一應用程式與帳號。"
   ],
-  "在此分组新增主机": [
-    "Add host to this group",
-    "在此分組新增主機"
+  "在此目录新增主机": [
+    "Add host to this folder",
+    "在此目錄新增主機"
   ],
   "在终端中定位": [
     "Open this directory in the terminal",
@@ -2394,9 +2378,9 @@
     "Delete %d items, including folder contents?",
     "將刪除%d項，資料夾中的內容也會刪除。"
   ],
-  "将把%d台主机移出此分组，放入「%s」。": [
-    "Hosts to move: %d. Destination: %s.",
-    "將把%d台主機移出此分組，移至「%s」。"
+  "此目录中的%d台主机会移到「%s」。": [
+    "%d hosts in this folder will be moved to “%s”.",
+    "此目錄中的%d台主機會移到「%s」。"
   ],
   "将清除保存的密码和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。": [
     "Saved passwords and OTPs will be cleared, and shared credentials will be unlinked from hosts. Shared credentials will be kept. Enter the password again at the next password login.",
@@ -2526,9 +2510,9 @@
     "Key is no longer available",
     "已失效的金鑰"
   ],
-  "已存在同名分组": [
-    "A group with this name already exists",
-    "已存在同名分組"
+  "已存在同名目录": [
+    "A folder with this name already exists",
+    "已存在同名目錄"
   ],
   "已存在同名连接": [
     "A connection with this name already exists",
@@ -2706,9 +2690,9 @@
     "the command set “%s”",
     "指令集「%s」"
   ],
-  "指令集分组「%s」": [
-    "the command set group “%s”",
-    "指令集群組「%s」"
+  "指令集目录「%s」": [
+    "the command set folder “%s”",
+    "指令集目錄「%s」"
   ],
   "恢复": [
     "Restore",
@@ -2930,9 +2914,9 @@
     "New master password",
     "新主密碼"
   ],
-  "新分组名称": [
-    "New group name",
-    "新分組名稱"
+  "新目录名称": [
+    "New folder name",
+    "新目錄名稱"
   ],
   "新增主机": [
     "Add host",
@@ -2942,10 +2926,6 @@
     "Add credential",
     "新增憑據"
   ],
-  "新增分组": [
-    "Add group",
-    "新增分組"
-  ],
   "新增指令集": [
     "New command set",
     "新增指令集"
@@ -2954,13 +2934,13 @@
     "New conversation",
     "新對話"
   ],
-  "新建分组": [
-    "Create group",
-    "新建分組"
+  "新建目录": [
+    "New folder",
+    "新建目錄"
   ],
-  "新建分组…": [
-    "Create group…",
-    "新建分組…"
+  "新建目录…": [
+    "New folder…",
+    "新建目錄…"
   ],
   "新建子文件夹": [
     "New subfolder",
@@ -3153,10 +3133,6 @@
   "暂无主机应用凭证记录": [
     "No saved host logins",
     "暫無主機套用憑證記錄"
-  ],
-  "暂无主机或分组": [
-    "No hosts or groups yet",
-    "尚無主機或群組"
   ],
   "暂无传输任务": [
     "No transfers",
@@ -3542,10 +3518,6 @@
     "This host is still used as a jump host by %s",
     "此主機仍被用作%s的跳板"
   ],
-  "此主机的密码": [
-    "Password for this host",
-    "此主機的密碼"
-  ],
   "此主机的密钥已改变。请核对新指纹。": [
     "This host key has changed. Check the new fingerprint.",
     "此主機的金鑰已改變。請核對新指紋。"
@@ -3558,9 +3530,9 @@
     "A task is already running in this session",
     "此工作階段已有背景工作"
   ],
-  "此分组下的%d个子分组也会删除。": [
-    "Subgroups that will also be deleted: %d.",
-    "此分組下的%d個子分組也會刪除。"
+  "此目录下的%d个子目录也会删除。": [
+    "%d subfolders will also be deleted.",
+    "此目錄下的%d個子目錄也會刪除。"
   ],
   "此协议在应用内打开": [
     "This protocol opens inside the app",
@@ -3610,9 +3582,9 @@
     "No matching notes",
     "沒有相符的筆記"
   ],
-  "没有可转移的目标分组": [
-    "There are no available destination groups.",
-    "沒有可移入的目標分組"
+  "没有可用的目标目录": [
+    "There are no available destination folders.",
+    "沒有可用的目標目錄"
   ],
   "波特率": [
     "Baud rate",
@@ -3822,9 +3794,9 @@
     "Folder bookmarks",
     "目錄書籤"
   ],
-  "目标分组": [
-    "Destination group",
-    "目標分組"
+  "目标目录": [
+    "Destination folder",
+    "目標目錄"
   ],
   "目标文件夹不存在": [
     "Destination folder no longer exists",
@@ -3886,17 +3858,9 @@
     "Move",
     "移動"
   ],
-  "移动主机到分组": [
-    "Move host to group",
-    "移動主機到分組"
-  ],
-  "移动分组": [
-    "Move to group",
-    "移至分組"
-  ],
-  "移动到分组": [
-    "Move to group",
-    "移動到分組"
+  "移动主机到目录": [
+    "Move host to folder",
+    "移動主機到目錄"
   ],
   "移动到文件夹": [
     "Move to folder",
@@ -4130,9 +4094,9 @@
     "Edit credential",
     "編輯憑據"
   ],
-  "编辑分组": [
-    "Edit group",
-    "編輯分組"
+  "编辑目录": [
+    "Edit folder",
+    "編輯目錄"
   ],
   "编辑指令集": [
     "Edit command set",
@@ -4298,13 +4262,9 @@
     "Sign in to GitHub CLI or enter an access token",
     "請先登入GitHub CLI或填寫存取權杖"
   ],
-  "请先移出分组内的主机": [
-    "Move the hosts out of this group first",
-    "請先移出分組內的主機"
-  ],
-  "请先移出分组内的指令集": [
-    "Move the commands out of this group first",
-    "請先移出群組內的指令集"
+  "请先移出目录内的指令集": [
+    "Move the command sets out of this folder first",
+    "請先移出目錄內的指令集"
   ],
   "请先设置主密码": [
     "Set a master password first",
@@ -4398,9 +4358,9 @@
     "Enter the snippet ID",
     "請輸入程式碼片段ID"
   ],
-  "请输入分组名称": [
-    "Enter a group name",
-    "請輸入分組名稱"
+  "请输入目录名称": [
+    "Enter a folder name",
+    "請輸入目錄名稱"
   ],
   "请输入名称": [
     "Enter a name",
@@ -4462,9 +4422,9 @@
     "Enter a valid proxy address",
     "請輸入有效的代理地址"
   ],
-  "请输入有效的分组名称": [
-    "Enter a valid group name.",
-    "請輸入有效的分組名稱"
+  "请输入有效的目录名称": [
+    "Enter a valid folder name.",
+    "請輸入有效的目錄名稱"
   ],
   "请输入有效的命令": [
     "Enter a valid command",
@@ -4542,9 +4502,9 @@
     "Choose a different destination folder",
     "請選擇其他目標目錄"
   ],
-  "请选择分组": [
-    "Select a group.",
-    "請選擇分組"
+  "请选择目录": [
+    "Select a folder.",
+    "請選擇目錄"
   ],
   "请选择可执行文件": [
     "Choose an executable file",
@@ -4670,13 +4630,9 @@
     "Forward system SSH agent",
     "轉發系統SSH Agent"
   ],
-  "转移分组": [
-    "Move group",
-    "移動分組"
-  ],
-  "输入分组名称": [
-    "Enter a group name",
-    "輸入分組名稱"
+  "移动目录": [
+    "Move folder",
+    "移動目錄"
   ],
   "输入缓冲区已满": [
     "Input buffer is full",
@@ -5545,5 +5501,45 @@
   "XML格式无效": [
     "Invalid XML",
     "XML格式無效"
+  ],
+  "手动填写": [
+    "Enter manually",
+    "手動填寫"
+  ],
+  "主机不可用": [
+    "Host unavailable",
+    "主機無法使用"
+  ],
+  "请选择对应协议的主机": [
+    "Select a host for this protocol",
+    "請選擇對應通訊協定的主機"
+  ],
+  "找不到已选主机，请重新选择": [
+    "The selected host is unavailable. Select a host again.",
+    "找不到已選主機，請重新選擇"
+  ],
+  "已选主机的连接地址或用户已变更，请重新选择": [
+    "The selected host address or username has changed. Select the host again.",
+    "已選主機的連線位址或使用者已變更，請重新選擇"
+  ],
+  "此连接不支持云备份文件操作": [
+    "This connection does not support cloud backup file operations",
+    "此連線不支援雲端備份檔案操作"
+  ],
+  "远程备份目录不可用": [
+    "Remote backup folder is unavailable",
+    "遠端備份資料夾無法使用"
+  ],
+  "远程备份必须是普通文件": [
+    "The remote backup must be a regular file",
+    "遠端備份必須是一般檔案"
+  ],
+  "远程备份正在写入，请稍后重试": [
+    "A remote backup is being written. Try again shortly.",
+    "正在寫入遠端備份，請稍後再試"
+  ],
+  "共享凭据用户名已变更，请重新选择": [
+    "The shared credential username has changed. Select the credential again.",
+    "共用憑證使用者名稱已變更，請重新選擇"
   ]
 }

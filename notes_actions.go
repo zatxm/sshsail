@@ -368,8 +368,8 @@ func (n *notesView) associate() {
 		names = append(names, p.Name)
 	}
 	section("主机", names, &hosts)
-	section("分组", a.cfg.HostGroups, &groups)
-	a.showDialog(ui.Dialog(a.tr("关联主机或分组"), ui.ScrollView(ui.Column(rows...).FillWidth().Gap(6)).Fill(), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), func() {
+	section("目录", a.cfg.HostGroups, &groups)
+	a.showDialog(ui.Dialog(a.tr("关联主机或目录"), ui.ScrollView(ui.Column(rows...).FillWidth().Gap(6)).Fill(), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), func() {
 		a.doc.CloseDialog()
 		if linked != nil && !linked.Checked() {
 			n.draft.Link = ""

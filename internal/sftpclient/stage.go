@@ -167,7 +167,7 @@ func (w *Worker) stageRequest(gen, id uint64, timeout time.Duration, op string, 
 	}
 }
 
-func supportsPosixRename(r transferRemote) bool {
+func supportsPosixRename(r any) bool {
 	server, ok := r.(interface{ HasExtension(string) (string, bool) })
 	if !ok {
 		return true
@@ -176,7 +176,13 @@ func supportsPosixRename(r transferRemote) bool {
 	return available && revision == "1"
 }
 
-func commitRemote(r transferRemote, stage, dst string, overwrite bool) error {
+// CommitRemote publishes a complete temporary file beside its destination.
+func CommitRemote(r interface {
+	Remote
+	remoteRenamer
+	remoteFileRemover
+	PosixRename(string, string) error
+}, stage, dst string, overwrite bool) error {
 	if !overwrite {
 		return creationError(r, dst, r.Rename(stage, dst))
 	}
@@ -393,7 +399,7 @@ func (w *Worker) uploadStream(r transferRemote, open func() (io.ReadCloser, erro
 		}
 		return written, resumed, ErrCanceled
 	}
-	err = call("rename", func() error { return commitRemote(r, s.name, dst, s.replace) })
+	err = call("rename", func() error { return CommitRemote(r, s.name, dst, s.replace) })
 	return written, resumed, err
 }
 

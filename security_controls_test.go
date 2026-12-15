@@ -375,7 +375,7 @@ func TestSharedUserInHostForm(t *testing.T) {
 	check("deploy", true)
 	choose("Office")
 	check("operator", true)
-	choose("此主机的密码")
+	choose("密码")
 	check("personal", false)
 	a.doc.CloseDialog()
 	p.Credential = a.cfg.Credentials[0].ID

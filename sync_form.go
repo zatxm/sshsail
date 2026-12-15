@@ -93,7 +93,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 		if stop != nil {
 			stop()
 		}
-		ctx, cancel := context.WithCancel(a.ctx)
+		ctx, cancel := context.WithCancel(a.connectionContext())
 		stop = cancel
 		current := syncKinds[i]
 		p := syncPrefs{Kind: current}
@@ -124,7 +124,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 		case "Gitea", "GitLab":
 			endpointLabel, endpointHint = "服务器地址（可选）", (syncPrefs{Kind: current}).repositoryServer()
 			fileLabel, keyLabel = "文件路径", "访问令牌"
-		case googleDrive, oneDrive, baiduDrive:
+		case googleDrive, oneDrive, baiduDrive, "SSH", "SFTP", "FTP":
 			fileLabel, fileDefault = "文件名", defaultDriveFile
 		case "GitHub Gist", "Gitee":
 			fileLabel, fileDefault, keyLabel = "文件名", defaultSnippetFile, "访问令牌"
@@ -133,7 +133,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 			}
 		}
 		endpoint := input(endpointLabel, p.Endpoint, endpointHint)
-		if p.File == "" {
+		if p.File == "" && !p.isFileServer() {
 			p.File = fileDefault
 		}
 		proxy := input("代理地址（可选）", p.Proxy, "socks5://127.0.0.1:3066")
@@ -149,8 +149,20 @@ func (a *workspace) syncForm(original syncPrefs) {
 			return syncPrefs{ID: original.ID, Kind: current, Proxy: strings.TrimSpace(proxy.Text()), PreferDirect: mode.Selected() == 1}
 		}
 		fileValue := p.File
-		var directory, drivePathFields *ui.Element
-		if p.isDrive() || current == baiduDrive {
+		var directory, drivePathFields, serverFields *ui.Element
+		var readServer func() (Profile, string, error)
+		if p.isFileServer() {
+			dir, name := path.Split(p.File)
+			dir, fileValue = strings.TrimSuffix(dir, "/"), name
+			if dir == "" {
+				dir = defaultDriveDirectory
+			}
+			if fileValue == "" {
+				fileValue = fileDefault
+			}
+			directory = input("文件目录", dir, defaultDriveDirectory).PersistentPlaceholder(true)
+			serverFields, readServer = a.syncFileFields(p, feedback)
+		} else if p.isDrive() || current == baiduDrive {
 			dir, name := path.Split(p.File)
 			dir, fileValue = strings.TrimSuffix(dir, "/"), name
 			if dir == "" {
@@ -210,13 +222,29 @@ func (a *workspace) syncForm(original syncPrefs) {
 		}
 		create := iconButton("file-add", a.tr("创建私密代码片段"), nil)
 		idRow := ui.InputGroup(id, nil, create).FillWidth()
-		get := func() (syncPrefs, string) {
+		get := func() (syncPrefs, string, error) {
 			q := route()
 			q.File = strings.TrimSpace(file.Text())
 			if q.File == "" {
 				q.File = fileDefault
 			}
 			token := key.Text()
+			if q.isFileServer() {
+				q.Proxy, q.PreferDirect = "", false
+				dir := strings.TrimSpace(directory.Text())
+				if dir == "" {
+					dir = defaultDriveDirectory
+				}
+				q.File = dir + "/" + q.File
+				server, login, err := readServer()
+				q.Server = server
+				q.PassRef = p.PassRef
+				if q.Server.Name == "" && p.Server.Name == "" && q.Server.Credential == "" && p.Server.Credential == "" &&
+					sharedAllowed(q.Kind, q.Server.Auth) && sameAccount(q.Server, p.Server) {
+					q.KeyRef = p.KeyRef
+				}
+				return q, login, err
+			}
 			if q.isDrive() || q.Kind == baiduDrive {
 				token = readDrive(&q)
 				dir := strings.TrimSpace(directory.Text())
@@ -226,7 +254,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 				if dir = strings.Trim(dir, "/"); dir != "" {
 					q.File = dir + "/" + q.File
 				}
-				return q, token
+				return q, token, nil
 			} else if q.isRepository() {
 				q.Endpoint = strings.TrimSpace(endpoint.Text())
 				q.URL = strings.TrimSpace(repo.Text())
@@ -251,7 +279,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 					q.KeyRef = p.KeyRef
 				}
 			}
-			return q, token
+			return q, token, nil
 		}
 		valid := func(q *syncPrefs, token string, requirePass bool) error {
 			if directory != nil && strings.ContainsAny(file.Text(), "/\\") {
@@ -283,7 +311,11 @@ func (a *workspace) syncForm(original syncPrefs) {
 		}
 		live := func() bool { return ctx.Err() == nil && a.currentDialog() == panel && !a.isLocked() }
 		create.OnClick(func() {
-			q, token := get()
+			q, token, formErr := get()
+			if formErr != nil {
+				feedback(formErr.Error(), true)
+				return
+			}
 			if err := q.validate(); err != nil {
 				feedback(err.Error(), true)
 				return
@@ -306,7 +338,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 						return
 					}
 					create.Busy(false).Disabled(false)
-					now, auth := get()
+					now, auth, _ := get()
 					if now.Proxy != q.Proxy || now.PreferDirect != q.PreferDirect || now.API != q.API || now.KeyRef != q.KeyRef || now.URL != q.URL || auth != keyAtRequest || cli.Checked() != cliAtRequest {
 						return
 					}
@@ -321,7 +353,11 @@ func (a *workspace) syncForm(original syncPrefs) {
 			}()
 		})
 		test.OnClick(func() {
-			q, token := get()
+			q, token, formErr := get()
+			if formErr != nil {
+				feedback(a.syncTestResult(formErr), true)
+				return
+			}
 			testedFields := q
 			if err := valid(&q, token, false); err != nil {
 				feedback(a.syncTestResult(err), true)
@@ -330,13 +366,13 @@ func (a *workspace) syncForm(original syncPrefs) {
 			test.Busy(true).Disabled(true)
 			feedback("", false)
 			go func() {
-				err := testSyncTarget(ctx, q, token)
+				err := testSyncTarget(a.syncTestContext(ctx, q), q, token)
 				a.post(func() {
 					if !live() {
 						return
 					}
 					test.Busy(false).Disabled(false)
-					if now, auth := get(); now != testedFields || auth != token {
+					if now, auth, _ := get(); now != testedFields || auth != token {
 						feedback("", false)
 						return
 					}
@@ -374,7 +410,11 @@ func (a *workspace) syncForm(original syncPrefs) {
 				a.backupPage()
 				return
 			}
-			q, token := get()
+			q, token, formErr := get()
+			if formErr != nil {
+				feedback(formErr.Error(), true)
+				return
+			}
 			if err := valid(&q, token, true); err != nil {
 				feedback(err.Error(), true)
 				return
@@ -406,6 +446,8 @@ func (a *workspace) syncForm(original syncPrefs) {
 			fields.Children(ui.Text(a.tr(help)).Muted().FillWidth(), keyRow, endpoint, repo, file, passRow)
 		case googleDrive, oneDrive, baiduDrive:
 			fields.Children(driveFields, drivePathFields, passRow)
+		case "SSH", "SFTP", "FTP":
+			fields.Children(serverFields, drivePathFields, passRow)
 		default:
 			intro := ui.Text(a.tr("备份在本机加密。代码片段ID留空时，首次同步会创建私密代码片段。")).Muted().FillWidth()
 			items := []*ui.Element{intro}
@@ -414,7 +456,9 @@ func (a *workspace) syncForm(original syncPrefs) {
 			}
 			fields.Children(append(items, keyRow, idRow, file, api, passRow)...)
 		}
-		fields.Append(ui.Row(proxy.Grow(1), mode).Gap(10).FillWidth())
+		if !p.isFileServer() {
+			fields.Append(ui.Row(proxy.Grow(1), mode).Gap(10).FillWidth())
+		}
 	}
 	kind.OnSelect(show)
 	show(kind.Selected())

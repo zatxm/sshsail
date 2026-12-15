@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -51,6 +52,8 @@ func notebookAttachmentTarget(p syncPrefs) string {
 		}
 	case p.Kind == baiduDrive:
 		location = []string{p.Account, p.User, p.URL, path.Dir(p.File)}
+	case p.isFileServer():
+		location = []string{strings.ToLower(p.Server.Address), strconv.Itoa(p.Server.Port), p.Server.User, path.Dir(p.File)}
 	case p.isRepository():
 		location = []string{p.repositoryServer(), p.URL, path.Dir(p.File)}
 	default:
@@ -71,7 +74,7 @@ func notebookAttachmentObject(p syncPrefs, b notebookBlock) (syncPrefs, error) {
 	switch {
 	case p.isSnippet():
 		p.URL, p.File = b.Cloud.Snippet, name
-	case p.isDrive() || p.Kind == baiduDrive || p.isRepository():
+	case p.isDrive() || p.Kind == baiduDrive || p.isRepository() || p.isFileServer():
 		p.File = path.Join(path.Dir(p.File), name)
 	case p.describesObjectURL():
 		u, err := url.Parse(p.URL)

@@ -163,7 +163,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 		a.keyForm(func(k Identity) { fillKeys(k.ID) })
 	}).Height(42), keyActionWidth)
 	keyFields := ui.Column(keyPicker, keyPath).Gap(10)
-	groupField, groupName := a.hostGroupPicker(a.tr("分组"), p.Group)
+	groupField, groupName := a.hostGroupPicker(a.tr("目录"), p.Group)
 	groupField.Hidden(channel)
 	extra := a.newHostFormOptions(p, a.cfg.Hosts)
 	extra.editTunnel = func() {
@@ -212,7 +212,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	flo := choice(flow, p.Flow, "n").FloatingLabel(a.tr("流控（无 / 硬件 / 软件）"))
 	choices := slices.Clone(a.cfg.Credentials)
 	credentialIDs := []string{""}
-	credentialLabels := []string{a.tr("此主机的密码")}
+	credentialLabels := []string{a.tr("密码")}
 	for _, c := range choices {
 		credentialIDs = append(credentialIDs, c.ID)
 		credentialLabels = append(credentialLabels, c.Name)
@@ -493,6 +493,11 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 									s.Hosts[i].JumpHost = h.Name
 								}
 							}
+							for i := range s.SyncServices {
+								if target := &s.SyncServices[i]; target.isFileServer() && target.Server.Name == p.Name {
+									target.Server.Name = h.Name
+								}
+							}
 						}
 					}
 					s.rememberKeyFile(h.Key)
@@ -518,6 +523,9 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 				extra.seed.SetText("")
 				a.doc.CloseDialog()
 				a.refreshControlRows()
+				if idx >= 0 && h.Name != p.Name {
+					a.refreshBackupPage()
+				}
 				if connect {
 					a.connect(h)
 				}

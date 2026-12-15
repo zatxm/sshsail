@@ -142,7 +142,7 @@ func TestCustomSSHChannelStaysInHostDraft(t *testing.T) {
 	}
 	press("SSH通道")
 	press("自定义SSH通道")
-	for _, field := range []string{"分组", "协议", "高级设置", "保存并连接"} {
+	for _, field := range []string{"目录", "协议", "高级设置", "保存并连接"} {
 		if h.node(field).ID != 0 {
 			t.Fatalf("tunnel editor includes host-only field %q", field)
 		}

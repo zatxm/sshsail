@@ -16,12 +16,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type syncPrefs struct {
-	ID                                       string `json:",omitempty"`
+	Server                                   Profile `json:",omitzero"`
+	ID                                       string  `json:",omitempty"`
 	Kind, URL, User, Region, KeyRef, AutoRef string
 	Account                                  string `json:",omitempty"`
 	GoogleVisible                            bool   `json:",omitempty"`
@@ -36,9 +38,12 @@ type syncPrefs struct {
 	AllowHTTP                                bool   `json:",omitempty"`
 }
 
-var syncKinds = []string{"WebDAV", "S3", "GitHub Gist", "Gitee", "Gitea", "GitLab", googleDrive, oneDrive, baiduDrive}
+var syncKinds = []string{"WebDAV", "S3", "GitHub Gist", "Gitee", "Gitea", "GitLab", googleDrive, oneDrive, baiduDrive, "SSH", "SFTP", "FTP"}
 
 func (p syncPrefs) validate() error {
+	if p.isFileServer() {
+		return p.validateSyncFile()
+	}
 	if _, err := httpProxyURL(p.Proxy); err != nil {
 		return err
 	}
@@ -142,6 +147,9 @@ func backupFailureAt(stage string, err error) error {
 func remoteObject(ctx context.Context, p syncPrefs, secret, method string, data []byte, previous string) (remoteBackup, error) {
 	if e := p.validate(); e != nil {
 		return remoteBackup{}, e
+	}
+	if p.isFileServer() {
+		return syncFileObject(ctx, p, secret, method, data, previous)
 	}
 	if p.isRepository() {
 		return repositoryObject(ctx, p, secret, method, data, previous)
@@ -265,6 +273,9 @@ func syncBasePath(dir string, p syncPrefs) string {
 	}
 	if p.isSnippet() && p.File != "" && p.File != defaultSnippetFile {
 		parts = append(parts, p.File)
+	}
+	if p.isFileServer() {
+		parts = append(parts, p.Server.Address, strconv.Itoa(p.Server.Port), p.Server.User, p.File)
 	}
 	if p.API != "" {
 		parts = append(parts, p.API)

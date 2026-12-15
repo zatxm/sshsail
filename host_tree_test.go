@@ -66,7 +66,7 @@ func TestHostAndNoteGroupDepth(t *testing.T) {
 	for i := range 5 {
 		p, err := childGroup(parent, "child")
 		if err != nil || (hostGroupChoice{path: p, create: true}).apply(&cfg) != nil {
-			t.Fatal("host group level", i+1, err)
+			t.Fatal("host folder level", i+1, err)
 		}
 		n, err := notes.addFolder(parent, "child")
 		if err != nil || n != p {
@@ -114,7 +114,7 @@ func TestHostControlMenus(t *testing.T) {
 		}
 		return items[i]
 	}
-	if !item(a.hostGroupMenu("B"), "粘贴").Disabled || !item(a.hostGroupMenu("B/1/2/3/4"), "新增分组").Disabled {
+	if !item(a.hostGroupMenu("B"), "粘贴").Disabled || !item(a.hostGroupMenu("B/1/2/3/4"), "新建目录").Disabled {
 		t.Fatal("group menu should disable unavailable actions")
 	}
 	item(a.hostMenu(p), "复制").Action()
@@ -141,7 +141,7 @@ func TestHostControlMenus(t *testing.T) {
 			t.Fatal("live SSH session permits", label)
 		}
 	}
-	if item(a.hostMenu(p), "打开SFTP").Disabled || item(a.hostMenu(p), "移动分组").Disabled {
+	if item(a.hostMenu(p), "打开SFTP").Disabled || item(a.hostMenu(p), "移动到目录").Disabled {
 		t.Fatal("valid actions disabled")
 	}
 	a.tabs[0].term.ended = true
@@ -175,26 +175,26 @@ func TestHostFormGroupPicker(t *testing.T) {
 	}
 	a.newHost("A/team")
 	frame()
-	if h.node("分组").Value != "A/team" {
+	if h.node("目录").Value != "A/team" {
 		t.Fatal("create didn't inherit the selected group")
 	}
-	press("分组")
+	press("目录")
 	press("B/team")
-	if h.node("分组").Value != "B/team" {
+	if h.node("目录").Value != "B/team" {
 		t.Fatal("ambiguous sibling names")
 	}
 	a.doc.CloseDialog()
 	a.editHost(0)
 	frame()
-	if h.node("分组").Value != "B/team" {
+	if h.node("目录").Value != "B/team" {
 		t.Fatal("edit lost the saved group")
 	}
-	press("分组")
-	press("新建分组…")
-	if h.node("上级分组").Value != "B/team" || h.node("新分组名称").ID == 0 {
+	press("目录")
+	press("新建目录…")
+	if h.node("上级目录").Value != "B/team" || h.node("新目录名称").ID == 0 {
 		t.Fatal("inline group creation lost its parent")
 	}
-	press("上级分组")
+	press("上级目录")
 	if h.node("A/deep/2/3/4").ID != 0 || h.node("A/deep/2/3").ID == 0 {
 		t.Fatal("parent selection depth")
 	}
