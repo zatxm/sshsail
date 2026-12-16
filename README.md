@@ -16,8 +16,11 @@ SshSail 是一款非常轻量的桌面终端，Ubuntu 的 amd64 安装包约 7 M
 | Fedora、openSUSE | `.rpm` | 运行`sudo dnf install ./文件名.rpm`或`sudo zypper install ./文件名.rpm` |
 | Arch Linux及其衍生版 | `.pkg.tar.zst` | 运行`sudo pacman -U ./文件名.pkg.tar.zst` |
 | 其他Linux桌面 | `-linux-…tar.gz` | 解压后进入文件夹，双击或运行`./bin/sshsail`。需要添加到应用菜单时运行`./install.sh` |
-| Windows | `-windows-…-setup.exe` | 双击安装，按向导选择程序目录和用户数据目录 |
+| Windows 安装版 | `-windows-…-setup.exe` | 双击安装，选择程序目录、用户数据目录，以及是否创建桌面快捷方式 |
+| Windows 免安装版 | `-windows-…-portable.zip` | 解压到可写文件夹，双击 `SshSail.exe`。应用数据保存在旁边的 `user-data` 目录 |
 | macOS | `-macos-….pkg` | 双击安装，再从“应用程序”打开SshSail |
+
+移动免安装版时请一起移动 `user-data`。保存的密码、私钥等由当前 Windows 账户加密保护。换电脑或换账户时，请用「备份和同步」导出和恢复加密备份。
 
 已安装 SshSail 时，可在**设置 → 通用 → 应用更新**点击**检查更新**。开启**自动更新**时会立即检查，之后每次启动和运行期间每 6 小时都会再检查。点击**更新**后可以查看下载进度，安装完成后应用会关闭当前会话并重启。
 

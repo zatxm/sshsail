@@ -16,8 +16,11 @@ Choose a package for your system and processor. Most Intel and AMD computers use
 | Fedora, openSUSE | `.rpm` | Run `sudo dnf install ./filename.rpm` or `sudo zypper install ./filename.rpm` |
 | Arch Linux and derivatives | `.pkg.tar.zst` | Run `sudo pacman -U ./filename.pkg.tar.zst` |
 | Other Linux desktops | `-linux-…tar.gz` | Extract the archive and run `./bin/sshsail` from its folder. Run `./install.sh` to add SshSail to the applications menu |
-| Windows | `-windows-…-setup.exe` | Run the installer and choose where to store the program and your data |
+| Windows installer | `-windows-…-setup.exe` | Run the installer to choose program and data folders and whether to create a desktop shortcut |
+| Windows portable | `-windows-…-portable.zip` | Extract to a writable folder and open `SshSail.exe`. App data is stored beside it in `user-data` |
 | macOS | `-macos-….pkg` | Open the installer and launch SshSail from Applications |
+
+Move `user-data` along with the portable app. Saved passwords and private keys are encrypted for the current Windows account. Use **Backup and sync** to export and restore an encrypted backup when switching computers or accounts.
 
 To update SshSail, go to **Settings → General → App updates** and select **Check for updates**. When automatic updates are on, SshSail checks when you turn them on, at each launch, and every 6 hours while the app is open. Choose **Update** to see the download progress. The update closes open sessions and restarts the app after installation.
 

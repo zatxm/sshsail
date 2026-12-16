@@ -62,7 +62,7 @@ case "$image" in
    pid=$!
    trap "kill $pid 2>/dev/null || true; wait $pid || true" EXIT
    for i in {1..100}; do
-    if xwininfo -root -tree | grep -F "SshSail" >/dev/null; then exit 0; fi
+    if xwininfo -root -tree | grep -F "io.github.zatxm.SshSail" >/dev/null; then exit 0; fi
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.2
    done

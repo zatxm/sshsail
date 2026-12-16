@@ -48,13 +48,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Create the release for manual publishing
+      - name: Resolve the release for manual publishing
         if: github.event_name == 'workflow_dispatch' && !inputs.verify_only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]; then
+            [[ $(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) == false ]]
+            exit
+          fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; then
-            echo "Tag already exists. Publish its Release or choose a new version." >&2
+            echo "Tag already exists. Select that tag as the workflow ref after publishing its Release." >&2
             exit 1
           fi
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "${RELEASE_TAG#v}" --generate-notes
@@ -167,7 +171,7 @@ jobs:
         run: |
           release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '
-            .[] | select(.state == "uploaded" and (.name | test("^(sshsail[-_]|SshSail-).+\\.(deb|rpm|pkg|tar\\.gz|pkg\\.tar\\.zst|exe)$")))
+            .[] | select(.state == "uploaded" and (.name | test("^(sshsail[-_]|SshSail-).+(\\.(deb|rpm|pkg|tar\\.gz|pkg\\.tar\\.zst|exe)|-portable\\.zip)$")))
             | select(.digest != null)
             | "\(.digest | sub("^sha256:"; ""))  \(.name)"
           ' | LC_ALL=C sort -k2 > SHA256SUMS

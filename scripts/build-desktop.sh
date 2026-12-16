@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
-version=$(sed -n 's/^var version = "\([0-9.]*\)"/\1/p' app.go)
+version=$(sed -n 's/^var version = "\([0-9.]*\)"/\1/p' main.go)
 platforms=(windows darwin)
 arches=(amd64 arm64)
 release=false
@@ -41,17 +41,19 @@ for GOOS in "${platforms[@]}"; do
   fi
   go build -mod=readonly -trimpath -buildvcs=false -ldflags="$flags" -o "$exe" .
   bash scripts/install-notices.sh "$doc"
-  if ! $release; then
+  if [[ $GOOS == darwin ]] && ! $release; then
    (cd "$bundle" && zip -qr -9 "$stage/app.zip" .)
    install -m644 "$stage/app.zip" "$out/sshsail_${version}_${GOOS}_${GOARCH}.zip"
    rm "$stage/app.zip"
   fi
   if [[ $GOOS == windows ]]; then
    setup="sshsail_${version}_windows_${GOARCH}_setup.exe"
+   portable="sshsail_${version}_windows_${GOARCH}_portable.zip"
    target=(-DSETUP_TARGET=amd64-unicode)
    if [[ $GOARCH == arm64 ]]; then target=(-DSETUP_TARGET=x86-unicode); fi
    if $release; then
     setup="SshSail-$version-windows-$GOARCH-setup.exe"
+    portable="SshSail-$version-windows-$GOARCH-portable.zip"
     # The default Unicode x86 installer runs on both Windows architectures.
     target=()
    fi
@@ -59,7 +61,42 @@ for GOOS in "${platforms[@]}"; do
    (cd "$doc" && zip -qr -9 "$notices" .)
    makensis -NOCD -V2 "${target[@]}" "-DVERSION=$version" \
     "-DPAYLOAD=$exe" "-DNOTICES=$notices" "-DOUTPUT=$stage/$setup" packaging/SshSail.nsi
+   portable_dir="$stage/portable-$GOARCH"
+   mkdir -p "$portable_dir/user-data"
+   go build -mod=readonly -trimpath -buildvcs=false \
+    -ldflags="$flags -X github.com/zatxm/sshsail/internal/app.portableBuild=1" -o "$portable_dir/SshSail.exe" .
+   # The ICO is used by NSIS, but the app gets its icons from the Go resource object.
+   python3 - assets/sshsail.ico "$exe" "$portable_dir/SshSail.exe" "$stage/$setup" <<'PY'
+import sys
+from pathlib import Path
+from struct import unpack_from
+
+icon = Path(sys.argv[1]).read_bytes()
+count, = unpack_from("<H", icon, 4)
+frames = []
+for index in range(count):
+    size, offset = unpack_from("<II", icon, 6 + 16 * index + 8)
+    frames.append(icon[offset:offset + size])
+
+for filename in sys.argv[2:]:
+    exe = Path(filename).read_bytes()
+    header, = unpack_from("<I", exe, 0x3c)
+    sections, = unpack_from("<H", exe, header + 6)
+    optional_size, = unpack_from("<H", exe, header + 20)
+    for index in range(sections):
+        section = header + 24 + optional_size + 40 * index
+        if exe[section:section + 8].rstrip(b"\0") == b".rsrc":
+            size, offset = unpack_from("<II", exe, section + 16)
+            resources = exe[offset:offset + size]
+            if frames and all(frame and frame in resources for frame in frames):
+                break
+    else:
+        sys.exit(f"{filename}: stale or missing icon resources. Run go generate . after changing the ICO.")
+PY
+   install -m644 "$notices" "$portable_dir/SshSail-notices.zip"
+   (cd "$portable_dir" && zip -q -9 "$stage/$portable" SshSail.exe SshSail-notices.zip user-data/)
    install -m644 "$stage/$setup" "$out/$setup"
+   install -m644 "$stage/$portable" "$out/$portable"
   else
    installer="$stage/setup-$GOARCH"
    if $release; then installer="$contents/Helpers"; fi
