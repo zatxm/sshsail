@@ -27,7 +27,7 @@ func shell() string {
 	return "/bin/zsh"
 }
 func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
-	args, err := ptyCommand(l.ctx, p)
+	args, dir, err := ptyCommand(l.ctx, p)
 	if err != nil {
 		return err
 	}
@@ -60,9 +60,7 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 		args, env = localShellOptions(args, env)
 	}
 	cmd := pt.CommandContext(l.ctx, program, args[1:]...)
-	if login != nil {
-		cmd.Dir = login.Dir
-	}
+	cmd.Dir = dir
 	cmd.Env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
 	if err = cmd.Start(); err != nil {
 		return err

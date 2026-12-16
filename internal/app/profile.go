@@ -167,7 +167,7 @@ func (p Profile) authMethod() string {
 	return "openssh"
 }
 func (p Profile) sshArgs() []string {
-	args := []string{"-p", strconv.Itoa(p.Port), "-o", "StrictHostKeyChecking=ask"}
+	args := []string{"-p", strconv.Itoa(p.Port)}
 	if p.Jump != "" {
 		args = append(args, "-J", p.Jump)
 	}
@@ -204,8 +204,6 @@ func (p Profile) command() ([]string, error) {
 		return nil, err
 	}
 	switch p.Protocol {
-	case "SSH":
-		return append(append([]string{"ssh"}, p.sshArgs()...), "--", p.Address), nil
 	case "Telnet":
 		args := []string{"telnet"}
 		if p.User != "" {

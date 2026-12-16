@@ -47,12 +47,13 @@ func dialMosh(ctx context.Context, p Profile, cols, rows int, notify func()) (*m
 		output.Write(reply)
 	} else {
 		// Host may name an alias with a different HostName in ~/.ssh/config.
-		base, err := connectionArgs(ctx, p)
+		base, dir, err := connectionArgs(p, false)
 		if err != nil {
 			return nil, err
 		}
 		args := append(base, "-G", "--", p.Address)
 		config := backgroundSSH(ctx, args...)
+		config.Dir = dir
 		var settings strings.Builder
 		config.Stdout = &boundedText{dst: &settings, left: 128 << 10}
 		if err := config.Run(); err != nil {
@@ -73,6 +74,7 @@ func dialMosh(ctx context.Context, p Profile, cols, rows int, notify func()) (*m
 			return nil, err
 		}
 		cmd := backgroundSSH(ctx, append(base, "-T", "-o", "ConnectTimeout=15", "--", p.Address, startMoshServer)...)
+		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force", "SSHSAIL_ASKPASS=1")
 		var diag strings.Builder
 		cmd.Stdout = &boundedText{dst: &output, left: 32 << 10}

@@ -38,6 +38,7 @@ func unsealBackup(data []byte, pass string) (portableRecords, error) {
 	if err != nil {
 		return nil, err
 	}
+	delete(records, "trust/ssh") // Older trust records came from the previous trust store.
 	// Earlier builds archived scripts as commands. Normalize remote archives
 	// and sync baselines to the same keys as the current local records.
 	for key, record := range records {
@@ -141,7 +142,7 @@ func mergePortable(base, local, remote portableRecords) (portableRecords, error)
 			continue
 		}
 		if !sameBackupRecord(k, x, b) {
-			if k == "trust/ssh" && b == nil {
+			if k == sshTrustBackupKey && b == nil {
 				if combined, ok := mergeInitialSSHTrust(x, y); ok {
 					out[k] = combined
 					continue
@@ -382,7 +383,7 @@ type restoreJournal struct {
 	Notes       noteLibrary
 	UpdatedKeys []identityRecord `json:",omitempty"`
 	RemovedKeys []string         `json:",omitempty"`
-	Trust       *backupTrust     `json:",omitempty"`
+	SSHTrust    *backupTrust     `json:",omitempty"`
 }
 
 func stageJournal(dir string, j restoreJournal) error {
@@ -451,8 +452,8 @@ func finishRestore(dir string) error {
 	if e = commitSettings(dir, j.Settings); e != nil {
 		return e
 	}
-	if j.Trust != nil {
-		if e = sshconn.MergeTrustFile(filepath.Join(dir, "known_hosts"), j.Trust.Base, j.Trust.Target); e != nil {
+	if j.SSHTrust != nil {
+		if e = sshconn.MergeTrustFile(sshTrustPath(dir), j.SSHTrust.Base, j.SSHTrust.Target); e != nil {
 			return e
 		}
 	}

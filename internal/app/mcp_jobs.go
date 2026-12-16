@@ -109,11 +109,12 @@ func (a *workspace) jobTarget(t *tab) (jobTarget, bool) {
 		}
 	} else {
 		j.run = func(ctx context.Context, command string, w io.Writer) (int, error) {
-			args, err := connectionArgs(ctx, p)
+			args, dir, err := connectionArgs(p, true)
 			if err != nil {
 				return -1, err
 			}
-			cmd := exec.Command("ssh", append(args, "-T", "-o", "BatchMode=yes", "--", p.Address, wrap(command))...)
+			cmd := exec.Command("ssh", append(args, "-T", "--", p.Address, wrap(command))...)
+			cmd.Dir = dir
 			return runJobProcess(ctx, cmd, w)
 		}
 	}

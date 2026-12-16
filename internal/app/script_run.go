@@ -117,13 +117,13 @@ func (t scriptRunTarget) open(ctx context.Context, script, command, folder strin
 			}
 			return t.openSSH(ctx, conn, command, true)
 		case p.Protocol == "ADB":
-			args, err := ptyCommand(ctx, &p)
+			args, _, err := ptyCommand(ctx, &p)
 			if err != nil {
 				return scriptChannel{}, err
 			}
 			launch.Args = append(args, command)
 		default:
-			args, err := connectionArgs(ctx, p)
+			args, dir, err := connectionArgs(p, false)
 			if err != nil {
 				return scriptChannel{}, err
 			}
@@ -132,6 +132,7 @@ func (t scriptRunTarget) open(ctx context.Context, script, command, folder strin
 				launch.Args = append(launch.Args, "-o", "ConnectTimeout=15")
 			}
 			launch.Args = append(append(launch.Args, args...), "--", p.Address, command)
+			launch.Dir = dir
 		}
 	}
 	link, err := openLine(context.WithValue(ctx, cliLaunchKey{}, &launch), nil, scriptRunCols, scriptRunRows)

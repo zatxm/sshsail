@@ -130,11 +130,11 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 		if e != nil {
 			return nil, e
 		}
-		b, e := readBackupFile(filepath.Join(dir, "known_hosts"))
+		b, e := readBackupFile(sshTrustPath(dir))
 		if e != nil && !os.IsNotExist(e) {
 			return nil, e
 		}
-		put("trust/ssh", string(b))
+		put(sshTrustBackupKey, string(b))
 	}
 	return r, nil
 }
@@ -233,7 +233,7 @@ func validateExtra(k string, v json.RawMessage) error {
 		}
 	case "trust":
 		var x string
-		if id != "ssh" || json.Unmarshal(v, &x) != nil {
+		if k != sshTrustBackupKey || json.Unmarshal(v, &x) != nil {
 			return bad
 		}
 		for line := range strings.SplitSeq(x, "\n") {
@@ -456,11 +456,11 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 			p.KeyRef = "ai-" + id
 		}
 	}
-	if scope.Trust && r["trust/ssh"] != nil && !bytes.Equal(old["trust/ssh"], r["trust/ssh"]) {
+	if scope.Trust && r[sshTrustBackupKey] != nil && !bytes.Equal(old[sshTrustBackupKey], r[sshTrustBackupKey]) {
 		var target, base string
-		_ = json.Unmarshal(r["trust/ssh"], &target)
-		_ = json.Unmarshal(old["trust/ssh"], &base)
-		j.Trust = &backupTrust{base, target}
+		_ = json.Unmarshal(r[sshTrustBackupKey], &target)
+		_ = json.Unmarshal(old[sshTrustBackupKey], &base)
+		j.SSHTrust = &backupTrust{base, target}
 	}
 	return undo, nil
 }

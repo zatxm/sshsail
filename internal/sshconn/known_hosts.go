@@ -94,7 +94,7 @@ func EditKnownHosts(path string, entries []KnownHostEntry, replacements map[stri
 	return editTrustFile(path, func(data []byte) ([]byte, error) {
 		if replacements != nil {
 			keys := &hostKeys{path: path}
-			if err := keys.read(path, true); err != nil {
+			if err := keys.read(path); err != nil {
 				return nil, err
 			}
 			for _, entry := range entries {

@@ -16,11 +16,11 @@ import (
 
 type hostTrustRecord struct {
 	knownhosts.KnownKey
-	names              []string
-	authority, primary bool
+	names     []string
+	authority bool
 }
 
-func (keys *hostKeys) read(path string, primary bool) error {
+func (keys *hostKeys) read(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("ssh trust file: %w", err)
@@ -51,7 +51,7 @@ func (keys *hostKeys) read(path string, primary bool) error {
 			keys.revoked[sha256.Sum256(key.Marshal())] = entry
 			continue
 		}
-		keys.records = append(keys.records, hostTrustRecord{KnownKey: entry, names: names, authority: marker == "cert-authority", primary: primary})
+		keys.records = append(keys.records, hostTrustRecord{KnownKey: entry, names: names, authority: marker == "cert-authority"})
 	}
 	if err := input.Err(); err != nil {
 		return fmt.Errorf("ssh trust file %s: %w", path, err)

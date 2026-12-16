@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,13 +19,14 @@ func (a *workspace) knownHostsPage() {
 		a.notice(err.Error())
 		return
 	}
-	file := filepath.Join(dir, "known_hosts")
+	file := sshTrustPath(dir)
 	theme := a.cfg.colorTheme()
 	searchLabel := a.tr("搜索主机、类型、指纹或注释")
 	query := ui.TextInput("").Placeholder(searchLabel).Label(searchLabel)
 	search := ui.InputGroup(query, glyph("search"), nil).Grow(1)
 	status := ui.WrappedText("").FillWidth().Hidden(true)
-	empty := ui.Text("").Muted().Padding(16).FillWidth().Hidden(true)
+	emptyLabel := ui.Text("").Muted()
+	empty := ui.Box(emptyLabel).Height(50).Padding(6, 0, 0, 0).Center().FillWidth()
 	var entries, filtered []sshconn.KnownHostEntry
 	selected := make(map[int]bool)
 	setStatus := func(text string, failure bool) {
@@ -62,12 +62,13 @@ func (a *workspace) knownHostsPage() {
 	cell := func(text string, grow float32) *ui.Element {
 		return ui.Text(text).Clip().Tooltip(text).Grow(grow)
 	}
+	const rowHeight = 40
 	row := func(check *ui.Element, line, hosts, marker, keyType, fingerprint, comment string, details *ui.Element) *ui.Element {
 		return ui.Row(check, ui.Text(line).Width(34).Clip(), cell(hosts, 1.5), cell(marker, 0.9), cell(keyType, 1.15),
-			cell(fingerprint, 1.8), cell(comment, 1), details).Gap(8).Padding(0, 10).Height(40).AlignItems(ui.Center).FillWidth()
+			cell(fingerprint, 1.8), cell(comment, 1), details).Gap(8).Padding(0, 8).Height(rowHeight).AlignItems(ui.Center).FillWidth()
 	}
 	header := row(all, a.tr("行"), a.tr("主机模式"), a.tr("标记 / 哈希"), a.tr("密钥类型"), a.tr("指纹"), a.tr("注释"), ui.Box().Width(28))
-	list := ui.VirtualList(ui.VirtualListOptions{EstimatedHeight: 40}, func(i int) *ui.Element {
+	list := ui.VirtualList(ui.VirtualListOptions{EstimatedHeight: rowHeight}, func(i int) *ui.Element {
 		e := filtered[i]
 		mark := a.knownHostMarker(e)
 		check := ui.Checkbox("", selected[e.Line]).Label(a.trf("选择第%d行主机记录", e.Line)).Width(28)
@@ -87,7 +88,7 @@ func (a *workspace) knownHostsPage() {
 		}).Size(28, 28)
 		return row(check, strconv.Itoa(e.Line), e.Hosts, mark, e.Type, e.Fingerprint, e.Comment, detail)
 	})
-	list.Element.Fill().MinHeight(180)
+	list.Element.Fill()
 	filter := func() {
 		filtered = filtered[:0]
 		terms := strings.Fields(strings.ToLower(query.Text()))
@@ -101,12 +102,13 @@ func (a *workspace) knownHostsPage() {
 				filtered = append(filtered, entry)
 			}
 		}
-		label := "暂时没有已知主机"
+		label := "暂无记录"
 		if len(entries) != 0 {
 			label = "没有匹配的主机记录"
 		}
-		empty.SetText(a.tr(label)).Hidden(len(filtered) != 0)
-		list.Element.Hidden(len(filtered) == 0)
+		emptyLabel.SetText(a.tr(label))
+		empty.Hidden(len(filtered) != 0)
+		list.Element.Height(float32(len(filtered)) * rowHeight).Hidden(len(filtered) == 0)
 		list.SetCount(len(filtered), false).Refresh()
 		if len(filtered) != 0 {
 			list.ScrollTo(0)
@@ -183,8 +185,9 @@ func (a *workspace) knownHostsPage() {
 	back := ui.Row(glyph("back"), ui.Text(a.tr("安全"))).Gap(6).Label(backLabel).OnClick(a.securityPage)
 	head := ui.Row(back, ui.Text(a.tr("已知主机")).Bold().FontSize(20)).Gap(14).FillWidth()
 	toolbar := ui.Row(search, refresh, retrust, remove).Gap(8).FillWidth()
-	table := ui.Card(header, ui.Separator().FillWidth(), list.Element, empty).Padding(0).Gap(0).Radius(10).Fill()
-	a.showSettingsPage("known-hosts", ui.Column(head, toolbar, status, table).Gap(12).Padding(20, 24).Fill())
+	// Inset the opaque list so it cannot paint over the card's rounded border.
+	table := ui.Card(header, ui.Separator().FillWidth(), list.Element, empty).Padding(0, 2, 6, 2).Gap(0).Radius(10).FillWidth()
+	a.showSettingsPage("known-hosts", ui.Column(head, toolbar, status, ui.Stack(table).Fill()).Gap(12).Padding(20, 24).Fill())
 }
 
 func (a *workspace) knownHostMarker(e sshconn.KnownHostEntry) string {

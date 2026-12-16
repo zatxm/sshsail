@@ -46,12 +46,12 @@ func testConnection(parent context.Context, p Profile, language string) (string,
 			conn.Close()
 			return localize(language, "SSH登录成功"), nil
 		}
-		args, err := connectionArgs(ctx, p)
+		args, dir, err := connectionArgs(p, true)
 		if err != nil {
 			return "", err
 		}
-		args = append([]string{"-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"}, args...)
-		cmd := backgroundSSH(ctx, append(args, "-T", "--", p.Address, "exit 0")...)
+		cmd := backgroundSSH(ctx, append(args, "-o", "ConnectTimeout=6", "-T", "--", p.Address, "exit 0")...)
+		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		var msg strings.Builder
 		cmd.Stderr = &boundedText{dst: &msg, left: 2048}

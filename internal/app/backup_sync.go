@@ -248,7 +248,7 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		ancestor := scope.part(base, true)
 		shared := scope.part(remote, true)
 		defaults := portable(Settings{}, noteLibrary{}, true)
-		defaults["trust/ssh"] = json.RawMessage(`""`)
+		defaults[sshTrustBackupKey] = json.RawMessage(`""`)
 		for _, records := range []portableRecords{ancestor, shared, defaults} {
 			if e = copyBackupDeviceSettings(records, nil); e != nil {
 				return nil, nil, backupFailureAt("select-remote-records", e)

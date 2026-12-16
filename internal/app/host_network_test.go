@@ -237,7 +237,7 @@ esac
 	if err := checkADB(t.Context(), p.Address); err != nil {
 		t.Fatal(err)
 	}
-	args, err := ptyCommand(t.Context(), &p)
+	args, _, err := ptyCommand(t.Context(), &p)
 	if err != nil || !slices.Equal(args, []string{program, "-s", p.Address, "shell", "-tt"}) {
 		t.Fatalf("ADB terminal args %v: %v", args, err)
 	}

@@ -1014,7 +1014,6 @@
   "注释": ["Comment", "註解"],
   "选择第%d行主机记录": ["Select the host entry on line %d", "選取第%d列主機記錄"],
   "查看主机指纹": ["View host fingerprint", "查看主機指紋"],
-  "暂时没有已知主机": ["No known hosts yet", "尚無已知主機"],
   "没有匹配的主机记录": ["No matching host entries", "沒有符合的主機記錄"],
   "已跳过%d条无法识别的记录": ["Skipped %d unreadable entries", "已略過%d筆無法辨識的記錄"],
   "%d条主机信任记录": ["%d host trust entries", "%d筆主機信任記錄"],

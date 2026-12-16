@@ -28,7 +28,7 @@ import (
 func TestOpenSSHConfigLineEndings(t *testing.T) {
 	for _, ending := range []string{"\n", "\r\n"} {
 		output := strings.Join([]string{"hostname 192.0.2.10", "user deploy", "port 16797", ""}, ending)
-		got, _ := readOpenSSHConfig(sshconn.Endpoint{Host: "alias", Port: 22}, output)
+		got := readOpenSSHConfig(sshconn.Endpoint{Host: "alias", Port: 22}, output)
 		want := sshconn.Endpoint{Host: "192.0.2.10", User: "deploy", Port: 16797}
 		if got != want {
 			t.Fatalf("OpenSSH config with line ending %q: got %+v, want %+v", ending, got, want)
@@ -92,11 +92,14 @@ func TestNativeKeyAuthenticationWithOTP(t *testing.T) {
 	}
 	defer listener.Close()
 	addr := listener.Addr().(*net.TCPAddr)
-	path, e := settingsPath()
+	dir, e := dataDirectory()
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = os.WriteFile(filepath.Join(filepath.Dir(path), "known_hosts"), []byte(knownhosts.Line([]string{knownhosts.Normalize(listener.Addr().String())}, host.PublicKey())+"\n"), 0600); e != nil {
+	file := sshTrustPath(dir)
+	legacy := filepath.Join(dir, "known_hosts")
+	record := []byte(knownhosts.Line([]string{listener.Addr().String()}, host.PublicKey()) + "\n")
+	if e = os.WriteFile(legacy, record, 0600); e != nil {
 		t.Fatal(e)
 	}
 	seed, e := otp.Parse("JBSWY3DPEHPK3PXP")
@@ -182,7 +185,17 @@ func TestNativeKeyAuthenticationWithOTP(t *testing.T) {
 	p := Profile{Name: "fixture", Protocol: "SSH", Address: addr.IP.String(), Port: addr.Port, User: "test", Auth: "key", Identity: id.ID, OTPRef: otpID}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
-	conn, _, e := nativeSSHConnect(ctx, p, false, false)
+	conn, _, e := nativeSSHConnect(ctx, p, false, true)
+	if conn != nil {
+		conn.Close()
+	}
+	if e == nil || !strings.Contains(e.Error(), ssh.FingerprintSHA256(host.PublicKey())) {
+		t.Fatalf("expected a trust prompt for a key in the legacy store only: %v", e)
+	}
+	if e = os.WriteFile(file, record, 0600); e != nil {
+		t.Fatal(e)
+	}
+	conn, _, e = nativeSSHConnect(ctx, p, false, false)
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,7 +45,7 @@ func TestFirstSSHTrustSyncMergesCompatibleHostKeys(t *testing.T) {
 	line := func(host string, key ssh.PublicKey) string { return knownhosts.Line([]string{host}, key) + "\n" }
 	trust := func(text string) portableRecords {
 		data, _ := json.Marshal(text)
-		return portableRecords{"trust/ssh": data}
+		return portableRecords{sshTrustBackupKey: data}
 	}
 	shared := line("shared.example:22", key)
 	localText := shared + line("local.example:22", key)
@@ -52,13 +53,13 @@ func TestFirstSSHTrustSyncMergesCompatibleHostKeys(t *testing.T) {
 	local["identity/local-key"] = json.RawMessage(`"local only"`)
 	for _, extra := range []string{"", line("remote.example:22", different)} {
 		merged, err := mergePortable(nil, local, trust(shared+extra))
-		if err != nil || !bytes.Equal(merged["trust/ssh"], trust(localText + extra)["trust/ssh"]) ||
+		if err != nil || !bytes.Equal(merged[sshTrustBackupKey], trust(localText + extra)[sshTrustBackupKey]) ||
 			!bytes.Equal(merged["identity/local-key"], local["identity/local-key"]) {
 			t.Fatalf("first sync did not retain both devices' records: %v", err)
 		}
 	}
 	for _, conflicting := range []string{line("shared.example:22", different), line("*.example:22", different)} {
-		if _, err := mergePortable(nil, local, trust(conflicting)); err == nil || err.Error() != "同步冲突 · trust/ssh" {
+		if _, err := mergePortable(nil, local, trust(conflicting)); err == nil || err.Error() != "同步冲突 · "+sshTrustBackupKey {
 			t.Fatalf("expected a conflict for incompatible trust records: %v", err)
 		}
 	}
@@ -276,6 +277,22 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	if err := saveSettings(settings); err != nil {
 		t.Fatal(err)
 	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostKey, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newTrust := knownhosts.Line([]string{"new.example:22"}, hostKey) + "\n"
+	trustFile := sshTrustPath(runningDataDir)
+	if err := os.MkdirAll(filepath.Dir(trustFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(trustFile, []byte(newTrust), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := keyring.Set(credentialsService, keyRef, "fixture-api-key"); err != nil {
 		t.Fatal(err)
 	}
@@ -286,6 +303,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	scope := backupScope{}
 	scope.set("ai", true)
 	scope.set("mcp", true)
+	scope.set("trust", true)
 	local, err := loadPortable(true, scope)
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +323,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		localPrefs.StartupWindow != settings.StartupWindow || localPrefs.UpdateProxy != settings.UpdateProxy {
 		t.Fatal("local backup did not preserve device settings", err)
 	}
-	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
+	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences", sshTrustBackupKey} {
 		if archive[k] == nil {
 			t.Fatalf("missing backup record %s", k)
 		}
@@ -313,8 +331,9 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	scope.set("ai", false)
 	scope.set("mcp", false)
 	scope.set("commands", false)
+	scope.set("trust", false)
 	skipped := scope.part(local, true)
-	for _, k := range []string{"ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences"} {
+	for _, k := range []string{"ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences", sshTrustBackupKey} {
 		if skipped[k] != nil {
 			t.Fatalf("disabled backup section included %s", k)
 		}
@@ -329,6 +348,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	scope.set("ai", true)
 	scope.set("mcp", true)
 	scope.set("commands", true)
+	scope.set("trust", true)
 	var uploaded []byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -346,6 +366,17 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	if err != nil || !bytes.Equal(cloud["api-key/"+providerID], archive["api-key/"+providerID]) || !bytes.Equal(cloud["mcp/preferences"], archive["mcp/preferences"]) {
 		t.Fatal("cloud sync omitted the AI key or MCP preferences", err)
 	}
+	legacy := maps.Clone(archive)
+	legacy["trust/ssh"], _ = json.Marshal(knownhosts.Line([]string{"old.example:22"}, hostKey) + "\n")
+	delete(legacy, sshTrustBackupKey)
+	legacyData, err := backup.Seal(legacy, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err = unsealBackup(legacyData, password)
+	if err != nil || legacy["trust/ssh"] != nil || legacy["host/lab"] == nil {
+		t.Fatal("legacy backup did not discard only the legacy trust records", err)
+	}
 	runningDataDir = t.TempDir()
 	receiverToken, err := mcpToken(runningDataDir, false)
 	if err != nil {
@@ -362,6 +393,9 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	restored, err := applyPortable(selected, current, true, scope)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(sshTrustPath(runningDataDir)); err != nil || string(data) != newTrust {
+		t.Fatalf("restoration did not recreate the app's new trust file: %v, %q", err, data)
 	}
 	for _, script := range settings.Snippets {
 		if !slices.Contains(restored.Snippets, script) {

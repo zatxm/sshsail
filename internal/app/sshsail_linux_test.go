@@ -17,8 +17,9 @@ func TestHostArgumentsAndPersistence(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := Profile{Name: "开发", Protocol: "SSH", Address: "::1", Port: 2203, User: "deploy", Key: "/tmp/key with spaces"}
-	args, err := p.command()
-	if err != nil || !slices.Equal(args, []string{"ssh", "-p", "2203", "-o", "StrictHostKeyChecking=ask", "-l", "deploy", "-i", p.Key, "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey", "-a", "--", "::1"}) {
+	args, dir, err := ptyCommand(t.Context(), &p)
+	if err != nil || dir != filepath.Join(os.Getenv("HOME"), ".sshsail", "ssh") ||
+		!slices.Equal(args, []string{"ssh", "-F", "./client.conf", "-p", "2203", "-l", "deploy", "-i", p.Key, "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey", "-a", "--", "::1"}) {
 		t.Fatal(args, err)
 	}
 	if err = saveSettings(Settings{Hosts: []Profile{p}}); err != nil {
@@ -112,6 +113,9 @@ func TestUnifiedDataDirectoryMigration(t *testing.T) {
 		if err != nil || string(data) != want {
 			t.Fatalf("%s = %q, %v", name, data, err)
 		}
+	}
+	if _, err := os.Stat(sshTrustPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("old trust was imported, stat: %v", err)
 	}
 	logFile, err := openLogFile()
 	if err != nil {

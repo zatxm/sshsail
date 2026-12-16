@@ -82,7 +82,9 @@ func backupCategory(key string) string {
 	case "bookmark":
 		return "bookmarks"
 	case "trust":
-		return "trust"
+		if key == sshTrustBackupKey {
+			return "trust"
+		}
 	case "identity", "key-link", "tunnel-key-link":
 		return "keys"
 	case "credential", "login", "tunnel-login":

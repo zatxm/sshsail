@@ -166,10 +166,22 @@ func initializeDirectory(dir, previous string) error {
 }
 
 func importData(src, dst string) error {
-	for _, name := range []string{"settings.json", notebookIndex, "app-lock.json", "session-history.json", "assistant-chats.json", "known_hosts", "sshsail.log"} {
+	for _, name := range []string{"settings.json", notebookIndex, "app-lock.json", "session-history.json", "assistant-chats.json", "sshsail.log"} {
 		if err := importFile(filepath.Join(src, name), filepath.Join(dst, name)); err != nil {
 			return err
 		}
+	}
+	trust := sshTrustPath(src)
+	if _, err := os.Stat(trust); err == nil {
+		target := sshTrustPath(dst)
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			return err
+		}
+		if err := importFile(trust, target); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	for _, name := range []string{"keys", "identities", notebookPages, notebookImages, notebookFiles, scriptsDirectory} {
 		source := filepath.Join(src, name)

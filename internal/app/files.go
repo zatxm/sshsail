@@ -16,7 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// OpenSSH handles agent, key, password and known_hosts just like the terminal.
+// OpenSSH handles agent, key and password prompts for managed connections.
 // Askpass runs in its own process; passwords never enter the saved profile.
 func askpass() int {
 	if len(os.Args) != 2 {
@@ -109,15 +109,13 @@ func connectFileTransfer(ctx context.Context, p Profile, shared *ssh.Client, tes
 	if err != nil {
 		return nil, err
 	}
-	base, err := connectionArgs(ctx, p)
+	base, dir, err := connectionArgs(p, test)
 	if err != nil {
 		return nil, err
 	}
-	if test {
-		base = append([]string{"-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"}, base...)
-	}
 	args := append(base, "-o", "ConnectTimeout=15", "-T", "-s", "--", p.Address, "sftp")
 	cmd := backgroundSSH(ctx, args...)
+	cmd.Dir = dir
 	language, _ := ctx.Value(connectionLocale{}).(string)
 	cmd.Env = append(os.Environ(), "SSHSAIL_ASKPASS_LANG="+language, "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force", "SSHSAIL_ASKPASS=1")
 	out, err := cmd.StdoutPipe()

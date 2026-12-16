@@ -40,7 +40,7 @@ func serialStatus(file io.ReadWriteCloser) error {
 }
 
 func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
-	args, err := ptyCommand(l.ctx, p)
+	args, dir, err := ptyCommand(l.ctx, p)
 	if err != nil {
 		return err
 	}
@@ -67,11 +67,11 @@ func (l *lineLink) startPTY(p *Profile, cols, rows int) error {
 	}
 	defer slave.Close()
 	cmd := exec.CommandContext(l.ctx, args[0], args[1:]...)
+	cmd.Dir = dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	env := os.Environ()
 	if login, _ := l.ctx.Value(cliLaunchKey{}).(*cliLaunch); login != nil {
 		env = login.Env
-		cmd.Dir = login.Dir
 	}
 	cmd.Env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}

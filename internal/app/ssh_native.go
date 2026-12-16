@@ -36,9 +36,8 @@ func (p Profile) proxy() *sshconn.Proxy {
 
 // Look up OpenSSH aliases without starting a remote session. Direct hosts also
 // work on machines where the optional system client has not been installed.
-func sshEndpoint(ctx context.Context, p Profile) (sshconn.Endpoint, []string) {
+func sshEndpoint(ctx context.Context, p Profile) sshconn.Endpoint {
 	ep := sshconn.Endpoint{Host: p.Address, Port: uint16(p.Port), User: p.User}
-	var known []string
 	args := []string{"-G"}
 	if p.Port > 0 {
 		args = append(args, "-p", strconv.Itoa(p.Port))
@@ -50,7 +49,7 @@ func sshEndpoint(ctx context.Context, p Profile) (sshconn.Endpoint, []string) {
 	child := backgroundSSH(ctx, append(args, "--", p.Address)...)
 	child.Stdout = &boundedText{dst: &out, left: 128 << 10}
 	if child.Run() == nil {
-		ep, known = readOpenSSHConfig(ep, out.String())
+		ep = readOpenSSHConfig(ep, out.String())
 	}
 	if ep.User == "" {
 		if u, err := user.Current(); err == nil {
@@ -66,11 +65,10 @@ func sshEndpoint(ctx context.Context, p Profile) (sshconn.Endpoint, []string) {
 	if ep.Port == 0 {
 		ep.Port = 22
 	}
-	return ep, known
+	return ep
 }
 
-func readOpenSSHConfig(ep sshconn.Endpoint, output string) (sshconn.Endpoint, []string) {
-	var known []string
+func readOpenSSHConfig(ep sshconn.Endpoint, output string) sshconn.Endpoint {
 	for line := range strings.SplitSeq(output, "\n") {
 		k, v, ok := strings.Cut(line, " ")
 		if !ok {
@@ -86,19 +84,9 @@ func readOpenSSHConfig(ep sshconn.Endpoint, output string) (sshconn.Endpoint, []
 			if n, err := strconv.ParseUint(v, 10, 16); err == nil {
 				ep.Port = uint16(n)
 			}
-		case "userknownhostsfile", "globalknownhostsfile":
-			for _, path := range strings.Fields(v) {
-				if strings.HasPrefix(path, "~/") {
-					home, _ := os.UserHomeDir()
-					path = filepath.Join(home, path[2:])
-				}
-				if stat, err := os.Stat(path); err == nil && stat.Mode().IsRegular() {
-					known = append(known, path)
-				}
-			}
 		}
 	}
-	return ep, known
+	return ep
 }
 
 func sshAuthentication(p Profile) (sshconn.Authentication, error) {
@@ -160,16 +148,16 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 			return nil, sshconn.Endpoint{}, err
 		}
 	}
-	ep, trusted := sshEndpoint(ctx, p)
+	ep := sshEndpoint(ctx, p)
 	if inspect && !strings.EqualFold(inspectAddress, net.JoinHostPort(ep.Host, strconv.Itoa(int(ep.Port)))) {
 		return nil, ep, errors.New(connectionText(ctx, "实际连接地址与所选主机不一致"))
 	}
-	path, err := settingsPath()
+	dir, err := dataDirectory()
 	if err != nil {
 		return nil, ep, err
 	}
 	notify := make(chan struct{}, 1)
-	cfg := sshconn.Config{Host: ep.Host, Port: ep.Port, User: ep.User, KnownHostsPath: filepath.Join(filepath.Dir(path), "known_hosts"), TrustedFiles: trusted,
+	cfg := sshconn.Config{Host: ep.Host, Port: ep.Port, User: ep.User, KnownHostsPath: sshTrustPath(dir),
 		InspectHostKey: inspect,
 		DialTimeout:    12 * time.Second, PrimaryShell: interactive, NoProbes: true, InteractiveOnly: p.InteractiveOnly, Proxy: p.proxy(), Authentication: map[sshconn.Endpoint]sshconn.Authentication{}, Algorithms: map[string]sshconn.Algorithms{},
 		Notify: func() {
@@ -188,13 +176,12 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 		if err != nil {
 			return nil, ep, err
 		}
-		endpoint, files := sshEndpoint(ctx, hop)
+		endpoint := sshEndpoint(ctx, hop)
 		if _, repeat := profiles[endpoint]; repeat {
 			return nil, ep, errors.New("SSH跳板形成循环")
 		}
 		profiles[endpoint] = hop
 		cfg.ProxyJumps = append(cfg.ProxyJumps, endpoint)
-		cfg.TrustedFiles = append(cfg.TrustedFiles, files...)
 	}
 	for endpoint, profile := range profiles {
 		if !inspect || endpoint != ep {

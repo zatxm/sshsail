@@ -147,7 +147,11 @@ func sshBackupTestHost(t *testing.T, subsystem bool, root, settingsDir string) P
 	}
 	t.Cleanup(func() { listener.Close() })
 	addr := listener.Addr().(*net.TCPAddr)
-	if err := os.WriteFile(filepath.Join(settingsDir, "known_hosts"), []byte(knownhosts.Line([]string{addr.String()}, signer.PublicKey())+"\n"), 0600); err != nil {
+	file := sshTrustPath(settingsDir)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(knownhosts.Line([]string{addr.String()}, signer.PublicKey())+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

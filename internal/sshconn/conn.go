@@ -255,8 +255,6 @@ type Config struct {
 	// KnownHostsPath is the app-owned file that remembers trusted keys. It is
 	// created on first use.
 	KnownHostsPath string
-	// TrustedFiles are additional read-only OpenSSH host-key databases.
-	TrustedFiles []string
 	// InspectHostKey returns the target's key before user authentication.
 	InspectHostKey bool
 	// IdentityFiles lists private keys to try. Nil means ~/.ssh/id_ed25519,
@@ -720,7 +718,7 @@ func (conn *Conn) openRoute() (*ssh.Client, string, error) {
 	if target.Host == "" {
 		return nil, "", errors.New("sshconn: no host")
 	}
-	trust, err := newHostKeys(conn.config.KnownHostsPath, conn.config.TrustedFiles...)
+	trust, err := newHostKeys(conn.config.KnownHostsPath)
 	if err != nil {
 		return nil, "", err
 	}

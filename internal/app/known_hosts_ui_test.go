@@ -53,8 +53,25 @@ func TestHostsHeaderOpensKnownHosts(t *testing.T) {
 			if a.page != "known-hosts" || !heading || a.keysExpanded {
 				t.Fatal("the host header link did not open the known hosts page directly")
 			}
+			empty := host.node(a.tr("暂无记录"))
+			box := knownHostsParent(t, host, empty)
+			card := knownHostsParent(t, host, box)
+			if offset := empty.Bounds.Min.X + empty.Bounds.Max.X - card.Bounds.Min.X - card.Bounds.Max.X; offset < -2 || offset > 2 || card.Bounds.Dy() > 110 {
+				t.Fatalf("expected a compact table with a centered label: %v, %v", card.Bounds, empty.Bounds)
+			}
 		})
 	}
+}
+
+func knownHostsParent(t *testing.T, host *historyTestHost, child fego.AccessNode) fego.AccessNode {
+	t.Helper()
+	for _, node := range host.nodes {
+		if node.ID == child.Parent {
+			return node
+		}
+	}
+	t.Fatalf("missing parent of %q", child.Label)
+	return fego.AccessNode{}
 }
 
 func TestKnownHostsPageFiltersAndDeletesSelectedRow(t *testing.T) {
@@ -71,7 +88,10 @@ func TestKnownHostsPageFiltersAndDeletesSelectedRow(t *testing.T) {
 	}
 	keep := knownhosts.Line([]string{"first.test:22"}, key) + " keep this\n"
 	remove := knownhosts.Line([]string{"second.test:2202"}, key) + " remove this\n"
-	file := filepath.Join(runningDataDir, "known_hosts")
+	file := sshTrustPath(runningDataDir)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(file, []byte(keep+remove), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +123,17 @@ func TestKnownHostsPageFiltersAndDeletesSelectedRow(t *testing.T) {
 	if host.node("first.test").ID != 0 || host.node("[second.test]:2202").ID == 0 {
 		t.Fatal("search by comment did not filter the trust entries")
 	}
-	before := host.node("[second.test]:2202").Bounds
+	entry := host.node("[second.test]:2202")
+	before := entry.Bounds
+	row := knownHostsParent(t, host, entry)
+	list := knownHostsParent(t, host, row)
+	for list.Role != "list" {
+		list = knownHostsParent(t, host, list)
+	}
+	card := knownHostsParent(t, host, list)
+	if list.Bounds.Dy() != row.Bounds.Dy() || !list.Bounds.In(card.Bounds.Inset(1)) || card.Bounds.Dy() > 100 {
+		t.Fatalf("filtered table should enclose a single row: card %v, list %v", card.Bounds, list.Bounds)
+	}
 	act("选择第2行主机记录", "checkbox", "press", "")
 	frame()
 	if host.node("重新信任").Disabled || host.node("删除").Disabled {

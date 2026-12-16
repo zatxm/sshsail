@@ -24,7 +24,7 @@ type hostKeys struct {
 	revoked map[[32]byte]knownhosts.KnownKey
 }
 
-func newHostKeys(path string, imported ...string) (*hostKeys, error) {
+func newHostKeys(path string) (*hostKeys, error) {
 	if path == "" {
 		return nil, errors.New("sshconn: no known-hosts file configured")
 	}
@@ -39,13 +39,8 @@ func newHostKeys(path string, imported ...string) (*hostKeys, error) {
 		return nil, err
 	}
 	keys := &hostKeys{path: path}
-	if err := keys.read(path, true); err != nil {
+	if err := keys.read(path); err != nil {
 		return nil, err
-	}
-	for _, path := range imported {
-		if err := keys.read(path, false); err != nil {
-			return nil, err
-		}
 	}
 	return keys, nil
 }
@@ -54,7 +49,7 @@ func (keys *hostKeys) algorithms(address string) []string {
 	host := knownhosts.Normalize(address)
 	var result []string
 	for _, record := range keys.records {
-		if !record.primary || record.authority || !record.matches(host) {
+		if record.authority || !record.matches(host) {
 			continue
 		}
 		for _, algorithm := range keyAlgorithms(record.Key.Type()) {
@@ -230,6 +225,9 @@ func MergeTrustFile(path, base, target string) error {
 }
 
 func editTrustFile(path string, edit func([]byte) ([]byte, error)) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
 	lease, err := filelock.Acquire(path+".lock", filelock.Write)
 	if err != nil {
 		return err
