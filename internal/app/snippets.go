@@ -67,31 +67,43 @@ func (a *workspace) snippetRows(rows []controlRow) []controlRow {
 
 func (a *workspace) buildSnippetRow(row controlRow) *ui.Element {
 	c := a.cfg.Snippets[row.index]
-	edit := func() { a.snippetForm(row.index, c) }
 	preview, _, _ := strings.Cut(c.Command, "\n")
 	if c.ShellScript {
 		preview = a.tr("Shell脚本") + " · " + preview
 	}
-	editButton := iconButton("edit", a.tr("编辑指令集"), edit).Tooltip("").Size(26, 28)
-	remove := iconButton("trash", a.tr("删除指令集"), func() {
-		msg := ui.Text("").Hidden(true)
-		a.showDialog(a.deleteDialog(a.trf("指令集「%s」", c.Name), msg, a.deleteButton(func() {
-			s := a.cfg
-			i := slices.Index(s.Snippets, c)
-			if i < 0 {
-				return
+	more := a.controlMenu(a.trf("%s的更多操作", c.Name), func() []ui.MenuItem {
+		var run func()
+		if c.ShellScript {
+			run = func() { a.pickScriptBatch(c) }
+		} else if a.page == "" && a.active != nil && a.active.term.canSendSnippet() {
+			t := a.active.term
+			run = func() {
+				if i := slices.Index(a.cfg.Snippets, c); i >= 0 && t.active() {
+					a.showSnippetPicker(t, i)
+				}
 			}
-			s.Snippets = slices.Delete(slices.Clone(s.Snippets), i, i+1)
-			msg.Hidden(false)
-			a.savePanelChange(s, msg)
-		})), nil)
-	}).Size(26, 28)
-	actions := []*ui.Element{editButton, remove}
-	if c.ShellScript {
-		batch := iconButton("play", a.tr("批量运行"), func() { a.pickScriptBatch(c) }).Size(26, 28)
-		actions = append([]*ui.Element{batch}, actions...)
-	}
-	return controlItem(c.Name, c.Name, row.grouped, []*ui.Element{ui.Text(preview).FontSize(11).Muted().Clip().Tooltip(preview)}, actions).OnClick(edit)
+		}
+		return []ui.MenuItem{
+			{Label: a.tr("运行"), Disabled: run == nil, Action: run},
+			{Label: a.tr("修改"), Action: func() { a.snippetForm(row.index, c) }},
+			{Label: a.tr("删除"), Action: func() { a.confirmDeleteSnippet(c) }},
+		}
+	})
+	return controlItem(c.Name, c.Name, row.grouped, []*ui.Element{ui.Text(preview).FontSize(11).Muted().Clip().Tooltip(preview)}, more)
+}
+
+func (a *workspace) confirmDeleteSnippet(c snippet) {
+	msg := ui.Text("").Hidden(true)
+	a.showDialog(a.deleteDialog(a.trf("指令集「%s」", c.Name), msg, a.deleteButton(func() {
+		s := a.cfg
+		i := slices.Index(s.Snippets, c)
+		if i < 0 {
+			return
+		}
+		s.Snippets = slices.Delete(slices.Clone(s.Snippets), i, i+1)
+		msg.Hidden(false)
+		a.savePanelChange(s, msg)
+	})), nil)
 }
 
 func (a *workspace) snippetForm(idx int, old snippet) {
@@ -225,6 +237,10 @@ func (a *workspace) snippetForm(idx int, old snippet) {
 }
 
 func (a *workspace) pickSnippet(t *terminalTab) {
+	a.showSnippetPicker(t, -1)
+}
+
+func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 	if !t.canSendSnippet() {
 		return
 	}
@@ -236,7 +252,7 @@ func (a *workspace) pickSnippet(t *terminalTab) {
 			names[i] = s.Group + " / " + s.Name
 		}
 	}
-	picker := ui.Select(names, -1).FloatingLabel(a.tr("指令集")).FillWidth()
+	picker := ui.Select(names, initial).FloatingLabel(a.tr("指令集")).FillWidth()
 	input := ui.TextArea("").FloatingLabel(a.tr("命令")).FillWidth()
 	run := ui.Switch(a.tr("立即执行"), true)
 	lines := ui.Switch(a.tr("逐行发送"), false)
@@ -257,7 +273,7 @@ func (a *workspace) pickSnippet(t *terminalTab) {
 	}
 	list := ui.ScrollView(choices).Height(90).FillWidth().Hidden(true)
 	target.OnSelect(func(i int) { list.Hidden(script || i != 2) })
-	picker.OnSelect(func(i int) {
+	selectSnippet := func(i int) {
 		if i < 0 || i >= len(snippets) {
 			return
 		}
@@ -277,7 +293,9 @@ func (a *workspace) pickSnippet(t *terminalTab) {
 		action.SetText(a.tr(button))
 		batch.Hidden(!script)
 		msg.SetText("")
-	})
+	}
+	picker.OnSelect(selectSnippet)
+	selectSnippet(initial)
 	body := ui.Column(picker, input, target, list, sendOptions, msg)
 	send := func() {
 		command := sanitizeSnippetText(input.Text(), script)

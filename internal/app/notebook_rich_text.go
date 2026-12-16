@@ -56,7 +56,7 @@ func noteFormatColor(color uint32) ui.Color {
 
 func (c *notebookCanvas) drawsTextFlow(w *notebookWidget) bool {
 	return w.formatted || w.lineSpacing != 0 || !w.code && c.page.Color != 0 ||
-		(w.borderless || c.n.a.cfg.Theme == "dark") && w.editor.ContainsFocus()
+		(w.borderless || darkColor(c.n.a.cfg.colorTheme().Background)) && w.editor.ContainsFocus()
 }
 
 func (c *notebookCanvas) styledTextSurface(w *notebookWidget, body *ui.Element, base float32, background ui.Color) *ui.Element {

@@ -7,15 +7,13 @@ import (
 )
 
 func TestDialogBackgroundUsesRaisedSurfaceInDarkTheme(t *testing.T) {
-	for _, tc := range []struct {
-		theme string
-		want  ui.Color
-	}{
-		{"dark", ui.Dark.Raised},
-		{"light", ui.Light.Background},
-	} {
-		t.Run(tc.theme, func(t *testing.T) {
-			a := &workspace{cfg: Settings{Theme: tc.theme}}
+	for _, preset := range appThemes {
+		t.Run(preset.id, func(t *testing.T) {
+			want := preset.colors.Background
+			if darkColor(want) {
+				want = preset.colors.Raised
+			}
+			a := &workspace{cfg: Settings{Theme: preset.id}}
 			a.build()
 			host := ui.NewDocumentTester(a.doc, 1120, 720)
 			defer host.Close()
@@ -24,8 +22,8 @@ func TestDialogBackgroundUsesRaisedSurfaceInDarkTheme(t *testing.T) {
 			a.showDialog(panel, nil)
 			snapshot := host.Snapshot()
 			r := panel.Bounds()
-			if got := snapshot.RGBAAt(int(r.X+14), int(r.Y+r.H/2)); got != tc.want {
-				t.Fatalf("dialog background = %v, want %v", got, tc.want)
+			if got := snapshot.RGBAAt(int(r.X+14), int(r.Y+r.H/2)); got != want {
+				t.Fatalf("dialog background = %v, want %v", got, want)
 			}
 		})
 	}

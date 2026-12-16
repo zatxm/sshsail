@@ -83,14 +83,15 @@ func (a *workspace) startScriptBatch(name, script, command, folder, destination 
 		return ui.Row(ui.Text(h.profile.Name).Clip().Grow(1), ui.Text(a.tr(string(h.state))).TextColor(color).FontSize(12)).
 			Gap(6).Padding(0, 6).Height(30).AlignItems(ui.Center).FillWidth()
 	})
-	b.list.Element.Height(float32(min(4, len(hosts))*30 + 2)).FillWidth().Border(a.cfg.colorTheme().Border).Radius(8)
+	listFrame := ui.Box(b.list.Element.Fill()).Padding(4, 2).Height(float32(min(4, len(hosts))*30 + 8)).
+		FillWidth().Border(a.cfg.colorTheme().Border).Radius(8)
 	b.list.OnSelection(func(keys []int) {
 		if len(keys) == 1 {
 			a.selectBatchHost(b, keys[0])
 		}
 	})
 	b.list.OnSubmit(func(i int) { a.selectBatchHost(b, i) })
-	a.scriptPane.Children(header, ui.WrappedText(name).Bold().FillWidth(), b.summary, b.list.Element, b.body)
+	a.scriptPane.Children(header, ui.WrappedText(name).Bold().FillWidth(), b.summary, listFrame, b.body)
 	a.setScriptPaneVisible(true)
 	a.nextBatchHost(b, true)
 }

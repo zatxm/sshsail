@@ -177,7 +177,7 @@ func (a *workspace) paletteSettings() *ui.Element {
 	}
 	group := ui.Select(a.trOptions([]string{"原创", "经典"}), initialGroup).Label(a.tr("调色板类别")).Width(128)
 	expanded := false
-	grid := ui.Grid(3).Gap(10).FillWidth()
+	grid := ui.Grid(3).Gap(10).Padding(0, 0, ui.CardShadowHeight, 0).FillWidth()
 	toggle := ui.Button("", nil)
 	theme := a.cfg.colorTheme()
 	var refresh func()

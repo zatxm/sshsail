@@ -459,7 +459,7 @@ func (a *workspace) showChat() {
 	selectModel := ui.Select(names, modelIndex).Label(a.tr("模型")).Tooltip(p.Model).Grow(1).Height(32).Clip()
 	selectProvider.OnSelect(func(i int) { a.aiProviderID = providers[i].ID; a.aiModel = ""; a.showChat() })
 	selectModel.OnSelect(func(i int) { a.aiModel = names[i]; a.showChat() })
-	view := ui.Column().FillWidth().Gap(12)
+	view := ui.Column().FillWidth().Gap(12).Padding(0, 0, ui.CardShadowHeight, 0)
 	var draftActions []*ui.Element
 	canSaveDraft := func() bool {
 		t := a.aiTarget

@@ -12,6 +12,10 @@ import (
 )
 
 func scriptBatchHostLabel(p Profile) string {
+	return p.Name + " · " + scriptBatchHostAddress(p)
+}
+
+func scriptBatchHostAddress(p Profile) string {
 	address := p.Address
 	if p.Port != 0 && p.Port != 22 {
 		address = net.JoinHostPort(address, strconv.Itoa(p.Port))
@@ -19,7 +23,7 @@ func scriptBatchHostLabel(p Profile) string {
 	if p.User != "" {
 		address = p.User + "@" + address
 	}
-	return p.Name + " · " + address
+	return address
 }
 
 func batchScriptHosts(hosts []Profile) []Profile {
@@ -70,7 +74,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 	selected := make(map[int]bool)
 	search := ui.TextInput("").FloatingLabel(a.tr("搜索主机")).FillWidth()
 	empty := ui.WrappedText("").Muted().FillWidth().Hidden(true)
-	count := ui.Text("").Muted().Grow(1)
+	count := ui.Text("").FontSize(13).Muted().Clip()
 	message := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).Hidden(true).FillWidth()
 	choose := ui.Button(a.tr("选择本地文件夹"), nil)
 	localPath := ui.WrappedText("").Muted().SelectableText().FillWidth().Hidden(true)
@@ -81,10 +85,12 @@ func (a *workspace) pickScriptBatch(s snippet) {
 	}
 	run := ui.PrimaryButton(a.tr(runLabel), nil)
 	all := ui.Checkbox(a.tr("选择所有匹配主机"), false)
+	clearSelection := iconButton("sweep", a.tr("清空选择"), nil).Size(30, 30)
 	var folder string
 	var inspectCancel context.CancelFunc
 	update := func() {
 		count.SetText(a.trf("已选%d台主机", len(selected)))
+		clearSelection.Disabled(len(selected) == 0)
 		allChecked := len(filtered) != 0
 		for _, i := range filtered {
 			if !selected[i] {
@@ -95,21 +101,35 @@ func (a *workspace) pickScriptBatch(s snippet) {
 		all.SetChecked(allChecked).Disabled(len(filtered) == 0)
 		run.Disabled(len(selected) == 0 || s.SelectFolder && (folder == "" || !validScriptDestination(destination.Text())))
 	}
-	list := ui.VirtualList(ui.VirtualListOptions{EstimatedHeight: 36}, func(index int) *ui.Element {
+	const hostHeight = 50
+	theme := a.cfg.colorTheme()
+	list := ui.VirtualList(ui.VirtualListOptions{EstimatedHeight: hostHeight}, func(index int) *ui.Element {
 		i := filtered[index]
 		p := hosts[i]
-		check := ui.Checkbox(labels[i], selected[i]).Tooltip(labels[i]).Grow(1)
-		check.OnToggle(func(on bool) {
+		check := ui.Checkbox("", selected[i]).Label(labels[i]).Width(16)
+		toggle := func(on bool) {
 			if on {
 				selected[i] = true
 			} else {
 				delete(selected, i)
 			}
 			update()
+		}
+		check.OnToggle(toggle)
+		// Plain dialog labels reflow, but virtual rows must stay two lines tall.
+		details := ui.Column(
+			ui.RichText(ui.Span{Text: p.Name, Bold: true}).FontSize(13).Clip(),
+			ui.RichText(ui.Span{Text: scriptBatchHostAddress(p), Color: theme.Muted}).FontSize(12).Clip(),
+		).Gap(2).Grow(1).Clip()
+		protocol := ui.Box(ui.RichText(ui.Span{Text: p.Protocol}).FontSize(12)).Center().Size(50, 23).Radius(6).Background(theme.Raised)
+		return ui.Row(check, details, protocol).Gap(10).Padding(0, 16, 0, 12).Height(hostHeight).FillWidth().
+			Tooltip(labels[i]).OnClick(func() {
+			check.SetChecked(!check.Checked())
+			toggle(check.Checked())
 		})
-		return ui.Row(check, ui.Text(p.Protocol).Muted().FontSize(12)).AlignItems(ui.Center).Gap(8).Padding(0, 8).Height(36).FillWidth()
 	})
-	list.Element.Height(180).FillWidth().Border(a.cfg.colorTheme().Border).Radius(8)
+	list.Element.Fill()
+	frame := ui.Box(list.Element).Padding(1).Border(theme.Border).Radius(0).FillWidth().Height(float32(min(len(hosts), 4)*hostHeight + 2))
 	filter := func() {
 		filtered = filtered[:0]
 		terms := strings.Fields(strings.ToLower(search.Text()))
@@ -130,7 +150,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 			emptyText = "没有可用于脚本批量运行的SSH或Mosh主机"
 		}
 		empty.SetText(a.tr(emptyText)).Hidden(len(filtered) != 0)
-		list.Element.Hidden(len(filtered) == 0)
+		frame.Hidden(len(filtered) == 0)
 		list.SetCount(len(filtered), false).Refresh()
 		if len(filtered) > 0 {
 			list.ScrollTo(0)
@@ -148,7 +168,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 		list.Refresh()
 		update()
 	})
-	clearSelection := ui.Button(a.tr("清空选择"), func() {
+	clearSelection.OnClick(func() {
 		clear(selected)
 		list.Refresh()
 		update()
@@ -157,7 +177,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 	form := ui.Column(
 		ui.WrappedText(s.Name).Bold().FillWidth(),
 		ui.WrappedText(a.tr("按列表顺序逐台运行，单台失败后继续。")).Muted().FillWidth(),
-		search, ui.Row(all, count, clearSelection).Gap(6).AlignItems(ui.Center).FillWidth(), empty, list.Element,
+		search, ui.Row(all, ui.Row(count, clearSelection).Gap(3)).Gap(16).FillWidth(), empty, frame,
 	).Gap(9).FillWidth()
 	selectFolder := func(local string) {
 		if inspectCancel != nil {

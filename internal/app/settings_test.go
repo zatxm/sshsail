@@ -9,6 +9,98 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
+func TestAppThemeVariants(t *testing.T) {
+	if themeIndex("") != themeIndex("light") || themeIndex("unknown") != themeIndex("light") {
+		t.Fatal("missing and unknown themes must use classic white")
+	}
+	for i, preset := range appThemes {
+		if themeIndex(preset.id) != i || localize("en", preset.label) == preset.label {
+			t.Errorf("invalid theme choice %q", preset.id)
+		}
+		want := ui.Light
+		switch preset.id {
+		case "dark", "midnight", "twilight", "pine", "black-gold",
+			"deep-sea", "indigo", "olive", "burgundy", "graphite":
+			want = ui.Dark
+		}
+		theme := Settings{Theme: preset.id}.colorTheme()
+		if darkColor(theme.Text) == darkColor(theme.Background) || darkColor(theme.AccentText) == darkColor(theme.Accent) {
+			t.Errorf("text and background have matching brightness in %s", preset.id)
+		}
+		if displayColors("", theme).cursor != displayColors("", want).cursor ||
+			displayColors("潮汐", theme) != displayColors("潮汐", want) {
+			t.Errorf("wrong terminal palette variant for %s", preset.id)
+		}
+	}
+}
+
+func TestThemeMenuAtMinimumWindowSize(t *testing.T) {
+	previous := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = previous })
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	a.build()
+	a.generalSettings()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: minWindowHeight, Scale: 1}}
+	view := a.doc.Mount(h)
+	defer view.Close()
+	view.Event(fego.Event{Kind: fego.Paint})
+	for _, n := range h.nodes {
+		if n.Label == "主题" && n.Value != "" {
+			h.Click(float32(n.Bounds.Max.X-12), float32(n.Bounds.Min.Y+n.Bounds.Dy()/2))
+			break
+		}
+	}
+	first := h.node(appThemes[0].label).Bounds
+	if first.Empty() {
+		t.Fatal("theme menu did not open")
+	}
+	h.Send(fego.Event{Kind: fego.Scroll, X: float32(first.Min.X + 10), Y: float32(first.Min.Y + 10), DY: 1200})
+	want := appThemes[len(appThemes)-1]
+	r := h.node(want.label).Bounds
+	if r.Empty() || r.Max.Y > h.Height {
+		t.Fatalf("last theme outside menu: %v", r)
+	}
+	h.Click(float32(r.Min.X+r.Dx()/2), float32(r.Min.Y+r.Dy()/2))
+	if a.cfg.Theme != want.id || h.Snapshot().RGBAAt(0, 0) != want.colors.Sidebar {
+		t.Fatalf("last theme not applied: %q", a.cfg.Theme)
+	}
+	if saved, err := loadSettings(); err != nil || saved.Theme != want.id {
+		t.Fatalf("saved theme = %q, err = %v", saved.Theme, err)
+	}
+}
+
+func TestSettingsCardShadow(t *testing.T) {
+	for _, preset := range appThemes {
+		theme := preset.id
+		for _, scale := range []float32{1, 1.25, 1.5, 2} {
+			last := ui.Box().Height(52).FillWidth()
+			group := settingsGroup("Group", ui.Box().Height(52), last)
+			single := ui.Box().Height(52).FillWidth()
+			section := settingsSection("Section", settingsCard(single))
+			doc := ui.View(settingsSurface(group, section)).Theme(Settings{Theme: theme}.colorTheme())
+			host := &ui.Tester{Document: doc, Width: int(360 * scale), Height: int(340 * scale), Scale: scale}
+			v := doc.Mount(host)
+			v.Event(fego.Event{Kind: fego.Paint})
+			img := host.Snapshot()
+			v.Close()
+			for _, row := range []*ui.Element{last, single} {
+				r := remotePixelBounds(row.Bounds(), scale)
+				x := r.Min.X + r.Dx()/2
+				bg := img.RGBAAt(x, r.Max.Y+int(10*scale))
+				for _, edge := range []int{r.Min.X + 1, r.Max.X - 2} {
+					if img.RGBAAt(edge, r.Max.Y+int(5*scale)) != bg {
+						t.Errorf("square shadow corner at x=%d for %s, scale %v", edge, theme, scale)
+					}
+				}
+				if img.RGBAAt(x, r.Max.Y+int(3*scale)) == bg {
+					t.Errorf("clipped bottom shadow at %v for %s, scale %v", r, theme, scale)
+				}
+			}
+		}
+	}
+}
+
 func TestSettingsPageReset(t *testing.T) {
 	oldDir := runningDataDir
 	t.Cleanup(func() { runningDataDir = oldDir })

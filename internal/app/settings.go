@@ -100,7 +100,8 @@ func settingsCard(rows ...*ui.Element) *ui.Element {
 		}
 		children = append(children, row)
 	}
-	return ui.Card(children...).Radius(12).Padding(0).Gap(0).FillWidth()
+	card := ui.Card(children...).Radius(12).Padding(0).Gap(0).FillWidth()
+	return ui.Box(card).Padding(0, 0, ui.CardShadowHeight, 0).FillWidth()
 }
 
 func listPagination(page, pages, total int, onChange func(int)) *ui.Element {
@@ -238,13 +239,16 @@ func (a *workspace) generalSettings() {
 		a.generalSettings()
 	})
 
-	themes := []string{"light", "dark"}
-	theme := ui.Select(a.trOptions([]string{"浅色", "深色"}), max(0, slices.Index(themes, a.cfg.Theme))).Width(136)
+	labels := make([]string, len(appThemes))
+	for i := range appThemes {
+		labels[i] = a.tr(appThemes[i].label)
+	}
+	theme := ui.Select(labels, themeIndex(a.cfg.Theme)).Width(136)
 	theme.Label(a.tr("主题")).OnSelect(func(i int) {
 		next := a.cfg
-		next.Theme = themes[i]
+		next.Theme = appThemes[i].id
 		if !a.savePreferences(next) {
-			theme.SetSelected(max(0, slices.Index(themes, a.cfg.Theme)))
+			theme.SetSelected(themeIndex(a.cfg.Theme))
 			return
 		}
 		a.applyTheme()

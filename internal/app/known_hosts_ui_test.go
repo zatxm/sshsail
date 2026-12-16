@@ -14,7 +14,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-func TestHostsHeaderOpensKnownHosts(t *testing.T) {
+func TestHostsHeaderMenuOpensKnownHosts(t *testing.T) {
 	old := runningDataDir
 	runningDataDir = t.TempDir()
 	t.Cleanup(func() { runningDataDir = old })
@@ -32,9 +32,14 @@ func TestHostsHeaderOpensKnownHosts(t *testing.T) {
 			view := a.doc.Mount(host)
 			defer view.Close()
 			view.Event(fego.Event{Kind: fego.Paint})
-			button, add := host.node(tc.knownHosts), host.node(a.tr("新增主机"))
-			if button.ID == 0 || add.ID == 0 || button.Bounds.Min.Y != add.Bounds.Min.Y || button.Bounds.Max.X > add.Bounds.Min.X {
-				t.Fatalf("known hosts link is missing or outside the host header: %v, %v", button.Bounds, add.Bounds)
+			more, add := host.node(a.tr("主机更多操作")), host.node(a.tr("新增主机"))
+			if more.ID == 0 || add.ID == 0 || more.Bounds.Min.Y != add.Bounds.Min.Y || add.Bounds.Max.X > more.Bounds.Min.X {
+				t.Fatalf("expected add and more in the host header: %v, %v", add.Bounds, more.Bounds)
+			}
+			if host.node(tc.knownHosts).ID != 0 || slices.ContainsFunc(host.nodes, func(n fego.AccessNode) bool {
+				return n.Parent == more.Parent && n.Label == a.tr("新建目录")
+			}) {
+				t.Fatal("secondary actions should only appear in the host menu")
 			}
 			labels := 0
 			for _, node := range host.nodes {
@@ -45,13 +50,22 @@ func TestHostsHeaderOpensKnownHosts(t *testing.T) {
 			if labels != 2 {
 				t.Fatalf("expected the navigation and header both to read %q, found %d", tc.hosts, labels)
 			}
+			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: more.ID, Action: "press"})
+			view.Event(fego.Event{Kind: fego.Paint})
+			button, paste := host.node(tc.knownHosts), host.node(a.tr("粘贴"))
+			folder := slices.ContainsFunc(host.nodes, func(n fego.AccessNode) bool {
+				return n.Parent == button.Parent && n.Label == a.tr("新建目录") && !n.Disabled
+			})
+			if button.ID == 0 || button.Disabled || !folder || paste.ID == 0 || !paste.Disabled {
+				t.Fatal("expected known hosts, new folder and disabled paste in the host menu")
+			}
 			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: button.ID, Action: "press"})
 			view.Event(fego.Event{Kind: fego.Paint})
 			heading := slices.ContainsFunc(host.nodes, func(node fego.AccessNode) bool {
 				return node.Role == "text" && node.Label == tc.knownHosts
 			})
 			if a.page != "known-hosts" || !heading || a.keysExpanded {
-				t.Fatal("the host header link did not open the known hosts page directly")
+				t.Fatal("the host menu did not open the known hosts page directly")
 			}
 			empty := host.node(a.tr("暂无记录"))
 			box := knownHostsParent(t, host, empty)

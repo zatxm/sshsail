@@ -58,6 +58,42 @@ func TestScriptBatchHostPicker(t *testing.T) {
 	}
 }
 
+func TestScriptBatchHostLayoutAndClear(t *testing.T) {
+	hosts := []Profile{
+		{Name: strings.Repeat("很长的主机名", 12), Address: "first.example", Protocol: "SSH"},
+		{Name: "Second", Address: "second.example", Protocol: "Mosh"},
+	}
+	a := &workspace{app: fego.NewApp(), ctx: t.Context(), cfg: Settings{Hosts: hosts}}
+	a.build()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1300, Height: 900, Scale: 1.25}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	a.pickScriptBatch(snippet{Name: "Test", Command: "printf done", ShellScript: true})
+	frame()
+	for _, p := range hosts {
+		name, address, protocol := h.node(p.Name).Bounds, h.node(p.Address).Bounds, h.node(p.Protocol).Bounds
+		if name.Empty() || address.Empty() || protocol.Empty() || name.Max.Y > address.Min.Y ||
+			protocol.Min.X < max(name.Max.X, address.Max.X) || protocol.Min.Y < name.Min.Y || protocol.Max.Y > address.Max.Y || protocol.Dx() <= protocol.Dy() {
+			t.Fatalf("expected two lines and a single-line protocol: %v %v %v", name, address, protocol)
+		}
+	}
+	at := h.node(hosts[0].Name).Bounds.Min.Add(h.node(hosts[0].Name).Bounds.Size().Div(2))
+	for _, kind := range []fego.EventKind{fego.PointerDown, fego.PointerUp} {
+		v.Event(fego.Event{Kind: kind, Button: 1, X: float32(at.X), Y: float32(at.Y)})
+	}
+	frame()
+	count, clear := h.node("已选1台主机"), h.node("清空选择")
+	if gap := clear.Bounds.Min.X - count.Bounds.Max.X; count.ID == 0 || clear.ID == 0 || clear.Disabled || gap < 0 || gap > 10 {
+		t.Fatalf("expected clear icon beside the selection count: %v %v", count.Bounds, clear.Bounds)
+	}
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: clear.ID, Action: "press"})
+	frame()
+	if !h.node("清空选择").Disabled || !h.node("批量运行").Disabled || h.node("已选0台主机").ID == 0 || h.node(scriptBatchHostLabel(hosts[0])).Checked {
+		t.Fatal("clear did not reset the selection")
+	}
+}
+
 func TestScriptBatchRepliesAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

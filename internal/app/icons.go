@@ -424,7 +424,7 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			line(6, 8.5, 9, 8.5)
 		case "theme":
 			strokeWidth = 1.25
-			if theme.Background == ui.Dark.Background {
+			if darkColor(theme.Background) {
 				stroke.MoveTo(12*scale, 3*scale)
 				stroke.CubicTo(8*scale, 2*scale, 3*scale, 5*scale, 3*scale, 10*scale)
 				stroke.CubicTo(3*scale, 17*scale, 12*scale, 20*scale, 17*scale, 13*scale)

@@ -181,12 +181,12 @@ func (a *workspace) updateFileSlot() {
 			a.openFiles(b.profile)
 		}
 	},
-		ui.Text(b.profile.Name).FontSize(12).Muted().Clip().Tooltip(b.profile.Name),
+		ui.Text(b.profile.Name).FontSize(12).MaxWidth(190).Muted().Clip().Tooltip(b.profile.Name),
 		iconButton("close", a.tr("关闭文件面板"), b.hide).Tooltip("").Size(26, 28))
 	a.fileSlot.Hidden(false)
 	if open {
 		// Keep the four collapsed section headers visible below the browser.
-		a.controlList.Element.Grow(0).Height(4*controlRowHeight + 3*12)
+		a.controlList.Element.Grow(0).Height(4 * controlRowHeight)
 		a.fileSlot.Grow(1).Children(header, b.panel)
 		b.refreshUploadStatus()
 		b.render()
@@ -307,7 +307,7 @@ func (b *browser) result(r sftpclient.Result) {
 func (b *browser) visible() bool {
 	return b.ctx.Err() == nil && b.app.hostPanelOpen && b.app.filesExpanded && b.app.fileView == b
 }
-func (b *browser) message(s string) { b.note.SetText(s).Tooltip(s) }
+func (b *browser) message(s string) { b.note.SetText(s).Tooltip(s).Hidden(s == "") }
 func (b *browser) queued(ok bool) {
 	if !ok {
 		b.message(b.app.tr("操作队列已满"))
@@ -336,12 +336,12 @@ func (b *browser) read(dir string) {
 }
 
 func (b *browser) initUI() {
-	b.tools = ui.Row().Gap(1).FillWidth().Height(30)
-	b.crumbs = ui.Row().Gap(2).FillWidth().Height(31)
-	b.columns = ui.Row().FillWidth().Gap(4).Padding(0, 4).Height(25)
+	b.tools = ui.Row().Gap(2).FillWidth().Padding(0, 8).Height(34)
+	b.crumbs = ui.Row().Gap(2).FillWidth().Padding(0, 8).Height(31)
+	b.columns = ui.Row().FillWidth().Gap(4).Padding(0, 10).Height(25)
 	b.uploadStatus = ui.Text("").FontSize(11).Hidden(true)
 	b.archiveIndicator = ui.Box().Size(18, 18).Hidden(true)
-	b.note = ui.Text("").FontSize(11).Muted().Clip()
+	b.note = ui.Text("").FontSize(11).Muted().Clip().Hidden(true)
 	b.filter = ui.TextInput("").Hidden(true).FillWidth().OnChange(func(s string) { b.filterText = s; b.showEntries(true) })
 	b.drawn = make(map[int]*ui.Element)
 	b.list = ui.VirtualList(ui.VirtualListOptions{EstimatedHeight: 27}, b.fileRow)
@@ -350,7 +350,10 @@ func (b *browser) initUI() {
 			b.openEntry(b.shown[i])
 		}
 	})
-	b.panel = ui.Column(b.tools, b.crumbs, b.filter, ui.Separator(), b.columns, ui.Separator(), b.list.Element.Grow(1).FillWidth(), ui.Row(b.archiveIndicator, b.uploadStatus, b.note.Grow(1)).Gap(4)).Grow(1).FillWidth().Clip().Gap(2)
+	header := ui.Column(b.tools, b.crumbs, b.filter, ui.Separator(), b.columns, ui.Separator()).Gap(2)
+	status := ui.Row(b.archiveIndicator, b.uploadStatus, b.note.Grow(1)).Gap(4).Padding(0, 10)
+	b.panel = ui.Column(header, b.list.Element.Grow(1).FillWidth(), status, ui.Separator()).
+		Grow(1).FillWidth().Clip().Gap(0)
 }
 
 func (b *browser) showEntries(reset bool) {
@@ -451,7 +454,7 @@ func (b *browser) fileRow(i int) *ui.Element {
 		icon = "file-link"
 	}
 	name := ui.Text(e.Name).FontSize(13).Grow(1).Clip().Tooltip(e.Name)
-	row := ui.Row(glyph(icon), name, ui.Text(size).Muted().FontSize(11).Width(60), ui.Text(e.ModTime.Local().Format("01/02 15:04")).Muted().FontSize(11).Width(80)).FillWidth().Height(27).Gap(4).Padding(0, 4)
+	row := ui.Row(glyph(icon), name, ui.Text(size).Muted().FontSize(11).Width(60), ui.Text(e.ModTime.Local().Format("01/02 15:04")).Muted().FontSize(11).Width(80)).FillWidth().Height(27).Gap(4).Padding(0, 10)
 	if len(b.drawn) > 100 {
 		first, last := b.list.Visible()
 		for k := range b.drawn {

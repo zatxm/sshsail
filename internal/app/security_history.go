@@ -314,7 +314,7 @@ func (a *workspace) historyContent(file string, visits []visit) *ui.Element {
 			actions := ui.Row(star, iconButton("eye", a.tr("会话详情"), info)).Width(72).Gap(4)
 			return ui.Row(ui.Text(v.Name).Bold().Grow(1).Clip().Tooltip(v.Name), cell(v.Protocol, 82), cell(a.tr(statusOf(v)), 112), cell(v.Start.Local().Format("2006-01-02 15:04:05"), 158), actions).Height(46).Padding(0, 12).Gap(10).FillWidth()
 		})
-		table := ui.Card(header, ui.Separator().FillWidth(), items.Element.Fill()).Fill().Padding(0).Gap(0).Radius(10)
+		table := ui.Card(header, ui.Separator().FillWidth(), items.Element.Fill()).Fill().Padding(0, 2, 6, 2).Gap(0).Radius(10)
 		view.Children(table, listPagination(page, pages, len(list), func(n int) { page = n; paint() }))
 	}
 	update := func(int) { page = 1; paint() }

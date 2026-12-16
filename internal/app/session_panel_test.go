@@ -62,6 +62,162 @@ func TestTerminalFileMenuTargets(t *testing.T) {
 	}
 }
 
+func TestFilePanelDoesNotPadHostsHeader(t *testing.T) {
+	a := &workspace{hostPanelOpen: true, hostsCollapsed: true}
+	a.build()
+	a.buildControlPanel()
+	a.hostPanel.Width(minPanelWidth).Hidden(false)
+	b := &browser{app: a, dir: "/home"}
+	b.initUI()
+	a.fileView = b
+	a.setFilesExpanded(true)
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1280, Height: 900, Scale: 1.25}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	frame()
+	headers := a.controlList.Element.Bounds()
+	check := func() {
+		t.Helper()
+		files := b.list.Element.Bounds()
+		if headers.H != 4*controlRowHeight || headers.Y-files.Y-files.H != 1 {
+			t.Fatalf("expected only the divider between files and the four headers: files %v, headers %v", files, headers)
+		}
+	}
+	check()
+	b.message("3项")
+	frame()
+	if b.note.Bounds().H == 0 || a.controlList.Element.Bounds() != headers {
+		t.Fatal("file status missing or displaced the headers")
+	}
+	b.message("")
+	frame()
+	check()
+}
+
+func TestControlPanelKeyMenus(t *testing.T) {
+	a := &workspace{hostPanelOpen: true, hostsCollapsed: true}
+	a.build()
+	a.buildControlPanel()
+	a.hostPanel.Width(minPanelWidth).Hidden(false)
+	a.controlKeys = []Identity{{ID: "id", Name: "Managed", Public: "test"}}
+	a.cfg.KeyFiles = []string{"FileKey"}
+	a.controlKeysLoaded, a.keysExpanded = true, true
+	a.refreshControlRows()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: 900, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	press := func(label string) {
+		t.Helper()
+		n := h.node(label)
+		if n.ID == 0 || n.Disabled {
+			t.Fatalf("missing action %q", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "press"})
+		frame()
+	}
+	frame()
+	for _, name := range []string{"Managed", "FileKey"} {
+		for _, label := range []string{"复制公钥", "复制私钥", "关联证书", "删除"} {
+			if h.node(label).ID != 0 {
+				t.Fatalf("%s shown outside the key menu", label)
+			}
+		}
+		press(a.trf("%s的更多操作", name))
+		public := h.node("复制公钥")
+		if public.ID == 0 || public.Disabled != (name == "FileKey") || h.node("复制私钥").ID == 0 ||
+			(h.node("关联证书").ID != 0) != (name == "Managed") {
+			t.Fatalf("incorrect actions for %s", name)
+		}
+		press("删除")
+		if a.currentDialog() == nil || (h.node("FileKey\n原私钥文件会保留。").ID != 0) != (name == "FileKey") {
+			t.Fatalf("unexpected deletion confirmation for %s", name)
+		}
+		press("取消")
+	}
+}
+
+func TestControlPanelSnippetMenus(t *testing.T) {
+	a := &workspace{ctx: t.Context(), hostPanelOpen: true, hostsCollapsed: true, snippetsExpanded: true}
+	a.cfg.SnippetGroups = []string{"Tools", "Empty"}
+	a.cfg.Snippets = []snippet{
+		{Name: "Status", Command: "uptime"},
+		{Name: "Deploy", Command: "echo ok", Group: "Tools", ShellScript: true},
+	}
+	a.build()
+	a.buildControlPanel()
+	a.hostPanel.Width(a.hostPanelTarget()).Hidden(false)
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1300, Height: 1000, Scale: 1.25}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	frame()
+	for _, label := range []string{"运行", "修改", "删除", "批量运行"} {
+		if h.node(label).ID != 0 {
+			t.Fatalf("unexpected inline action %q", label)
+		}
+	}
+	press := func(n fego.AccessNode) {
+		t.Helper()
+		if n.ID == 0 || n.Disabled || n.Bounds.Empty() {
+			t.Fatalf("missing or disabled control %q", n.Label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "press"})
+		frame()
+	}
+	open := func(name string, want ...string) fego.AccessNode {
+		t.Helper()
+		more := h.node(a.trf("%s的更多操作", name))
+		press(more)
+		var labels []string
+		parent := h.node("修改").Parent
+		for _, n := range h.nodes {
+			if n.Parent == parent && n.Role == "button" {
+				labels = append(labels, n.Label)
+			}
+		}
+		if !slices.Equal(labels, want) {
+			t.Fatalf("%s actions = %v, want %v", name, labels, want)
+		}
+		return more
+	}
+	closeMenu := func() {
+		v.Event(fego.Event{Kind: fego.KeyDown, Key: "Escape"})
+		frame()
+	}
+	for _, name := range []string{"Tools", "Empty"} {
+		more := open(name, "修改", "删除")
+		add := slices.ContainsFunc(h.nodes, func(n fego.AccessNode) bool {
+			return n.Parent == more.Parent && n.Label == "新增指令集" && n.Bounds.Max.X <= more.Bounds.Min.X
+		})
+		if !add || h.node("删除").Disabled != (name == "Tools") {
+			t.Fatalf("wrong folder actions for %s", name)
+		}
+		closeMenu()
+	}
+	open("Status", "运行", "修改", "删除")
+	if !h.node("运行").Disabled {
+		t.Fatal("command requires an idle terminal")
+	}
+	closeMenu()
+	open("Deploy", "运行", "修改", "删除")
+	press(h.node("运行"))
+	if h.node("选择批量运行的主机").ID == 0 {
+		t.Fatal("script did not open host selection")
+	}
+	press(h.node("取消"))
+
+	dest := &tab{title: "Shell"}
+	dest.term = &terminalTab{a: a, tab: dest, ctx: t.Context(), screen: term.New(80, 24, 0), link: &displaySizeLink{}}
+	a.tabs, a.active = []*tab{dest}, dest
+	open("Status", "运行", "修改", "删除")
+	press(h.node("运行"))
+	if h.node("命令").Value != "uptime" || h.node("发送").ID == 0 {
+		t.Fatal("command did not open the prefilled sender")
+	}
+}
+
 func TestControlPanelSectionSearch(t *testing.T) {
 	a := &workspace{hostPanelOpen: true}
 	a.cfg.Hosts = []Profile{{Name: "Production", Address: "prod.local"}, {Name: "Staging", Address: "stage.local"}}
@@ -78,6 +234,10 @@ func TestControlPanelSectionSearch(t *testing.T) {
 	defer v.Close()
 	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
 	frame()
+	panel, list := a.hostPanel.Bounds(), a.controlList.Element.Bounds()
+	if list.X != panel.X || list.W != panel.W-1 || list.Y != a.bar.Bounds().Y+a.bar.Bounds().H+1 {
+		t.Fatalf("expected full-width content aligned below the tab bar, excluding the dividers: panel %v, list %v", panel, list)
+	}
 	cases := []struct{ label, headerAction, query, keep, hide string }{
 		{"搜索主机", "新增主机", "prod.local", "Production", "Staging"},
 		{"搜索密钥", "添加密钥", "work", "Work key", "Personal key"},

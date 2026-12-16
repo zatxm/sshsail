@@ -532,7 +532,7 @@ func (a *workspace) build() {
 	a.settingsNav = iconButton("settings", a.tr("设置"), a.openSettings).Size(36, 37)
 	a.toolboxNav = iconButton("toolbox", a.tr("工具箱"), a.openToolbox).Size(36, 37)
 	a.rail = ui.Column(a.hostsNav, a.keychainNav, a.snippetsNav, a.notesNav, ui.Box().Grow(1), a.toolboxNav, a.restartNav, a.lockNav, a.aiNav, a.settingsNav).
-		Width(46).FillHeight().Padding(10, 5).Gap(5).AlignItems(ui.Center)
+		Width(46).FillHeight().Radius(0).Padding(10, 5).Gap(5).AlignItems(ui.Center)
 	a.bar = ui.Row().Height(49).Gap(4).Padding(5, 10).Clip()
 	a.body = ui.Box().Fill().Clip()
 	a.noteLayer = ui.Column().Width(defaultSessionNoteWidth).FillHeight().Padding(12).Gap(8).Radius(0).Clip().Hidden(true)
@@ -552,7 +552,7 @@ func (a *workspace) build() {
 	a.monitorPane = ui.Box().Width(defaultMonitorWidth).FillHeight().Clip().Hidden(true)
 	a.aiRow = ui.Row(sessions, a.aiPane, a.scriptPane, a.monitorPane).Gap(0).Grow(1).FillWidth().Clip()
 	right := ui.Column(a.bar, ui.Separator(), a.aiRow, a.footer).Gap(0).Grow(1).FillHeight()
-	a.hostPanel = ui.Box().Width(0).FillHeight().Clip().Hidden(true)
+	a.hostPanel = ui.Box().Width(0).FillHeight().Radius(0).Clip().Hidden(true)
 	content := ui.Row(a.rail, rule(), a.hostPanel, right).Gap(0).Fill()
 	overlays := ui.Column(a.buildNotice(), a.buildAppUpdateProgress()).AlignItems(ui.End).Gap(0)
 	a.modalBackdrop = ui.Stack().AlignItems(ui.Center).Justify(ui.Center).Fill().Padding(16).Hidden(true)
@@ -588,17 +588,6 @@ func selectDisplayBackend(choice string) (restore func()) {
 	return func() { os.Unsetenv("FEGO_BACKEND") }
 }
 
-func (s Settings) colorTheme() ui.Theme {
-	theme := ui.Light
-	if s.Theme == "dark" {
-		theme = ui.Dark
-		theme.Muted = ui.RGB(184, 184, 184)
-	} else {
-		theme.Muted = ui.RGB(89, 89, 89)
-	}
-	theme.FontSize = 15
-	return theme
-}
 func (a *workspace) applyTheme() {
 	theme := a.cfg.colorTheme()
 	a.doc.Theme(theme)
@@ -614,6 +603,9 @@ func (a *workspace) applyTheme() {
 
 	a.hostPanel.Background(theme.Sidebar)
 	a.refreshControlRows()
+	if a.fileView != nil {
+		a.updateFileSlot()
+	}
 	for _, tab := range a.tabs {
 		if tab.term != nil {
 			tab.term.setTheme(theme)

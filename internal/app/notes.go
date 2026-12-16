@@ -724,13 +724,13 @@ func (n *notesView) chooseRow(r noteRow) {
 
 func (n *notesView) treeRow(r noteRow) *ui.Element {
 	left := float32(5 + min(r.depth, 8)*21)
-	row := ui.Row().FillWidth().Height(33).Gap(5).Padding(0, 5, 0, left)
+	row := ui.Row().FillWidth().Height(33).Gap(5).Padding(0, 8, 0, left)
 	if r.id == "" {
 		row.Append(disclosureGlyph(!n.folded[r.folder] || strings.TrimSpace(n.a.controlQueries[notesSection]) != ""), glyph("folder-item"))
 	} else {
-		row.Padding(0, 5, 0, left+5)
+		row.Padding(0, 8, 0, left+5)
 	}
-	row.Append(ui.Text(r.name).Clip().Grow(1))
+	row.Append(ui.Text(r.name).FontSize(13).Clip().Grow(1))
 	if r.id == "" {
 		row.Append(n.action("plus", "新建笔记", func() { n.newNote(r.folder) }),
 			n.a.controlMenu(n.a.trf("%s的更多操作", r.folder), func() []ui.MenuItem { return n.folderMenu(r.folder) }))

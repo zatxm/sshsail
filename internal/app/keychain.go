@@ -36,26 +36,25 @@ func inspectFileKey(path string) keyDetails {
 	return unavailable
 }
 
-func (a *workspace) keyListRow(name, source string, details keyDetails, certificate bool, actions ...*ui.Element) *ui.Element {
+func (a *workspace) keyListRow(name, source string, details keyDetails, certificate bool, more *ui.Element) *ui.Element {
 	algorithm := a.tr(details.algorithm)
 	if certificate {
 		algorithm += a.tr(" · 已关联证书")
 	}
 	fp := a.tr(details.fingerprint)
 	lines := []*ui.Element{ui.Text(algorithm).Muted().FontSize(12), ui.Text(fp).Muted().FontSize(11).Clip().Tooltip(fp)}
-	return controlItem(name, source, false, lines, actions).Label(name + " · " + algorithm + " · " + fp)
+	return controlItem(name, source, false, lines, more).Label(name + " · " + algorithm + " · " + fp)
 }
 
-func (a *workspace) copyPublicButton(public string) *ui.Element {
-	return iconButton("copy", a.tr("复制公钥"), func() {
+func (a *workspace) copyPublicItem(public string) ui.MenuItem {
+	return ui.MenuItem{Label: a.tr("复制公钥"), Disabled: public == "", Action: func() {
 		a.w.SetClipboard(public)
 		a.notice(a.tr("已复制公钥"))
-	}).Size(26, 28).Disabled(public == "")
+	}}
 }
 
-func (a *workspace) copyPrivateButton(load func() ([]byte, error)) *ui.Element {
-	b := iconButton("copy-private", a.tr("复制私钥"), nil)
-	return b.OnClick(func() {
+func (a *workspace) copyPrivateItem(b *ui.Element, load func() ([]byte, error)) ui.MenuItem {
+	return ui.MenuItem{Label: a.tr("复制私钥"), Action: func() {
 		b.Busy(true).Disabled(true)
 		go func() {
 			data, err := load()
@@ -70,7 +69,7 @@ func (a *workspace) copyPrivateButton(load func() ([]byte, error)) *ui.Element {
 				a.notice(a.tr("已复制私钥"))
 			})
 		}()
-	}).Size(26, 28)
+	}}
 }
 
 func (a *workspace) buildKeyRow(k Identity) *ui.Element {
@@ -79,20 +78,20 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 	if err == nil {
 		details = displayKey(pub)
 	}
-	private := a.copyPrivateButton(func() ([]byte, error) {
+	loadPrivate := func() ([]byte, error) {
 		_, secret, err := identityMaterial(k.ID)
 		clear(secret.Passphrase)
 		return secret.Private, err
-	})
-	cert := iconButton("certificate", a.tr("关联证书"), nil)
-	cert.OnClick(func() {
+	}
+	var more *ui.Element
+	associate := func() {
 		if err != nil {
 			a.notice(err.Error())
 			return
 		}
 		home, _ := os.UserHomeDir()
 		a.chooseFile(a.tr("选择OpenSSH用户证书"), a.tr("关联证书"), home, func(path string) {
-			cert.Busy(true).Disabled(true)
+			more.Busy(true).Disabled(true)
 			go func() {
 				b, err := keyidentity.ReadFile(path)
 				if err == nil {
@@ -107,7 +106,7 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 					}
 				}
 				a.post(func() {
-					cert.Busy(false).Disabled(false)
+					more.Busy(false).Disabled(false)
 					if err != nil {
 						a.notice(err.Error())
 						return
@@ -119,22 +118,29 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 				})
 			}()
 		})
-	}).Size(26, 28)
-	remove := iconButton("trash", a.trf("删除密钥%s", k.Name), func() { a.confirmDeleteKey(k) }).Size(26, 28)
-	return a.keyListRow(k.Name, k.Name, details, k.Certificate != "", a.copyPublicButton(k.Public), private, cert, remove)
+	}
+	more = a.controlMenu(a.trf("%s的更多操作", k.Name), func() []ui.MenuItem {
+		return []ui.MenuItem{
+			a.copyPublicItem(k.Public),
+			a.copyPrivateItem(more, loadPrivate),
+			{Label: a.tr("关联证书"), Action: associate},
+			{Label: a.tr("删除"), Action: func() { a.confirmDeleteKey(k) }},
+		}
+	})
+	return a.keyListRow(k.Name, k.Name, details, k.Certificate != "", more)
 }
 
 func (a *workspace) buildFileKeyRow(path string) *ui.Element {
 	name := filepath.Base(path)
-	details, ok := a.controlFileKeys[path]
-	private := a.copyPrivateButton(func() ([]byte, error) {
+	details := a.controlFileKeys[path]
+	loadPrivate := func() ([]byte, error) {
 		data, err := keyidentity.ReadFile(path)
 		if err == nil {
 			_, err = keyidentity.InspectData(path, data)
 		}
 		return data, err
-	})
-	remove := iconButton("trash", a.trf("删除密钥%s", name), func() {
+	}
+	remove := func() {
 		if a.showKeyInUse(path) {
 			return
 		}
@@ -148,9 +154,16 @@ func (a *workspace) buildFileKeyRow(path string) *ui.Element {
 			a.savePanelChange(s, message)
 		}
 		a.showDialog(a.deleteDialog(a.trf("密钥文件引用「%s」", name), message, a.deleteButton(forget)), nil)
-	}).Size(26, 28)
-	public := a.copyPublicButton(details.public).Busy(!ok)
-	return a.keyListRow(name, path, details, false, public, private, remove)
+	}
+	var more *ui.Element
+	more = a.controlMenu(a.trf("%s的更多操作", name), func() []ui.MenuItem {
+		return []ui.MenuItem{
+			a.copyPublicItem(details.public),
+			a.copyPrivateItem(more, loadPrivate),
+			{Label: a.tr("删除"), Action: remove},
+		}
+	})
+	return a.keyListRow(name, path, details, false, more)
 }
 
 // A managed reference is an ID and a file reference is an absolute path.
@@ -180,7 +193,7 @@ func (a *workspace) confirmDeleteKey(k Identity) {
 		go func() {
 			dir, err := identityDirectory()
 			if err == nil {
-				err = credentials.Delete("key-"+k.ID)
+				err = credentials.Delete("key-" + k.ID)
 				if err == nil || errors.Is(err, keyring.ErrNotFound) {
 					err = os.Remove(filepath.Join(dir, k.ID+".json"))
 				}

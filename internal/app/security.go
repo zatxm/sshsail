@@ -371,7 +371,7 @@ func (a *workspace) guardTick() {
 }
 func (a *workspace) securityPage() {
 	if a.guard != nil {
-		a.loginCard = ui.Box(a.sharedCredentials()).FillWidth()
+		a.loginCard = ui.Box(a.sharedCredentials()).Padding(0, 0, ui.CardShadowHeight, 0).FillWidth()
 		lock, fitLock := a.lockSettings()
 		history, fitHistory := a.journalSettings()
 		known := a.tr("已知主机")

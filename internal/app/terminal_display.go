@@ -114,14 +114,14 @@ var terminalPalettes = sync.OnceValue(func() []terminalPalette {
 })
 
 func contrastInk(c ui.Color) ui.Color {
-	if int(c.R)*299+int(c.G)*587+int(c.B)*114 >= 140000 {
+	if !darkColor(c) {
 		return ui.RGB(0, 0, 0)
 	}
 	return ui.RGB(255, 255, 255)
 }
 
 func displayColors(name string, theme ui.Theme) terminalColors {
-	dark := theme.Background == ui.Dark.Background
+	dark := darkColor(theme.Background)
 	for _, p := range terminalPalettes() {
 		if p.name == name {
 			if dark {

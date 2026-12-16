@@ -50,11 +50,12 @@ func (p *monitorPanel) chart(series []int, limit float32, height float32) *ui.El
 			}
 		}
 		painter.Rect(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 1}, painter.Theme().Border)
+		step := max(0, r.W-2) / float32(monitorHistoryLength-1)
 		for _, index := range series {
 			s := &p.history[index]
 			path.Reset()
 			for i := range s.count {
-				x := r.X + float32(len(s.data)-s.count+i)*(max(0, r.W-2)/float32(len(s.data)-1))
+				x := r.X + float32(i)*step
 				y := r.Y + r.H - 2 - min(1, s.at(i)/maxY)*max(0, r.H-4)
 				if i == 0 {
 					path.MoveTo(x, y)
