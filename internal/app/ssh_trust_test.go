@@ -170,7 +170,7 @@ func serveTrustFixtureChannel(request ssh.NewChannel, forward string) {
 	if forward == "" {
 		for r := range requests {
 			exec := r.Type == "exec"
-			_ = r.Reply(exec, nil)
+			_ = r.Reply(exec || r.Type == "pty-req" || r.Type == "shell", nil)
 			if exec {
 				_, _ = io.WriteString(channel, "connected\n")
 				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{}))

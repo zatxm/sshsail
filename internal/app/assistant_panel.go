@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -70,6 +71,7 @@ func (a *workspace) closeAssistant() {
 }
 
 func (a *workspace) releaseAssistantView() {
+	a.aiRetry = nil
 	a.aiGeneration++
 	a.aiPaneContext = nil
 	a.aiPopupSlot = nil
@@ -161,18 +163,24 @@ func (a *workspace) chatTargetName(t *tab) string {
 	return a.tr("本机")
 }
 
-func (a *workspace) chatUpload(t *tab) {
-	if !a.validChatTarget(t) || t.profile == nil || t.profile.Protocol != "SSH" {
-		return
+func (a *workspace) chatUpload(t *tab, folder bool) error {
+	if a.fileDialogOpen {
+		return errors.New("请先关闭当前弹窗")
 	}
-	a.openFilesFor(*t.profile, t)
-	b := a.fileView
-	if b == nil || b.owner != t {
-		return
+	b, err := a.chatFileBrowser(t, true)
+	if err != nil {
+		return err
+	}
+	if b.afterDraftList != nil || !b.loading && (b.dir == "" || b.listFailed) {
+		return errors.New("请等待远程目录加载完成后重试")
+	}
+	linked := a.chatBrowserGuard(b)
+	valid := func() bool {
+		return linked() && b.visible() && !b.loading && !b.listFailed && !b.pendingFollow
 	}
 	choose := func() {
-		if a.aiTarget == t && b.visible() && a.validChatTarget(t) {
-			b.upload(false)
+		if valid() && !a.fileDialogOpen && a.currentDialog() == nil {
+			b.pickUpload(folder, valid, nil)
 		}
 	}
 	if b.loading {
@@ -180,6 +188,7 @@ func (a *workspace) chatUpload(t *tab) {
 	} else {
 		choose()
 	}
+	return nil
 }
 
 func (a *workspace) chatContextDialog(edit *ui.Element, refresh func()) {

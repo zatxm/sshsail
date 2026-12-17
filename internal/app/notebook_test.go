@@ -1780,6 +1780,7 @@ func TestSessionNotebookOpensWritableBody(t *testing.T) {
 	if a.doc.OverlayOpen() || !body.Focused || !a.uiTyping || !host.Editing {
 		t.Fatal("the linked blank note did not open with an editable body", body)
 	}
+	checkNoteEditorCorners(t, host.Snapshot(), body.Bounds, n.compact.paperColor())
 	if p, err := readNotebookPage(file, page); err != nil || len(p.Blocks) != 0 {
 		t.Fatal("opening the editor saved an empty block", err)
 	}
@@ -1944,5 +1945,58 @@ func TestSessionNoteResizeUsesHalfTheVisibleWorkspace(t *testing.T) {
 	drag(10000)
 	if a.noteLayer.Bounds().W != minSessionNoteWidth {
 		t.Fatalf("the note panel collapsed below its minimum width: %v", a.noteLayer.Bounds().W)
+	}
+}
+
+func checkNoteEditorCorners(t *testing.T, shot *image.RGBA, r image.Rectangle, paper ui.Color) {
+	t.Helper()
+	for _, x := range []int{r.Min.X, r.Max.X - 1} {
+		for _, y := range []int{r.Min.Y, r.Max.Y - 1} {
+			if got := shot.RGBAAt(x, y); got != paper {
+				t.Errorf("editor %v corner %d,%d: got %v, want paper %v", r, x, y, got, paper)
+			}
+		}
+	}
+}
+
+func TestNotebookEditorCorners(t *testing.T) {
+	for _, tc := range []struct {
+		theme string
+		scale float32
+		color uint32
+	}{
+		{"light", 1, 0}, {"dark", 1.25, 0}, {"light", 1.5, 0xe6f1fc},
+	} {
+		t.Run(tc.theme, func(t *testing.T) {
+			a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: tc.theme}}
+			a.build()
+			n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+			a.notes = n
+			h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1680, Height: 1050, Scale: tc.scale}}
+			a.view = a.doc.Mount(h)
+			defer a.view.Close()
+			n.openNotebook(n.newNotebookPage("", nil))
+			c := n.canvas
+			c.page.Color = tc.color
+			c.paintPageColor()
+			c.insert(notebookBlock{Kind: "text", X: 34, Y: 46, Width: 280, Text: "第一行\nsecond line"}, false)
+			frame := func() {
+				for range 4 {
+					a.view.Event(fego.Event{Kind: fego.Paint})
+					a.layoutNotebook()
+				}
+			}
+			frame()
+			w := c.widgets[c.page.Blocks[0].ID]
+			r := remotePixelBounds(w.editor.Bounds(), tc.scale)
+			for _, label := range []string{"内容块", "页面名称", "内容块"} {
+				a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node(label).ID, Action: "setCaret", Text: "1"})
+				frame()
+				if w.editor.ContainsFocus() != (label == "内容块") || remotePixelBounds(w.editor.Bounds(), tc.scale) != r {
+					t.Fatal("unexpected focus or layout change", label, w.editor.Bounds(), r)
+				}
+				checkNoteEditorCorners(t, h.Snapshot(), r, c.paperColor())
+			}
+		})
 	}
 }

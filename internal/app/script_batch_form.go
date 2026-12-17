@@ -36,12 +36,14 @@ func batchScriptHosts(hosts []Profile) []Profile {
 	return available
 }
 
-func (a *workspace) pickScriptBatch(s snippet) {
+func (a *workspace) pickScriptBatch(s snippet) { a.reviewScriptBatch(s, nil) }
+
+func (a *workspace) reviewScriptBatch(s snippet, review *assistantReview) {
 	if a.isLocked() {
 		return
 	}
 	if strings.TrimSpace(s.Command) == "" {
-		a.notice("请输入脚本")
+		a.noticeError("请输入脚本")
 		return
 	}
 	if b := a.scriptBatch; b != nil && b.running {
@@ -49,7 +51,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 		return
 	}
 	if a.scriptPanel != nil && a.scriptPanel.run.cancel != nil {
-		a.notice("请先结束正在运行的脚本")
+		a.noticeError("请先结束正在运行的脚本")
 		return
 	}
 	command := shellSnippetCommand(s.Command)
@@ -57,7 +59,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 		command = shellSnippetFolderCommand(s.Command)
 	}
 	if len(command) > maxShellSnippetBytes {
-		a.notice("脚本过长，无法在终端直接运行")
+		a.noticeError("脚本过长，无法在终端直接运行")
 		return
 	}
 
@@ -254,8 +256,13 @@ func (a *workspace) pickScriptBatch(s snippet) {
 				chosen = append(chosen, p)
 			}
 		}
+		if !review.readyToRun() {
+			a.doc.CloseDialog()
+			return
+		}
+		job := review.take()
 		a.doc.CloseDialog()
-		a.startScriptBatch(s.Name, s.Command, command, folder, remote, chosen)
+		a.startScriptBatch(s.Name, s.Command, command, folder, remote, chosen, job)
 	})
 	actions := []*ui.Element{ui.Button(a.tr("取消"), a.doc.CloseDialog), run}
 	if a.scriptBatch != nil {
@@ -267,7 +274,7 @@ func (a *workspace) pickScriptBatch(s snippet) {
 	}
 	panel = ui.Dialog(a.tr("选择批量运行的主机"), form, actions...).Width(560)
 	filter()
-	a.showDialog(panel, cancel)
+	a.showDialog(panel, func() { cancel(); review.dismissRun() })
 	if s.SelectFolder && s.LocalFolder != "" {
 		selectFolder(s.LocalFolder)
 	}

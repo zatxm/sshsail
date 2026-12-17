@@ -46,7 +46,17 @@ func (a *workspace) chooseFile(title, action, start string, chosen func(string))
 	a.filePicker(title, action, start, false, chosen)
 }
 func (a *workspace) filePicker(title, action, start string, save bool, chosen func(string), extra ...zenity.Option) {
+	a.pickFile(title, action, start, save, chosen, nil, extra...)
+}
+
+func (a *workspace) pickFile(title, action, start string, save bool, chosen func(string), rejected func(string), extra ...zenity.Option) {
+	reject := func(reason string) {
+		if rejected != nil {
+			rejected(reason)
+		}
+	}
 	if a.fileDialogOpen {
+		reject("请先关闭当前弹窗")
 		return
 	}
 	options := []zenity.Option{
@@ -77,10 +87,12 @@ func (a *workspace) filePicker(title, action, start string, save bool, chosen fu
 			a.fileDialogOpen = false
 			defer a.showPendingAppUpdate()
 			if a.isLocked() || a.currentDialog() != dialog || (dialog == nil && a.active != tab) || errors.Is(err, zenity.ErrCanceled) {
+				reject("已取消选择，未开始传输")
 				return
 			}
 			if err != nil {
-				a.showDialog(ui.Dialog(a.tr("无法选择文件"), ui.Text(err.Error()), ui.Button(a.tr("关闭"), a.doc.CloseDialog)), nil)
+				reject("无法选择文件")
+				a.showDialog(ui.Dialog(a.tr("无法选择文件"), ui.WrappedText(err.Error()).TextColor(a.cfg.colorTheme().Danger), ui.Button(a.tr("关闭"), a.doc.CloseDialog)), nil)
 				return
 			}
 			chosen(name)

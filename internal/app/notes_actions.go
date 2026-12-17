@@ -144,7 +144,7 @@ func (n *notesView) reload() {
 	}
 	lib, err := readNoteLibrary(n.file)
 	if err != nil {
-		n.message(err.Error())
+		n.messageError(err.Error())
 		return
 	}
 	n.lib = lib
@@ -412,12 +412,12 @@ func (n *notesView) export(all bool) {
 		data = []byte(n.draft.Body)
 	}
 	if err != nil {
-		n.message(err.Error())
+		n.messageError(err.Error())
 		return
 	}
 	n.a.filePicker(n.a.tr("导出笔记"), n.a.tr("保存"), file, true, func(p string) {
 		if err := writeAtomic(p, bytes.NewReader(data)); err != nil {
-			n.message(err.Error())
+			n.messageError(err.Error())
 		} else {
 			n.message(n.a.tr("已导出笔记"))
 		}
@@ -529,7 +529,7 @@ func (n *notesView) linkFolder(parent string) {
 			n.a.post(func() {
 				n.fileActivity(-1)
 				if err != nil {
-					n.message(err.Error())
+					n.messageError(err.Error())
 					return
 				}
 				if !n.flush() {
@@ -640,7 +640,7 @@ func (n *notesView) refreshLinks() {
 				}
 			}
 			if scanErr != nil {
-				n.message(scanErr.Error())
+				n.messageError(scanErr.Error())
 			}
 		})
 	}()

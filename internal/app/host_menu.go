@@ -69,12 +69,12 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 				a.editHost(i)
 			}
 		}},
-		ui.MenuItem{Label: a.tr("移动到目录"), Action: func() { a.moveHostToGroup(p) }},
+		ui.MenuItem{Label: a.tr("移动到目录"), Action: func() { a.moveHostToGroup(p, nil) }},
 		ui.MenuItem{Label: a.tr("复制"), Action: func() { a.copiedHostName = p.Name }},
 		ui.MenuItem{Label: a.tr("移除已保存密码"), Disabled: busy || p.Secret == "" || p.Credential != "", Action: func() {
 			a.confirmRemoveHostPassword(p)
 		}},
-		ui.MenuItem{Label: a.tr("删除"), Disabled: busy, Action: func() { a.confirmDeleteHost(p, nil) }},
+		ui.MenuItem{Label: a.tr("删除"), Disabled: busy, Action: func() { a.confirmDeleteHost(p, nil, nil) }},
 	)
 }
 
@@ -88,7 +88,7 @@ func (a *workspace) confirmRemoveHostPassword(p Profile) {
 		}
 		next := p
 		next.Secret = ""
-		cfg, err := updateHosts(func(s *Settings) error {
+		cfg, err := updateSettings(func(s *Settings) error {
 			i := slices.Index(s.Hosts, p)
 			if i < 0 {
 				return errors.New("此主机配置已变更，请重新选择。")
@@ -111,22 +111,9 @@ func (a *workspace) confirmRemoveHostPassword(p Profile) {
 	a.showDialog(a.deleteDialog(target, detail, confirm), nil)
 }
 
-func updateHosts(change func(*Settings) error) (Settings, error) {
-	var s Settings
-	err := writeSettings(func(dir string) (Settings, error) {
-		var err error
-		s, err = readSettings(dir)
-		if err == nil {
-			err = change(&s)
-		}
-		return s, err
-	})
-	return s, err
-}
-
 func (a *workspace) pasteHostItem(group string) ui.MenuItem {
 	return ui.MenuItem{Label: a.tr("粘贴"), Disabled: a.copiedHostName == "" || a.cfg.hostIndex(a.copiedHostName) < 0, Action: func() {
-		updated, err := updateHosts(func(s *Settings) error {
+		updated, err := updateSettings(func(s *Settings) error {
 			i := s.hostIndex(a.copiedHostName)
 			if i < 0 || !s.hasHostGroup(group) {
 				return errors.New("主机或目录已变更，请重新选择")
@@ -142,7 +129,7 @@ func (a *workspace) pasteHostItem(group string) ui.MenuItem {
 			return nil
 		})
 		if err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 			return
 		}
 		a.cfg = updated
@@ -158,7 +145,7 @@ func (a *workspace) hostGroupMenu(group string) []ui.MenuItem {
 		a.pasteHostItem(group),
 		{Label: a.tr("新建目录"), Disabled: folderDepth(group) >= maxFolderLevels, Action: func() { a.groupNameDialog("", group) }},
 		{Label: a.tr("移动目录"), Action: func() { a.moveGroupDialog(group) }},
-		{Label: a.tr("删除"), Action: func() { a.deleteHostGroup(group) }},
+		{Label: a.tr("删除"), Action: func() { a.deleteHostGroup(group, nil) }},
 	}
 }
 

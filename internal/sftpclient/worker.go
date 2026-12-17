@@ -90,7 +90,7 @@ const (
 
 type Result struct {
 	Operation                                                  Operation
-	ListID, TransferID                                         uint64
+	ListID, TransferID, ChangeID, QueueOrder                   uint64
 	Path, LocalPath, Destination                               string
 	Owner, Group                                               string
 	Mode                                                       fs.FileMode

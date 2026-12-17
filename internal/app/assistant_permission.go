@@ -29,7 +29,7 @@ func (a *workspace) chatPermissionButton() (*ui.Element, func()) {
 		theme := a.cfg.colorTheme()
 		check := theme
 		check.Muted = ui.RGB(47, 133, 246)
-		hints := []string{"每次调用工具前都征求你的同意", "常规诊断自动执行，敏感操作询问", "直接执行，包括重启应用。删除主机仍需确认"}
+		hints := []string{"每次调用工具前都征求你的同意", "常规诊断自动执行，敏感操作询问", "可直接重启应用。删除、关闭会话等仍需确认"}
 		list := ui.Column().Gap(0).Padding(6).FillWidth()
 		for i, name := range permissionNames {
 			title := ui.Text(a.tr(name)).FontSize(14)

@@ -17,7 +17,7 @@ import (
 func (a *workspace) savePreferences(s Settings) bool {
 	s.AI.DefaultProvider = s.defaultAIProvider()
 	if err := saveSettings(s); err != nil {
-		a.notice(a.tr(err.Error()))
+		a.noticeError(a.tr(err.Error()))
 		return false
 	}
 	a.applyPreferences(s)
@@ -28,6 +28,13 @@ func (a *workspace) applyPreferences(s Settings) {
 	modelsChanged := !reflect.DeepEqual(a.cfg.Providers, s.Providers)
 	resetEmptyChat := a.cfg.defaultAIProvider() != s.defaultAIProvider() && len(a.aiChat) == 0 && a.chatID == "" && a.aiDraft == "" && len(a.aiImages) == 0 && len(a.aiReferences) == 0 && a.aiCancel == nil
 	permissionChanged := a.cfg.AI.permission() != s.AI.permission()
+	// An in-flight turn uses a snapshot of its permissions. Revoke that
+	// snapshot before another tool can run under a less restrictive policy.
+	if a.aiCancel != nil && (!a.aiGeneralChat && permissionChanged && s.AI.permission() < a.chatPermission() ||
+		a.cfg.AI.ShowSecrets && !s.AI.ShowSecrets) {
+		a.aiPolicyStopped = true
+		a.aiCancel()
+	}
 	if permissionChanged {
 		a.aiPermission = nil
 	}
@@ -37,8 +44,16 @@ func (a *workspace) applyPreferences(s Settings) {
 	displayChanged := oldDisplay != s.Terminal
 	cursorChanged := a.cfg.Terminal.CursorBlink != s.Terminal.CursorBlink
 	presetChanged := a.cfg.WindowPreset != s.WindowPreset
-	if a.cfg.activeSync() != s.activeSync() {
-		a.syncStatus = ""
+	serviceChanged := a.cfg.activeSync() != s.activeSync()
+	if serviceChanged || !reflect.DeepEqual(a.cfg.BackupScope, s.BackupScope) {
+		a.backupRevision++
+	}
+	if serviceChanged {
+		a.lastSync = backupOutcome{}
+		if a.lastBackup.Operation == "remote" || a.lastBackup.Operation == "overwrite" {
+			a.lastBackup = backupOutcome{}
+		}
+		a.syncStatus, a.syncFailed = "", false
 		a.nextSync = time.Time{}
 	}
 	a.cfg = s

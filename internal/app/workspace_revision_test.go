@@ -556,11 +556,11 @@ func TestAssistantModelListStreamingAndDocument(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/v1/models":
-			io.WriteString(w, `{"data":[{"id":"m2"},{"id":"m1"},{"id":"m2"}]}`)
+			io.WriteString(w, `{"data":[{"id":"Apex Atlas"},{"id":"Apex  Atlas"},{"id":"Apex Atlas"},{"id":"bad\tid"},{"id":"   "}]}`)
 		case "/v1/responses":
 			var req map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			if req["input"] == nil || req["stream"] != true || req["messages"] != nil {
+			if req["model"] != "Apex Atlas" || req["input"] == nil || req["stream"] != true || req["messages"] != nil {
 				t.Error("wrong format")
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -570,10 +570,18 @@ func TestAssistantModelListStreamingAndDocument(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p := aiProvider{Kind: "OpenAI", Endpoint: srv.URL + "/v1", Format: "Responses", Models: []string{"m1", "m2"}, Model: "m2"}
+	p := aiProvider{ID: rand.Text(), Name: "Fixture", Kind: "OpenAI", Endpoint: srv.URL + "/v1", Format: "Responses", Models: []string{"Apex  Atlas", "Apex Atlas"}, Model: "Apex Atlas"}
 	ids, e := fetchModelList(t.Context(), p, "fixture")
-	if e != nil || !slices.Equal(ids, []string{"m1", "m2"}) || p.names()[0] != "m2" {
+	if e != nil || !slices.Equal(ids, []string{"Apex  Atlas", "Apex Atlas"}) || p.names()[0] != "Apex Atlas" {
 		t.Fatal(ids, e)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = restoreProvider(raw, p.ID, nil)
+	if err != nil || !slices.Equal(p.Models, ids) {
+		t.Fatal("restoring model IDs with spaces", err, p.Models)
 	}
 	var usage tokenUsage
 	text, e := answerProgress(t.Context(), p, "fixture", []chatTurn{{Role: "user", Content: "hi"}}, func(string) {}, &usage)

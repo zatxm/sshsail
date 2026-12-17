@@ -3,6 +3,7 @@ package hostmonitor
 import (
 	"context"
 	"errors"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
@@ -167,5 +168,26 @@ func BenchmarkMonitorSnapshot(b *testing.B) {
 		c.update(s, "hrdp")
 		s, _ = r.sample()
 		c.update(s, "rp")
+	}
+}
+
+func TestMeasureOneOff(t *testing.T) {
+	for page, want := range map[Page]string{Overview: "r\nrd\n", Processes: "hp\np\n"} {
+		var sent strings.Builder
+		s, err := Measure(t.Context(), func(ctx context.Context, f func(io.Writer, io.Reader) error) error {
+			return f(&sent, strings.NewReader(firstFrame+nextFrame))
+		}, page)
+		if err != nil || sent.String() != want || s.CPU != 50 || page == Processes && s.Processes[0].RSS != 20*65536 {
+			t.Fatal(sent.String(), s.CPU, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err := Measure(ctx, func(_ context.Context, f func(io.Writer, io.Reader) error) error {
+		cancel()
+		return f(io.Discard, strings.NewReader(""))
+	}, Overview)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

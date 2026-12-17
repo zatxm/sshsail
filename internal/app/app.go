@@ -70,6 +70,9 @@ type workspace struct {
 	fontSelection                                  terminalDisplay
 	modelCancel                                    context.CancelFunc
 	syncStatus                                     string
+	syncFailed                                     bool
+	backupRevision                                 uint64
+	lastSync, lastBackup                           backupOutcome
 	syncTests                                      map[string]*syncConnectionTest
 	backupTargetID                                 string
 	nextSync, nextMCPPrune                         time.Time
@@ -88,6 +91,8 @@ type workspace struct {
 	aiPanePage                                     string
 	aiQuestions                                    []chatBubble
 	aiPaneContext                                  func()
+	aiRetry                                        *chatRetry
+	aiChatSource                                   string
 	aiDraft                                        string
 	aiImages                                       []chatImage
 	aiGeneralChat                                  bool
@@ -102,6 +107,7 @@ type workspace struct {
 	lockView                                       fego.View
 	guardReady, guardTimer                         func()
 	aiCancel                                       context.CancelFunc
+	aiPolicyStopped                                bool
 	aiGeneration                                   uint64
 	aiChat                                         []chatTurn
 	mcp                                            *mcpService
@@ -208,7 +214,7 @@ func (a *workspace) restartApplication() error {
 func (a *workspace) confirmRestart() {
 	restart := func() {
 		if err := a.restartApplication(); err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 		}
 	}
 	a.showDialog(ui.Dialog(a.tr("重启应用"), ui.Text(a.tr("确定重启SshSail？当前会话将关闭。")), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("重启"), restart)), nil)
@@ -623,15 +629,18 @@ func (a *workspace) applyTheme() {
 		}
 	}
 }
-func (a *workspace) notice(msg string) {
+func (a *workspace) notice(msg string)      { a.setNotice(msg, false) }
+func (a *workspace) noticeError(msg string) { a.setNotice(msg, true) }
+
+func (a *workspace) setNotice(msg string, failed bool) {
 	if msg == "" {
 		a.dismissNotice()
 	}
 	if a.visiblePageTab() != nil && msg != "" {
-		a.showNotice(a.tr(msg))
+		a.showNotice(a.tr(msg), failed)
 		return
 	}
-	a.status.SetText(a.tr(msg))
+	a.status.TextColor(a.cfg.statusColor(failed)).SetText(a.tr(msg))
 }
 func (a *workspace) refreshNav() {
 	a.refreshActions()
@@ -855,9 +864,9 @@ func (a *workspace) selectTab(t *tab) {
 func (a *workspace) add(t *tab) { a.startVisit(t); a.tabs = append(a.tabs, t); a.selectTab(t) }
 func (a *workspace) problem(err error) {
 	zap.L().Warn("工作区操作失败", zap.Error(err))
-	a.notice(err.Error())
+	a.noticeError(err.Error())
 	if len(a.tabs) == 0 {
-		a.showPage("error", ui.Column(ui.Text(a.tr("无法打开终端")).Bold(), ui.Text(a.tr(err.Error())), ui.Button(a.tr("重试"), func() { a.openTerm(nil) })).Padding(24))
+		a.showPage("error", ui.Column(ui.Text(a.tr("无法打开终端")).Bold().TextColor(a.cfg.colorTheme().Danger), ui.Text(a.tr(err.Error())).TextColor(a.cfg.colorTheme().Danger), ui.Button(a.tr("重试"), func() { a.openTerm(nil) })).Padding(24))
 	}
 }
 func (a *workspace) release(t *tab) {

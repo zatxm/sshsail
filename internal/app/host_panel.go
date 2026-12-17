@@ -558,7 +558,7 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 			more = a.controlMenu(menuLabel, func() []ui.MenuItem {
 				return []ui.MenuItem{
 					{Label: a.tr("修改"), Action: func() { a.editSnippetGroup(row.text) }},
-					{Label: a.tr("删除"), Disabled: !row.emptyGroup, Action: func() { a.deleteSnippetGroup(row.text) }},
+					{Label: a.tr("删除"), Disabled: !row.emptyGroup, Action: func() { a.deleteSnippetGroup(row.text, nil) }},
 				}
 			})
 		}
@@ -626,18 +626,17 @@ func (a *workspace) openHostOnDoubleClick(p Profile, list string) func() {
 	}
 }
 
-func (a *workspace) confirmDeleteHost(p Profile, done func()) {
+func (a *workspace) confirmDeleteHost(p Profile, done func(), review *assistantReview) {
 	if a.hostBusy(p.Name) {
-		a.notice("请先断开主机连接")
+		a.noticeError("请先断开主机连接")
 		return
 	}
 	message := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
-	remove := a.deleteButton(func() {
+	remove := func() error {
 		if a.hostBusy(p.Name) {
-			message.SetText(a.tr("请先断开主机连接"))
-			return
+			return errors.New("请先断开主机连接")
 		}
-		s, err := updateHosts(func(s *Settings) error {
+		s, err := updateSettings(func(s *Settings) error {
 			index := slices.Index(s.Hosts, p)
 			if index < 0 {
 				return errors.New(a.tr("此主机配置已变更，请重新选择。"))
@@ -651,8 +650,7 @@ func (a *workspace) confirmDeleteHost(p Profile, done func()) {
 			return nil
 		})
 		if err != nil {
-			message.SetText(err.Error())
-			return
+			return err
 		}
 		a.cfg = s
 		if a.copiedHostName == p.Name {
@@ -660,11 +658,14 @@ func (a *workspace) confirmDeleteHost(p Profile, done func()) {
 		}
 		a.refreshHostLogins()
 		go releaseHostSecrets(p, Profile{})
-		a.doc.CloseDialog()
+		return nil
+	}
+	confirm := a.deleteButton(nil)
+	panel := a.deleteDialog(a.trf("主机「%s」", p.Name), message, confirm)
+	a.showHostChange(panel, confirm, message, review, "已删除主机", remove, func() {
 		if done != nil {
 			done()
 		}
 		a.refreshControlRows()
 	})
-	a.showDialog(a.deleteDialog(a.trf("主机「%s」", p.Name), message, remove), nil)
 }

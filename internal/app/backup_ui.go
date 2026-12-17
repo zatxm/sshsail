@@ -18,9 +18,10 @@ import (
 )
 
 type syncConnectionTest struct {
-	target syncPrefs
-	done   bool
-	err    error
+	receipt *operationReceipt
+	target  syncPrefs
+	done    bool
+	err     error
 }
 
 func (a *workspace) syncTestContext(ctx context.Context, p syncPrefs) context.Context {
@@ -56,6 +57,7 @@ func logBackupFailure(operation, stage, provider string, err error) {
 
 func (a *workspace) backupProblem(mode, stage string, p syncPrefs, err error) {
 	logBackupFailure(mode, stage, p.Kind, err)
+	a.recordBackupOutcome(mode, p, err)
 	if mode == "sync" || mode == "auto" {
 		reason := redactSensitive(httpclient.RedactError(err).Error())
 		if record, ok := strings.CutPrefix(reason, "同步冲突 · "); ok {
@@ -63,10 +65,10 @@ func (a *workspace) backupProblem(mode, stage string, p syncPrefs, err error) {
 		} else {
 			reason = a.tr(reason)
 		}
-		a.syncStatus = a.trf("同步失败：%s", reason)
+		a.syncStatus, a.syncFailed = a.trf("同步失败：%s", reason), true
 		return
 	}
-	a.notice(err.Error())
+	a.noticeError(err.Error())
 }
 
 func (a *workspace) syncTestResult(err error) string {
@@ -125,7 +127,7 @@ func (a *workspace) backupPage() {
 	}
 	list := settingsCard(rows...)
 	syncInfo := ui.Column(ui.Text(a.tr("同步操作")).FillWidth(),
-		ui.WrappedText(a.syncStatus).Muted().FontSize(13).Hidden(a.syncStatus == "")).Gap(4).Grow(1)
+		ui.WrappedText(a.syncStatus).TextColor(a.cfg.statusColor(a.syncFailed)).FontSize(13).Hidden(a.syncStatus == "")).Gap(4).Grow(1)
 	sync := ui.Row(glyph("sync"), syncInfo,
 		action("sync", "立即同步", ready, func() { a.remoteBackupAction("sync", p) }).Busy(a.backupBusy && a.backupMode == "sync"),
 		action("cloud-upload", "覆盖云端备份", ready, func() { a.confirmCloudOverwrite(p) }).Busy(a.backupBusy && a.backupMode == "overwrite"),
@@ -220,7 +222,12 @@ func (a *workspace) remoteBackupAction(mode string, target syncPrefs) {
 }
 
 func (a *workspace) backupPassword(mode string, target syncPrefs) {
+	a.promptBackupPassword(mode, target, nil)
+}
+
+func (a *workspace) promptBackupPassword(mode string, target syncPrefs, receipt *operationReceipt) {
 	if a.backupBusy {
+		receipt.finish("已有备份或同步任务正在运行", true)
 		return
 	}
 	title := map[string]string{"export": "导出加密备份", "restore": "恢复备份", "upload": "备份", "overwrite": "覆盖云端备份", "sync": "立即同步", "remote": "从云端恢复", "auto": "自动同步"}[mode]
@@ -229,6 +236,7 @@ func (a *workspace) backupPassword(mode string, target syncPrefs) {
 	if target.ID != "" {
 		passRow = a.secretEditor(p.Grow(1), "显示密码", "隐藏密码").row
 	}
+	revision := a.backupRevision
 	confirm := ui.TextInput("").Password(true).FloatingLabel(a.tr("再次输入密码")).Hidden(mode != "export")
 	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	submit := func() {
@@ -241,7 +249,14 @@ func (a *workspace) backupPassword(mode string, target syncPrefs) {
 			msg.SetText(a.tr("两次输入的密码不同"))
 			return
 		}
+		// Transfer ownership before CloseDialog runs the dismiss callback.
+		job := receipt
+		receipt = nil
 		a.doc.CloseDialog()
+		if job != nil && revision != a.backupRevision {
+			job.finish("同步服务或备份内容已变更，请重新操作", true)
+			return
+		}
 		if mode == "auto" {
 			if target == a.cfg.activeSync() {
 				a.enableAutoSync(pass)
@@ -249,7 +264,7 @@ func (a *workspace) backupPassword(mode string, target syncPrefs) {
 			return
 		}
 		if target.ID != "" {
-			a.startBackup(mode, "", pass, target)
+			a.runBackup(mode, "", pass, target, "", job)
 			return
 		}
 		name := ""
@@ -260,7 +275,9 @@ func (a *workspace) backupPassword(mode string, target syncPrefs) {
 	}
 	p.OnSubmit(submit)
 	confirm.OnSubmit(submit)
-	a.showDialog(ui.Dialog(a.tr(title), ui.Column(passRow, confirm, msg).Gap(10), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("继续"), submit)).Width(440), nil)
+	a.showDialog(ui.Dialog(a.tr(title), ui.Column(passRow, confirm, msg).Gap(10), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("继续"), submit)).Width(440), func() {
+		receipt.finish("已取消同步", true)
+	})
 }
 func (a *workspace) flushNotes() bool {
 	if a.guard != nil {
@@ -286,20 +303,22 @@ func (a *workspace) backupTargetValid(mode string, p syncPrefs) bool {
 }
 
 func (a *workspace) startBackup(mode, file, pass string, settings syncPrefs) {
-	a.runBackup(mode, file, pass, settings, "")
+	a.runBackup(mode, file, pass, settings, "", nil)
 }
 
-func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploadVersion string) {
+func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploadVersion string, receipt *operationReceipt) {
 	if a.isLocked() || a.backupBusy || !a.backupTargetValid(mode, settings) || !a.flushNotes() {
+		receipt.finish("任务未启动，请查看备份和同步页面", true)
 		return
 	}
 	a.backupTargetID = settings.ID
 	if settings.isSnippet() && settings.URL == "" && (mode == "sync" || mode == "auto" || mode == "upload" || mode == "overwrite") {
-		a.createFirstSyncSnippet(settings, mode, pass)
+		a.createFirstSyncSnippet(settings, mode, pass, receipt)
 		return
 	}
 	dir, e := dataDirectory()
 	if e != nil {
+		receipt.finish("任务未启动，请查看备份和同步页面", true)
 		a.backupProblem(mode, "data-directory", settings, e)
 		a.refreshBackupPage()
 		return
@@ -379,6 +398,8 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 			}
 		}
 		a.post(func() {
+			message, failed := "同步未完成，请查看备份和同步页面", true
+			defer func() { receipt.finish(message, failed) }()
 			a.backupBusy = false
 			defer a.refreshBackupPage()
 			a.backupCancel = nil
@@ -388,13 +409,16 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 				return
 			}
 			if err != nil {
+				if strings.HasPrefix(err.Error(), "同步冲突 · ") {
+					message = "同步冲突，请在备份和同步页面查看详情"
+				}
 				a.backupProblem(mode, stage, settings, err)
 				return
 			}
 			if existingVersion != "" {
 				a.confirmInactiveBackupOverwrite(settings, func() {
 					if reflect.DeepEqual(scope, a.cfg.BackupScope) {
-						a.runBackup("upload", "", pass, settings, existingVersion)
+						a.runBackup("upload", "", pass, settings, existingVersion, nil)
 					}
 				})
 				return
@@ -426,7 +450,10 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						a.backupProblem(mode, "write-baseline", settings, e)
 						return
 					}
+					message, failed = "同步完成", false
+					a.recordBackupOutcome(mode, settings, nil)
 					if mode == "overwrite" {
+						a.syncFailed = false
 						a.syncStatus = time.Now().Format("01-02 15:04") + " · " + a.tr("云端备份已覆盖")
 						return
 					}
@@ -434,9 +461,11 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						a.notice("备份已保存")
 						return
 					}
+					a.syncFailed = false
 					a.syncStatus = time.Now().Format("01-02 15:04") + " · " + a.tr("同步完成")
 				}
 			default:
+				a.recordBackupOutcome(mode, settings, nil)
 				a.notice("备份已保存")
 			}
 		})
@@ -505,6 +534,7 @@ func (a *workspace) confirmRestore(imported, local portableRecords, dir, pass st
 						return
 					}
 				}
+				a.recordBackupOutcome(a.backupMode, syncSettings, nil)
 				a.notice(a.trf("恢复完成，原备份已保存到%s", file))
 			}
 		})
@@ -566,7 +596,7 @@ func (a *workspace) enableAutoSync(pass string) {
 	a.backupPage()
 }
 
-func (a *workspace) createFirstSyncSnippet(p syncPrefs, mode, pass string) {
+func (a *workspace) createFirstSyncSnippet(p syncPrefs, mode, pass string, receipt *operationReceipt) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.backupBusy, a.backupCancel, a.backupMode = true, cancel, mode
 	a.refreshBackupPage()
@@ -578,6 +608,7 @@ func (a *workspace) createFirstSyncSnippet(p syncPrefs, mode, pass string) {
 		}
 		a.post(func() {
 			a.backupBusy, a.backupCancel = false, nil
+			defer func() { receipt.finish("同步未完成，请查看备份和同步页面", true) }()
 			defer cancel()
 			if ctx.Err() != nil || a.isLocked() || !a.backupTargetValid(mode, p) {
 				a.refreshBackupPage()
@@ -595,7 +626,9 @@ func (a *workspace) createFirstSyncSnippet(p syncPrefs, mode, pass string) {
 				a.refreshBackupPage()
 				return
 			}
-			a.startBackup(mode, "", pass, p)
+			job := receipt
+			receipt = nil
+			a.runBackup(mode, "", pass, p, "", job)
 		})
 	}()
 }
@@ -608,12 +641,12 @@ func (a *workspace) tickAutoSync(now time.Time) {
 	a.nextSync = now.Add(5 * time.Minute)
 	a.startBackup("auto", "", "", p)
 }
-func (a *workspace) testSync(p syncPrefs) {
+func (a *workspace) testSync(p syncPrefs) *syncConnectionTest {
 	if p.ID == "" || a.cfg.syncService(p.ID) != p || a.isLocked() {
-		return
+		return nil
 	}
 	if prior := a.syncTests[p.ID]; prior != nil && prior.target == p && !prior.done {
-		return
+		return prior
 	}
 	if a.syncTests == nil {
 		a.syncTests = make(map[string]*syncConnectionTest)
@@ -625,27 +658,43 @@ func (a *workspace) testSync(p syncPrefs) {
 	go func() {
 		err := testSyncTarget(ctx, p, "")
 		a.post(func() {
-			if a.syncTests[p.ID] != probe {
-				return
-			}
-			if a.isLocked() || a.cfg.syncService(p.ID) != p {
-				delete(a.syncTests, p.ID)
-			} else {
-				probe.done, probe.err = true, err
-			}
-			a.refreshBackupPage()
+			a.finishSyncTest(probe, err)
 		})
 	}()
+	return probe
+}
+
+func (a *workspace) finishSyncTest(probe *syncConnectionTest, err error) {
+	p := probe.target
+	if a.syncTests[p.ID] != probe {
+		probe.receipt.finish("同步服务或备份内容已变更，请重新操作", true)
+		return
+	}
+	if a.isLocked() || a.cfg.syncService(p.ID) != p {
+		delete(a.syncTests, p.ID)
+		probe.receipt.finish("同步服务测试已中断", true)
+	} else {
+		probe.done, probe.err = true, err
+		switch {
+		case a.cfg.activeSync() != p:
+			probe.receipt.finish("同步服务或备份内容已变更，请重新操作", true)
+		case err != nil:
+			probe.receipt.finish("同步服务连接失败，请在备份和同步页面查看详情", true)
+		default:
+			probe.receipt.finish("同步服务连接成功", false)
+		}
+	}
+	a.refreshBackupPage()
 }
 
 func (a *workspace) removeSync(p syncPrefs) {
 	a.showDialog(a.deleteDialog(a.trf("同步服务「%s」", a.tr(p.Kind)), ui.WrappedText(p.targetLabel()), a.deleteButton(func() {
 		if a.backupBusy || a.cfg.syncService(p.ID) != p {
-			a.notice("同步服务已更改，请重试")
+			a.noticeError("同步服务已更改，请重试")
 			return
 		}
 		if err := a.deleteSyncService(p); err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 			return
 		}
 		a.doc.CloseDialog()

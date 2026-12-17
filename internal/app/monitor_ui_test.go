@@ -101,6 +101,7 @@ func TestMonitorPanelTabsAndRelease(t *testing.T) {
 	if p.hardwareOpen || host.node("内核版本").ID != 0 {
 		t.Fatal("the hardware header did not collapse its contents")
 	}
+	beforeSwitch := host.node("硬件信息").Bounds
 	act("进程")
 	paint()
 	if p.page != hostmonitor.Processes || host.node("按名称或PID搜索").Bounds.Empty() || host.node("fixtureProcess").Bounds.Empty() ||
@@ -125,6 +126,11 @@ func TestMonitorPanelTabsAndRelease(t *testing.T) {
 	paint()
 	if !p.listenersOpen || host.node("127.0.0.1:22").Bounds.Empty() {
 		t.Fatal("listening ports could not be expanded again")
+	}
+	act("概览")
+	paint()
+	if pos := host.node("硬件信息").Bounds; pos.Empty() || pos != beforeSwitch {
+		t.Fatalf("overview lost scroll position: %v -> %v", beforeSwitch, pos)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -203,5 +209,107 @@ func TestMonitorHardwareAlignment(t *testing.T) {
 				t.Fatal("the long processor value did not wrap")
 			}
 		})
+	}
+}
+
+func TestMonitorSwitchKeepsOnlyRequestedDetails(t *testing.T) {
+	a := &workspace{monitorUnfocused: true}
+	a.build()
+	owner := &terminalTab{ctx: t.Context(), tab: &tab{title: "test"}}
+	owner.tab.term = owner
+	a.active = owner.tab
+	p := &monitorPanel{a: a, owner: owner, disksOpen: true, listenersOpen: true}
+	a.monitor = p
+	p.build()
+	a.syncMonitor()
+	h := &historyTestHost{Tester: &ui.Tester{Width: minWindowWidth, Height: minWindowHeight, Scale: 1, Document: a.doc}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	paint := func() {
+		t.Helper()
+		v.Event(fego.Event{Kind: fego.Paint})
+		for _, label := range []string{"未获取到磁盘信息", "未获取到监听端口", "没有监听端口", "没有匹配的进程", "等待监控数据…"} {
+			if h.node(label).ID != 0 {
+				t.Fatal("transient message", label)
+			}
+		}
+	}
+	switchTab := func(label string) {
+		t.Helper()
+		id := h.node(label).ID
+		if id == 0 {
+			t.Fatal("missing tab", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: id, Action: "press"})
+		paint()
+	}
+	paint()
+	m := hostmonitor.Memory{Total: 1000, Available: 500}
+	p.apply(hostmonitor.Snapshot{Memory: m, CPU: 12, Disks: []hostmonitor.Disk{{Mount: "/", Total: 120, Used: 30, Available: 90}}, System: hostmonitor.System{Processor: "test cpu"}})
+	paint()
+	overview := p.pages[hostmonitor.Overview].body
+	if overview == nil || p.pages[hostmonitor.Processes].body != nil || p.pages[hostmonitor.Network].body != nil {
+		t.Fatal("inactive pages were built eagerly")
+	}
+	switchTab("进程")
+	if p.processesReady || h.node("进程 · 0").ID != 0 {
+		t.Fatal("premature process count")
+	}
+	p.warming = true
+	p.apply(hostmonitor.Snapshot{Memory: m, CPU: -1, Processes: []hostmonitor.Process{{Name: "cachedProc", PID: 7}}})
+	if p.snapshot.CPU != 12 || p.history[0].count != 1 || p.history[2].count != 1 {
+		t.Fatal("stream restart replaced or double-counted cached samples")
+	}
+	paint()
+	switchTab("网络")
+	if p.listenersReady {
+		t.Fatal("listeners have not been collected")
+	}
+	p.apply(hostmonitor.Snapshot{Memory: m, ListenersAvailable: true, Listeners: []hostmonitor.Listener{{Address: "127.0.0.1:8765"}}, Interfaces: []hostmonitor.Interface{{Name: "fixture", Addresses: "192.0.2.1"}}})
+	paint()
+	switchTab("概览")
+	if overview != p.pages[hostmonitor.Overview].body || len(p.snapshot.Disks) != 1 || p.snapshot.System.Processor != "test cpu" {
+		t.Fatal("overview details were lost")
+	}
+	p.apply(hostmonitor.Snapshot{Memory: m})
+	if len(p.snapshot.Disks) != 0 {
+		t.Fatal("removed mount retained after a new overview sample")
+	}
+	paint()
+	if h.node("30 B / 120 B").ID != 0 {
+		t.Fatal("removed disk still shown in overview")
+	}
+	switchTab("进程")
+	if h.node("cachedProc").ID == 0 {
+		t.Fatal("last process list was not shown")
+	}
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("按名称或PID搜索").ID, Action: "setValue", Text: "no-such-process"})
+	paint()
+	if h.node("进程 · 0 / 1").ID == 0 {
+		t.Fatal("filter should change the count in place")
+	}
+	switchTab("网络")
+	if h.node("127.0.0.1:8765").ID == 0 || h.node("192.0.2.1").ID == 0 {
+		t.Fatal("last network details were not shown")
+	}
+	p.apply(hostmonitor.Snapshot{Memory: m, ListenersAvailable: true})
+	paint()
+	if h.node("127.0.0.1:8765").ID != 0 {
+		t.Fatal("closed listener retained")
+	}
+	p.buildPage()
+	paint()
+	if p.pages[hostmonitor.Overview].body != nil || p.pages[hostmonitor.Processes].body != nil {
+		t.Fatal("theme change kept stale page widgets")
+	}
+	switchTab("进程")
+	if h.node("进程 · 0 / 1").ID == 0 {
+		t.Fatal("filter lost after rebuilding theme")
+	}
+	p.failure = "获取监控数据超时"
+	p.refreshStatus()
+	paint()
+	if h.node("获取监控数据超时").ID == 0 || h.node("重试").ID == 0 {
+		t.Fatal("real failures should remain actionable")
 	}
 }

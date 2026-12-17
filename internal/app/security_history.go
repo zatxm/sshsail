@@ -156,7 +156,7 @@ func (a *workspace) historyPage() {
 	file := visitFile()
 	visits, e := readVisits(file)
 	if e != nil {
-		a.notice(e.Error())
+		a.noticeError(e.Error())
 		return
 	}
 	a.showSettingsPage("history", a.historyContent(file, visits))
@@ -167,7 +167,7 @@ func (a *workspace) historyContent(file string, visits []visit) *ui.Element {
 	refresh := func() {
 		updated, err := readVisits(file)
 		if err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 			return
 		}
 		visits = updated
@@ -186,7 +186,7 @@ func (a *workspace) historyContent(file string, visits []visit) *ui.Element {
 			})
 			a.doc.CloseDialog()
 			if e != nil {
-				a.notice(e.Error())
+				a.noticeError(e.Error())
 				return
 			}
 			refresh()
@@ -303,7 +303,7 @@ func (a *workspace) historyContent(file string, visits []visit) *ui.Element {
 					return all
 				})
 				if e != nil {
-					a.notice(e.Error())
+					a.noticeError(e.Error())
 					return
 				}
 				refresh()
@@ -425,7 +425,7 @@ func (a *workspace) forgetLogins() {
 			return cfg, nil
 		})
 		if err != nil {
-			a.notice(errors.Join(err, keyErr).Error())
+			a.noticeError(errors.Join(err, keyErr).Error())
 			return
 		}
 		a.applyPreferences(cfg)
@@ -433,7 +433,7 @@ func (a *workspace) forgetLogins() {
 		a.doc.CloseDialog()
 		a.securityPage()
 		if keyErr != nil {
-			a.notice(keyErr.Error())
+			a.noticeError(keyErr.Error())
 		}
 	})).Width(480), nil)
 }

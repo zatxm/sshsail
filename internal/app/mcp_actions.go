@@ -292,11 +292,11 @@ func (a *workspace) reviewJob(target jobTarget, suggestion string, start func(st
 	panel := ui.Dialog(a.tr("请求启动后台任务"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("启动并共享输出"), func() {
 		line := edit.Text()
 		if strings.TrimSpace(line) == "" || !reviewable(line, 8192, true) {
-			msg.SetText(a.tr("请输入有效的命令"))
+			msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr("请输入有效的命令"))
 			return
 		}
 		if e := start(line); e != nil {
-			msg.SetText(a.tr(e.Error()))
+			msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(e.Error()))
 			return
 		}
 		a.doc.CloseDialog()
@@ -325,7 +325,7 @@ func (a *workspace) draftDialog(b *browser, dir, file, body string, overwrite, c
 	name := ui.TextInput(file).FloatingLabel(a.tr("文件名")).FillWidth().Disabled(!choose)
 	editor := ui.TextArea(body).FloatingLabel(a.tr("即将写入的内容")).FillWidth().Grow(1)
 	replace := ui.Switch(a.tr("替换已有文件"), false).Disabled(!overwrite)
-	info := ui.Text("").Muted()
+	info := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	panel := ui.Dialog(a.tr("保存远程文本文件"), ui.Column(ui.Text(jobHostLabel(b.profile)), ui.Text(dir).Muted(), name, editor, replace, info).Fill().Gap(8),
 		ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), func() {
 			if !allowed() || b.dir != dir || b.ctx.Err() != nil || b.loading || b.scp {
@@ -357,7 +357,7 @@ func (a *workspace) saveAssistantDraft(t *tab, content string) {
 		return
 	}
 	if len(content) > maxDraftBytes {
-		a.notice("请输入64KiB以内的纯文本")
+		a.noticeError("请输入64KiB以内的纯文本")
 		return
 	}
 	a.openFilesFor(*t.profile, t)
@@ -371,7 +371,7 @@ func (a *workspace) saveAssistantDraft(t *tab, content string) {
 			return
 		}
 		if b.scp {
-			a.notice("此操作需要SFTP连接")
+			a.noticeError("此操作需要SFTP连接")
 			return
 		}
 		a.draftDialog(b, b.dir, "", content, true, true, valid, func(dest string, done <-chan sftpclient.Result) {
@@ -381,7 +381,7 @@ func (a *workspace) saveAssistantDraft(t *tab, content string) {
 					a.post(func() {
 						if !a.isLocked() {
 							if r.Err != nil {
-								a.notice(r.Err.Error())
+								a.noticeError(r.Err.Error())
 							} else {
 								a.notice(a.tr("已保存") + " · " + dest)
 							}
@@ -429,7 +429,7 @@ func (a *workspace) showJob(j *terminalJob) {
 		if changed {
 			output.SetText(text)
 		}
-		status.SetText(strings.TrimSpace(a.tr(jobStateText[state]) + "  " + detail))
+		status.TextColor(a.cfg.statusColor(state == "failed" || state == "disconnected")).SetText(strings.TrimSpace(a.tr(jobStateText[state]) + "  " + detail))
 		stop.Disabled(state != "running")
 		if state == "running" || state == "stopping" {
 			timer = time.AfterFunc(350*time.Millisecond, func() { a.post(refresh) })

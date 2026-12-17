@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,7 +19,7 @@ func page(title string, items ...*ui.Element) *ui.Element {
 }
 func (a *workspace) editHost(i int) {
 	if a.hostBusy(a.cfg.Hosts[i].Name) {
-		a.notice("请先断开主机连接")
+		a.noticeError("请先断开主机连接")
 		return
 	}
 	a.hostForm(i, a.cfg.Hosts[i])
@@ -466,55 +465,17 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 				}
 				newFileKey := h.Key != "" && !slices.Contains(a.cfg.KeyFiles, h.Key) ||
 					h.Tunnel.Key != "" && !slices.Contains(a.cfg.KeyFiles, h.Tunnel.Key)
-				s, err := updateHosts(func(s *Settings) error {
-					if idx >= 0 && a.hostBusy(p.Name) {
-						return errors.New("请先断开主机连接")
-					}
-					edit := -1
-					if idx >= 0 {
-						edit = slices.Index(s.Hosts, p)
-						if edit < 0 {
-							return errors.New("此主机配置已变更，请重新选择。")
-						}
-					}
-					if other := s.hostIndex(h.Name); other >= 0 && other != edit {
-						return errors.New("已存在同名连接")
-					}
-					if err := group.apply(s); err != nil {
-						return err
-					}
-					if edit < 0 {
-						s.Hosts = append(s.Hosts, h)
-					} else {
-						s.Hosts[edit] = h
-						if p.Name != h.Name {
-							for i := range s.Hosts {
-								if s.Hosts[i].JumpHost == p.Name {
-									s.Hosts[i].JumpHost = h.Name
-								}
-							}
-							for i := range s.SyncServices {
-								if target := &s.SyncServices[i]; target.isFileServer() && target.Server.Name == p.Name {
-									target.Server.Name = h.Name
-								}
-							}
-						}
-					}
-					s.rememberKeyFile(h.Key)
-					s.rememberKeyFile(h.Tunnel.Key)
-					return nil
-				})
+				var previous *Profile
+				if idx >= 0 {
+					previous = &p
+				}
+				s, err := a.storeHost(previous, h, group)
 				if err != nil {
 					go releaseHostSecrets(h, p)
 					showStatus(err.Error())
 					return
 				}
-				a.cfg = s
-				a.revealHostGroup(h.Group)
-				if idx >= 0 && a.copiedHostName == p.Name {
-					a.copiedHostName = h.Name
-				}
-				a.refreshHostLogins()
+				a.hostSaved(s, previous, h)
 				if newFileKey && a.keysExpanded {
 					a.reloadControlKeys()
 				}
@@ -522,10 +483,6 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 				extra.pass.SetText("")
 				extra.seed.SetText("")
 				a.doc.CloseDialog()
-				a.refreshControlRows()
-				if idx >= 0 && h.Name != p.Name {
-					a.refreshBackupPage()
-				}
 				if connect {
 					a.connect(h)
 				}
@@ -569,7 +526,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 			})
 		}()
 	})
-	remove := ui.Button(a.tr("删除"), func() { a.confirmDeleteHost(p, a.doc.CloseDialog) }).Hidden(idx < 0)
+	remove := ui.Button(a.tr("删除"), func() { a.confirmDeleteHost(p, a.doc.CloseDialog, nil) }).Hidden(idx < 0)
 	footer := ui.Row(test, remove, ui.Box().Grow(1),
 		ui.Button(a.tr("取消"), a.doc.CloseDialog), saveOnly.OnClick(func() { save(false) }),
 		saveConnect.OnClick(func() { save(true) })).Gap(8).FillWidth()

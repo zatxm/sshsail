@@ -233,7 +233,7 @@ func (a *workspace) unlockScreen() *ui.Document {
 		clearPassword()
 		r, e := loadLock(a.guard.file)
 		if e != nil || len(r.Hash) != 0 && !verifies(r, password) {
-			msg.SetText(a.tr("主密码错误"))
+			msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr("主密码错误"))
 			if a.lockView != nil && !p.ContainsFocus() {
 				a.lockView.Event(fego.Event{Kind: fego.KeyDown, Key: "Tab"})
 			}
@@ -260,7 +260,7 @@ func (a *workspace) unlockScreen() *ui.Document {
 		clearPassword()
 		epoch := a.guard.record.Epoch
 		verify.Busy(true).Disabled(true)
-		msg.SetText(a.tr("请完成系统验证"))
+		msg.Muted().SetText(a.tr("请完成系统验证"))
 		go func() {
 			err := verifyDevice(a.ctx)
 			a.post(func() {
@@ -269,12 +269,12 @@ func (a *workspace) unlockScreen() *ui.Document {
 					return
 				}
 				if err != nil {
-					msg.SetText(a.tr(err.Error()))
+					msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(err.Error()))
 					return
 				}
 				r, e := loadLock(a.guard.file)
 				if e != nil || !r.System || r.Epoch != epoch {
-					msg.SetText(a.tr("系统验证未通过"))
+					msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr("系统验证未通过"))
 					return
 				}
 				a.guard.record = r
@@ -324,7 +324,7 @@ func (a *workspace) canLock() bool { return a.guard != nil && len(a.guard.record
 func (a *workspace) lockWorkspace() {
 	if a.canLock() {
 		if err := a.guard.lock(); err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 		}
 	}
 }
@@ -425,12 +425,12 @@ func (a *workspace) lockForm(mode string) {
 		}
 		old, newpass := current.Text(), next.Text()
 		if mode == "password" && newpass != again.Text() {
-			msg.SetText(a.tr("两次输入的密码不同"))
+			msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr("两次输入的密码不同"))
 			return
 		}
 		if mode != "device" {
 			if e := g.change(old, newpass, mode == "disable"); e != nil {
-				msg.SetText(a.tr(e.Error()))
+				msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(e.Error()))
 				return
 			}
 			a.doc.CloseDialog()
@@ -438,14 +438,14 @@ func (a *workspace) lockForm(mode string) {
 			return
 		}
 		if !verifies(r, old) {
-			msg.SetText(a.tr("主密码错误"))
+			msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr("主密码错误"))
 			return
 		}
 		ok.Busy(true).Disabled(true)
 		ctx, cancel := context.WithCancel(a.ctx)
 		cancelVerification = cancel
 		if !r.System {
-			msg.SetText(a.tr("请完成系统验证"))
+			msg.Muted().SetText(a.tr("请完成系统验证"))
 		}
 		go func() {
 			var err error
@@ -463,7 +463,7 @@ func (a *workspace) lockForm(mode string) {
 					err = g.setDevice(old, r.Epoch, !r.System)
 				}
 				if err != nil {
-					msg.SetText(a.tr(err.Error()))
+					msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(err.Error()))
 					return
 				}
 				a.doc.CloseDialog()

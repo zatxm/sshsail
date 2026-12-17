@@ -310,6 +310,19 @@ func saveSettings(s Settings) error {
 }
 
 // Read-modify-write operations run their update under the same lock as saves and restores.
+func updateSettings(change func(*Settings) error) (Settings, error) {
+	var s Settings
+	err := writeSettings(func(dir string) (Settings, error) {
+		var err error
+		s, err = readSettings(dir)
+		if err == nil {
+			err = change(&s)
+		}
+		return s, err
+	})
+	return s, err
+}
+
 func writeSettings(update func(string) (Settings, error)) error {
 	dir, err := dataDirectory()
 	if err != nil {

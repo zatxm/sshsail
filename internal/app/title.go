@@ -148,7 +148,7 @@ func (t *terminalTab) openLocalFolder() {
 	}
 	go func() {
 		if err := openDirectory(dir); err != nil {
-			t.a.post(func() { t.a.notice(t.a.trf("无法打开文件夹：%s", err.Error())) })
+			t.a.post(func() { t.a.noticeError(t.a.trf("无法打开文件夹：%s", err.Error())) })
 		}
 	}()
 }

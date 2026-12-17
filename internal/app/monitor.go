@@ -32,6 +32,11 @@ var monitorIntervals = [...]struct {
 	{"30秒", 30 * time.Second},
 }
 
+type monitorPageView struct {
+	body    *ui.Element
+	refresh func()
+}
+
 type monitorPanel struct {
 	a                                                                      *workspace
 	owner                                                                  *terminalTab
@@ -47,7 +52,8 @@ type monitorPanel struct {
 	status, statusRow, pause, retry, body                                  *ui.Element
 	pauseIcon                                                              string
 	tabs                                                                   *ui.Segments
-	refreshPage                                                            func()
+	pages                                                                  [hostmonitor.Network + 1]monitorPageView
+	processesReady, listenersReady, warming                                bool
 	search                                                                 string
 	sortBy                                                                 int
 	allDisks, disksOpen, coresOpen, usersOpen, hardwareOpen, listenersOpen bool
@@ -156,6 +162,7 @@ func (a *workspace) startMonitorWorker(p *monitorPanel) {
 	ctx, cancel := context.WithCancel(p.owner.ctx)
 	w := &monitorWorker{cancel: cancel}
 	a.monitorWorker = w
+	p.warming = true
 	page, interval, listeners := p.page, monitorIntervals[p.interval].duration, p.listenersOpen
 	go func() {
 		err := hostmonitor.Collect(ctx, p.stream, page, interval, listeners, func(snapshot hostmonitor.Snapshot) {
@@ -198,11 +205,6 @@ func (a *workspace) startMonitorWorker(p *monitorPanel) {
 }
 
 func (p *monitorPanel) apply(snapshot hostmonitor.Snapshot) {
-	if p.page == hostmonitor.Network && !p.listenersOpen {
-		snapshot.Listeners = p.snapshot.Listeners
-		snapshot.ListenersAvailable = p.snapshot.ListenersAvailable
-	}
-	p.snapshot = snapshot
 	if snapshot.CPU >= 0 {
 		p.history[0].add(snapshot.CPU)
 	}
@@ -216,8 +218,38 @@ func (p *monitorPanel) apply(snapshot hostmonitor.Snapshot) {
 		p.history[3].add(snapshot.Network.Read)
 		p.history[4].add(snapshot.Network.Write)
 	}
+	// Each request omits the other tabs' detail fields. Keep only their last
+	// rows for this panel, without feeding cached values back into the charts.
+	previous := &p.snapshot
+	if p.warming && previous.Memory.Total != 0 {
+		// Rates need two samples on a fresh stream.
+		if !snapshot.Network.Valid {
+			snapshot.Network = previous.Network
+		}
+		if snapshot.CPU < 0 && len(snapshot.Cores) == len(previous.Cores) {
+			snapshot.CPU, snapshot.Cores = previous.CPU, previous.Cores
+		}
+	}
+	p.warming = false
+	if p.page != hostmonitor.Overview {
+		snapshot.Disks, snapshot.Users, snapshot.System = previous.Disks, previous.Users, previous.System
+	}
+	if p.page == hostmonitor.Processes || snapshot.Processes != nil {
+		p.processesReady = true
+	} else {
+		snapshot.Processes, snapshot.ProcessLimit = previous.Processes, previous.ProcessLimit
+	}
+	if p.page != hostmonitor.Network && len(previous.Interfaces) > 0 {
+		snapshot.Interfaces = previous.Interfaces
+	}
+	if (p.page == hostmonitor.Network && p.listenersOpen) || (!p.listenersReady && snapshot.ListenersAvailable) {
+		p.listenersReady = true
+	} else {
+		snapshot.Listeners, snapshot.ListenersAvailable = previous.Listeners, previous.ListenersAvailable
+	}
+	p.snapshot = snapshot
 	p.refreshStatus()
-	p.refreshPage()
+	p.pages[p.page].refresh()
 }
 
 func (a *workspace) layoutMonitor() {

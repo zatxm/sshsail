@@ -136,7 +136,7 @@ func (a *workspace) startADBMirror(ctx context.Context, target string) error {
 			if message == "" {
 				message = err.Error()
 			}
-			a.post(func() { a.notice(message) })
+			a.post(func() { a.noticeError(message) })
 		}
 	}()
 	return nil

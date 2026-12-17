@@ -471,7 +471,7 @@ func (a *workspace) loadNotes() *notesView {
 	if a.notes == nil {
 		dir, e := dataDirectory()
 		if e != nil {
-			a.notice(e.Error())
+			a.noticeError(e.Error())
 			return nil
 		}
 		a.notes = &notesView{a: a, file: filepath.Join(dir, notebookIndex), folded: map[string]bool{}}
@@ -482,7 +482,7 @@ func (a *workspace) loadNotes() *notesView {
 	}
 	lib, e := readNoteLibrary(n.file)
 	if e != nil {
-		a.notice(e.Error())
+		a.noticeError(e.Error())
 		a.releaseIdleNotes()
 		return nil
 	}
@@ -511,19 +511,28 @@ func (n *notesView) restore(id string) {
 	}
 	n.draft = n.base
 }
-func (n *notesView) message(s string) {
+func (n *notesView) message(s string)      { n.setMessage(s, false) }
+func (n *notesView) messageError(s string) { n.setMessage(s, true) }
+func (n *notesView) setMessage(s string, failed bool) {
 	if n.status != nil {
-		n.status.SetText(s).Tooltip(s).Hidden(s == "")
+		n.status.TextColor(n.a.cfg.statusColor(failed)).SetText(s).Tooltip(s).Hidden(s == "")
 	}
 	if n.dialog == nil && !n.a.notebookVisible() && s != "" {
-		n.a.notice(s)
+		n.a.setNotice(s, failed)
 	}
 }
 func (n *notesView) change(fn func(*noteLibrary) error) bool {
+	if err := n.applyLibraryEdit(fn); err != nil {
+		n.messageError(n.a.tr(err.Error()))
+		return false
+	}
+	return true
+}
+
+func (n *notesView) applyLibraryEdit(fn func(*noteLibrary) error) error {
 	lib, err := changeNotes(n.file, fn)
 	if err != nil {
-		n.message(n.a.tr(err.Error()))
-		return false
+		return err
 	}
 	n.lib = lib
 	n.a.renderSessionNotes()
@@ -531,7 +540,7 @@ func (n *notesView) change(fn func(*noteLibrary) error) bool {
 	if n.a.notesExpanded {
 		n.a.refreshControlRows()
 	}
-	return true
+	return nil
 }
 func (n *notesView) flush() bool {
 	if n.canvas != nil && !n.canvas.flush() || n.compact != nil && !n.compact.flush() {
@@ -557,7 +566,7 @@ func (n *notesView) flush() bool {
 	n.message("")
 	if conflict {
 		n.build()
-		n.message(n.a.tr("笔记已被其他窗口或文件修改，当前编辑已保存为冲突副本"))
+		n.messageError(n.a.tr("笔记已被其他窗口或文件修改，当前编辑已保存为冲突副本"))
 	}
 	if n.a.notebookVisible() && !conflict {
 		n.renderNotebookSidebar()
@@ -770,7 +779,7 @@ func (n *notesView) openEditor() {
 			message := n.status.Text()
 			n.a.post(func() {
 				n.openEditor()
-				n.message(message)
+				n.messageError(message)
 			})
 		}
 		n.dialog, n.title, n.editor, n.status, n.preview = nil, nil, nil, nil, nil

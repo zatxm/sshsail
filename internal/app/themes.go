@@ -131,6 +131,14 @@ func (s Settings) colorTheme() ui.Theme {
 	return appThemes[themeIndex(s.Theme)].colors
 }
 
+func (s Settings) statusColor(failed bool) ui.Color {
+	theme := s.colorTheme()
+	if failed {
+		return theme.Danger
+	}
+	return theme.Muted
+}
+
 func darkColor(c ui.Color) bool {
 	return int(c.R)*299+int(c.G)*587+int(c.B)*114 < 140000
 }

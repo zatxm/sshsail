@@ -72,7 +72,7 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 	otpNote := ui.Text("").Muted()
 	applySeeds := func(seeds []otp.Secret, err error) {
 		if err != nil {
-			otpNote.SetText(a.tr(err.Error()))
+			otpNote.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(err.Error()))
 			return
 		}
 		if len(seeds) == 0 {
@@ -80,7 +80,7 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 		}
 		choose := func(index int) {
 			f.seed.SetText(seeds[index].String())
-			otpNote.SetText(a.tr("已读取验证码，保存主机后生效"))
+			otpNote.Muted().SetText(a.tr("已读取验证码，保存主机后生效"))
 		}
 		if len(seeds) == 1 {
 			choose(0)

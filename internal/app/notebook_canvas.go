@@ -161,7 +161,7 @@ func (c *notebookCanvas) close() {
 		if raw, err := json.Marshal(c.page.saved()); err == nil {
 			name := "recovered-notebook-" + c.id + "-" + rand.Text() + ".json"
 			if err := writeAtomic(filepath.Join(filepath.Dir(c.n.file), name), strings.NewReader(string(raw))); err == nil {
-				c.n.a.notice(c.n.a.tr("笔记页面保存失败，草稿已保留"))
+				c.n.a.noticeError(c.n.a.tr("笔记页面保存失败，草稿已保留"))
 			}
 		}
 	}

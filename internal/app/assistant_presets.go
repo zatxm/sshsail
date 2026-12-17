@@ -19,6 +19,7 @@ var providerPresets = []providerPreset{
 	{"Ollama", "OpenAI", "http://localhost:11434/v1", ""},
 	{"Claude Code CLI", "Claude Code", "", ""},
 	{"Codex CLI", "Codex CLI", "", ""},
+	{antigravityCLI, antigravityCLI, "", ""},
 	{"OpenCode CLI", "OpenCode CLI", "", ""},
 	{"Pi CLI", "Pi CLI", "", ""},
 	{"Qoder CLI", "Qoder CLI", "", ""},

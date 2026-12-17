@@ -282,7 +282,7 @@ func (a *workspace) persistConversation(finished func(error)) {
 		title = turns[0].Images[0].Name
 	}
 	runes := []rune(title)
-	snapshot := savedChat{ID: a.chatID, GeneralChat: a.aiGeneralChat, Title: string(runes[:min(40, len(runes))]), Provider: a.aiProviderID, Model: a.aiModel, Updated: time.Now().UTC(), Turns: turns}
+	snapshot := savedChat{ID: a.chatID, Source: a.aiChatSource, GeneralChat: a.aiGeneralChat, Title: string(runes[:min(40, len(runes))]), Provider: a.aiProviderID, Model: a.aiModel, Updated: time.Now().UTC(), Turns: turns}
 	previous, done := a.chatWriteDone, make(chan struct{})
 	a.chatWriteDone = done
 	go func() {
@@ -302,7 +302,7 @@ func (a *workspace) persistConversation(finished func(error)) {
 		if finished != nil {
 			a.post(func() { finished(err) })
 		} else if err != nil {
-			a.post(func() { a.notice(err.Error()) })
+			a.post(func() { a.noticeError(err.Error()) })
 		}
 	}()
 }

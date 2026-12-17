@@ -14,7 +14,7 @@ func (n *notesView) onFocus() {
 	if !n.dirty {
 		lib, err := readNoteLibrary(n.file)
 		if err != nil {
-			n.message(err.Error())
+			n.messageError(err.Error())
 			return
 		}
 		if !reflect.DeepEqual(lib, n.lib) {

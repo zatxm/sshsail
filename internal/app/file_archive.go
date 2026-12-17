@@ -157,7 +157,7 @@ func (b *browser) runArchive(dir, command string, conn *sshconn.Conn) {
 			return
 		}
 		if err != nil {
-			b.message(strings.TrimSpace(string(output) + " " + err.Error()))
+			b.messageError(strings.TrimSpace(string(output) + " " + err.Error()))
 			return
 		}
 		if b.dir == dir {

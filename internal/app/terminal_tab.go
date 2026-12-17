@@ -30,6 +30,7 @@ type terminalRow struct {
 	blinks  bool
 }
 type terminalTab struct {
+	onNetworkResult                                      func(connected bool)
 	latestJobID                                          string
 	recording                                            *terminalRecording
 	recordingPath                                        string
@@ -72,13 +73,18 @@ type terminalTab struct {
 }
 
 func (a *workspace) openTerm(p *Profile) { a.openTermCommand(p, nil) }
-func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) {
+
+func (p Profile) usesNetworkTerminal() bool {
+	return p.Protocol == "Mosh" || p.Protocol == "Telnet" || p.Protocol == "SSH" && p.nativeSSH()
+}
+
+func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) *terminalTab {
 	var startDir string
 	title := a.tr("本地终端")
 	if p != nil {
 		if err := p.validate(); err != nil {
 			a.problem(err)
-			return
+			return nil
 		}
 		title = p.Name
 	} else {
@@ -112,18 +118,18 @@ func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) {
 	if p != nil && p.Encoding != "" && p.Encoding != charset.UTF8 {
 		t.decoder = charset.NewDecoder(p.Encoding)
 	}
-	if p != nil && (p.Protocol == "Mosh" || p.Protocol == "Telnet" || p.Protocol == "SSH" && p.nativeSSH()) {
+	if p != nil && p.usesNetworkTerminal() {
 		a.add(tab)
 		a.notice(a.trf("正在连接%s…", p.Address))
 		go t.connectNetwork(*p)
-		return
+		return t
 	}
 
 	stream, err := openLine(ctx, p, 80, 24)
 	if err != nil {
 		cancel()
 		a.problem(err)
-		return
+		return nil
 	}
 	t.link = stream
 	if p == nil {
@@ -137,13 +143,14 @@ func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) {
 	a.add(tab)
 	if p != nil && p.Protocol == "ADB" && p.ADBMirror {
 		if err := a.startADBMirror(t.ctx, p.Address); err != nil {
-			a.notice(a.tr(err.Error()))
+			a.noticeError(a.tr(err.Error()))
 		}
 	}
 	go func() {
 		err := stream.read(t.output)
 		t.onUI(func() { t.finish(err) })
 	}()
+	return t
 }
 
 // The reader lends one chunk to the UI at a time. A slow renderer cannot
@@ -239,6 +246,7 @@ func (t *terminalTab) connectNetwork(p Profile) {
 	if !t.onUI(func() {
 		t.link = client
 		t.a.visitConnected(t.tab)
+		t.reportNetworkResult(true)
 		client.resize(t.screen.Size())
 		if t.active() {
 			t.a.refreshActions()
@@ -269,7 +277,18 @@ func (t *terminalTab) connectNetwork(p Profile) {
 		}
 	}
 }
+
+// Called only on the UI thread. A later disconnect or tab close must not
+// complete the same connection request again.
+func (t *terminalTab) reportNetworkResult(connected bool) {
+	if notify := t.onNetworkResult; notify != nil {
+		t.onNetworkResult = nil
+		notify(connected)
+	}
+}
+
 func (t *terminalTab) finish(err error) {
+	t.reportNetworkResult(false)
 	if t.a.monitor != nil && t.a.monitor.owner == t {
 		t.a.closeMonitor()
 	}
@@ -305,6 +324,7 @@ func (t *terminalTab) finish(err error) {
 	t.feed([]byte("\r\n" + t.a.tr(message) + "\r\n" + t.a.tr("按回车关闭标签页。") + "\r\n"))
 }
 func (t *terminalTab) close() {
+	t.reportNetworkResult(false)
 	t.hideCompletion()
 	t.completion = nil
 	t.endSelectionDrag()
@@ -360,7 +380,7 @@ func (t *terminalTab) queueInput(b []byte) bool {
 		b = charset.EncodeInput(b, t.decoder.Name())
 	}
 	if !t.link.send(b) {
-		t.a.notice("输入缓冲区已满")
+		t.a.noticeError("输入缓冲区已满")
 		return false
 	}
 	return true

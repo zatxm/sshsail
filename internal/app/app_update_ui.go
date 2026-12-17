@@ -71,7 +71,7 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		if path := a.update.savedPath; path != "" {
 			go func() {
 				if err := openDirectory(filepath.Dir(path)); err != nil {
-					a.post(func() { a.notice(a.trf("无法打开文件夹：%s", err.Error())) })
+					a.post(func() { a.noticeError(a.trf("无法打开文件夹：%s", err.Error())) })
 				}
 			}()
 		}
@@ -103,7 +103,7 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		case u.release.Newer && u.release.Asset.Name == "":
 			message = a.tr("适用于此设备的安装包暂不可下载，请稍后重试。")
 		}
-		status.SetText(message)
+		status.TextColor(a.cfg.statusColor(message != "" && !installed)).SetText(message)
 		folder.Hidden(u.savedPath == "" || u.installErr == nil)
 		feedback.Hidden(message == "" || working)
 		check.Tooltip(tip)
@@ -162,7 +162,7 @@ func (a *workspace) appUpdateProxyRow() (*ui.Element, func()) {
 func (a *workspace) openUpdateNotes() {
 	if address := a.update.release.NotesURL; address != "" {
 		if err := openBrowserURL(address); err != nil {
-			a.notice(a.trf("无法打开链接：%s", err.Error()))
+			a.noticeError(a.trf("无法打开链接：%s", err.Error()))
 		}
 	}
 }
@@ -342,7 +342,7 @@ func (a *workspace) restartAfterUpdate() {
 	}
 	a.saveWindowState()
 	if err := a.beginRestart(a.update.installedExe); err != nil {
-		a.showNotice(a.trf("重启应用失败：%s", err.Error()))
+		a.showNotice(a.trf("重启应用失败：%s", err.Error()), true)
 	}
 }
 
@@ -352,5 +352,5 @@ func (a *workspace) appUpdateFailed(err error) {
 	u.phase, u.installErr = updateIdle, err
 	zap.L().Warn("应用更新失败", zap.Error(err))
 	a.refreshAppUpdate()
-	a.showNotice(a.tr("更新失败，请在通用设置中查看。"))
+	a.showNotice(a.tr("更新失败，请在通用设置中查看。"), true)
 }

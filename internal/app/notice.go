@@ -21,13 +21,17 @@ func (a *workspace) buildNotice() *ui.Element {
 	return n.layer
 }
 
-func (a *workspace) showNotice(message string) {
+func (a *workspace) showNotice(message string, failed bool) {
 	a.dismissNotice()
 	if message == "" || a.toast.layer == nil {
 		return
 	}
 	// Give hinted glyphs a little room at fractional display scales.
-	a.toast.text.Padding(0, min(16, float32(utf8.RuneCountInString(message)+2)), 0, 0).SetText(message)
+	color := a.cfg.colorTheme().Text
+	if failed {
+		color = a.cfg.colorTheme().Danger
+	}
+	a.toast.text.TextColor(color).Padding(0, min(16, float32(utf8.RuneCountInString(message)+2)), 0, 0).SetText(message)
 	a.toast.layer.Hidden(false)
 	if a.app != nil && a.w != nil {
 		a.toast.cancel = a.w.After(4*time.Second, a.dismissNotice)

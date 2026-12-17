@@ -73,7 +73,7 @@ func (b *browser) searchTree() {
 			a.post(func() {
 				if ctx.Err() == nil {
 					loading.Busy(false).Hidden(true)
-					status.SetText(err.Error())
+					status.TextColor(a.cfg.colorTheme().Danger).SetText(err.Error())
 				}
 			})
 			return
@@ -124,7 +124,7 @@ func (b *browser) searchTree() {
 			}
 			loading.Busy(false).Hidden(true)
 			if s.RootErr != nil {
-				status.SetText(s.RootErr.Error())
+				status.TextColor(a.cfg.colorTheme().Danger).SetText(s.RootErr.Error())
 				return
 			}
 			summary = a.trf("已扫描%d项", s.Entries)
@@ -132,6 +132,7 @@ func (b *browser) searchTree() {
 				summary += " · " + a.tr("已达到搜索上限")
 			}
 			if s.Failed > 0 {
+				status.TextColor(a.cfg.colorTheme().Danger)
 				summary += " · " + a.trf("%d个目录无法读取", s.Failed)
 			}
 			update()

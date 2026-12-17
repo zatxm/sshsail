@@ -410,6 +410,19 @@ func TestAIProviderListDefaultsPagingAndSteps(t *testing.T) {
 	}
 }
 
+func TestAIModelIDValidation(t *testing.T) {
+	for _, id := range []string{"", " ", " leading", "trailing ", "a\tb", "a\nb", "a\x00b", "a\u2028b", "a\u202eb", strings.Repeat("a", 257)} {
+		if validModelName(id) {
+			t.Fatalf("accepted invalid model ID %q", id)
+		}
+	}
+	for _, id := range []string{"Apex Atlas", "模型  2", strings.Repeat("a", 256)} {
+		if !validModelName(id) {
+			t.Fatalf("rejected model ID %q", id)
+		}
+	}
+}
+
 func TestAIModelCatalogControls(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	p := aiProvider{ID: "fixture", Name: "Fixture", Kind: "OpenAI", Model: "alpha", Models: []string{"alpha", "beta"}}
@@ -446,18 +459,18 @@ func TestAIModelCatalogControls(t *testing.T) {
 	if h.node("模型已存在").ID == 0 {
 		t.Fatal("duplicate model accepted")
 	}
-	action("模型ID", "setValue", "gamma")
+	action("模型ID", "setValue", "  Apex Atlas  ")
 	press("保存")
-	if a.currentDialog() != nil || !slices.Contains(a.cfg.Providers[0].Models, "gamma") {
+	if a.currentDialog() != nil || !slices.Contains(a.cfg.Providers[0].Models, "Apex Atlas") {
 		t.Fatal("model creation failed")
 	}
-	action("搜索模型", "setValue", "gamma")
+	action("搜索模型", "setValue", "  Apex Atlas  ")
 	press("更多")
 	if h.node("测试模型").ID == 0 || h.node("删除").ID == 0 {
 		t.Fatal("missing model menu action")
 	}
 	press("设置默认")
-	if a.cfg.Providers[0].Model != "gamma" {
+	if a.cfg.Providers[0].Model != "Apex Atlas" {
 		t.Fatal("default not saved")
 	}
 	press("更多")
@@ -470,13 +483,13 @@ func TestAIModelCatalogControls(t *testing.T) {
 		}
 	}
 	press("保存")
-	if a.cfg.Providers[0].Efforts["gamma"] != "medium" {
+	if a.cfg.Providers[0].Efforts["Apex Atlas"] != "medium" {
 		t.Fatal("effort not saved")
 	}
 	press("更多")
 	press("删除")
 	press("确定")
-	if slices.Contains(a.cfg.Providers[0].names(), "gamma") || a.cfg.Providers[0].Efforts["gamma"] != "" || h.node("Pagination").ID != 0 {
+	if slices.Contains(a.cfg.Providers[0].names(), "Apex Atlas") || a.cfg.Providers[0].Efforts["Apex Atlas"] != "" || h.node("Pagination").ID != 0 {
 		t.Fatal("model deletion, settings cleanup or empty pagination failed")
 	}
 	a.cfg.Providers[0].Kind = "Codex CLI"

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -33,7 +34,33 @@ var preferenceTools = sync.OnceValue(func() map[string]assistantPreference {
 		}
 		return "off"
 	}
+	spacingPreference := func(label string, field func(*terminalDisplay) *int) assistantPreference {
+		values := make(map[string]string)
+		steps := make(map[string]int)
+		format := func(step int) string { return fmt.Sprintf("%.1f", float64(step)/10) }
+		for i := 10; i <= 20; i++ {
+			value := format(i)
+			values[value] = value
+			steps[value] = i
+		}
+		return assistantPreference{label, values, func(s Settings) string {
+			return format(spacing(*field(&s.Terminal)))
+		}, func(s *Settings, v string) { *field(&s.Terminal) = steps[v] }}
+	}
 	return map[string]assistantPreference{
+		"line_spacing":   spacingPreference("行间距", func(d *terminalDisplay) *int { return &d.LineSpacing }),
+		"column_spacing": spacingPreference("列间距", func(d *terminalDisplay) *int { return &d.ColumnSpacing }),
+		"text_blink": {"闪烁文本", map[string]string{"never": "从不", "focused": "已聚焦", "unfocused": "未聚焦", "always": "始终"}, func(s Settings) string {
+			if s.Terminal.TextBlink == "" {
+				return "always"
+			}
+			return s.Terminal.TextBlink
+		}, func(s *Settings, v string) {
+			if v == "always" {
+				v = ""
+			}
+			s.Terminal.TextBlink = v
+		}},
 		"theme":              {"主题", themes, func(s Settings) string { return appThemes[themeIndex(s.Theme)].id }, func(s *Settings, v string) { s.Theme = v }},
 		"language":           {"语言", map[string]string{"zh-CN": "简体中文", "zh-TW": "繁體中文", "en": "English"}, Settings.language, func(s *Settings, v string) { s.Language = v }},
 		"startup_window":     {"启动后窗口", map[string]string{"maximized": "最大化", "last": "上次关闭", "default": "默认"}, Settings.windowMode, func(s *Settings, v string) { s.StartupWindow = v; s.Maximized = nil }},

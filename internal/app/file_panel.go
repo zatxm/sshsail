@@ -28,6 +28,10 @@ func fileProfile(p Profile) Profile {
 }
 
 type browser struct {
+	chatTransfer  *chatTransfer
+	afterChatList func()
+	changeID      uint64
+	chatChange    *chatFileChange
 	fileSession
 	shared                                                      *ssh.Client
 	selectAfter                                                 string
@@ -48,6 +52,8 @@ type browser struct {
 	uploadState                                                 sftpclient.TransferState
 	uploadPercent                                               int
 	listID                                                      uint64
+	listReady                                                   chan struct{}
+	listFailed                                                  bool
 	savingPath                                                  string
 	savedText                                                   func(error)
 	afterDraftList                                              func()
@@ -130,6 +136,14 @@ func (b *browser) hide() {
 
 func (a *workspace) closeFiles(b *browser) {
 	b.cancel()
+	b.notifyListReady()
+	if watch := b.chatTransfer; watch != nil {
+		watch.finish("文件面板已关闭，无法确认传输结果", true)
+	}
+	if b.chatChange != nil {
+		b.chatChange.receipt.finish("文件面板已关闭，无法确认远程操作结果", true)
+		b.chatChange = nil
+	}
 	if b.stopUploadRefresh != nil {
 		b.stopUploadRefresh()
 		b.stopUploadRefresh = nil
@@ -226,24 +240,33 @@ func (b *browser) receive() {
 }
 
 func (b *browser) result(r sftpclient.Result) {
+	if r.TransferID != 0 && b.handleChatTransfer(r) {
+		return
+	}
+	if r.ChangeID != 0 {
+		b.finishChatChange(r)
+		return
+	}
 	if r.Operation == sftpclient.OperationList {
 		if r.ListID != b.listID {
 			return
 		}
 		b.loading = false
+		defer b.notifyListReady()
 		if b.reload != nil {
 			b.reload.Busy(false).Disabled(false)
 		}
 		afterList := b.afterDraftList
 		b.afterDraftList = nil
 		if r.Err != nil {
-			b.message(r.Err.Error())
+			b.messageError(r.Err.Error())
 			return
 		}
 		if !path.IsAbs(r.Path) {
-			b.message(b.app.tr("无效的远程目录"))
+			b.messageError(b.app.tr("无效的远程目录"))
 			return
 		}
+		b.listFailed = false
 		b.scp = r.Approximate
 		changed := b.dir != r.Path
 		b.dir, b.entries = r.Path, r.Entries
@@ -253,14 +276,19 @@ func (b *browser) result(r sftpclient.Result) {
 			b.render()
 		}
 		b.message(b.app.trf("%d项", len(b.shown)))
-		if afterList != nil {
-			afterList()
-		}
 		if b.pendingFollow {
 			b.pendingFollow = false
 			if b.follow && b.lastFollow != b.dir {
+				// Wait for the final directory before asking for a file or draft.
 				b.read(b.lastFollow)
+				if b.loading {
+					b.afterDraftList = afterList
+				}
+				return
 			}
+		}
+		if afterList != nil {
+			afterList()
 		}
 		return
 	}
@@ -283,7 +311,7 @@ func (b *browser) result(r sftpclient.Result) {
 		if r.TransferID != 0 && errors.Is(r.Err, sftpclient.ErrDestinationExists) && b.visible() && !b.app.doc.OverlayOpen() {
 			b.retryDialog(r.TransferID, r.Err.Error(), nil)
 		}
-		b.message(r.Err.Error())
+		b.messageError(r.Err.Error())
 		return
 	}
 	switch r.Operation {
@@ -307,18 +335,37 @@ func (b *browser) result(r sftpclient.Result) {
 func (b *browser) visible() bool {
 	return b.ctx.Err() == nil && b.app.hostPanelOpen && b.app.filesExpanded && b.app.fileView == b
 }
-func (b *browser) message(s string) { b.note.SetText(s).Tooltip(s).Hidden(s == "") }
+func (b *browser) message(s string) { b.note.Muted().SetText(s).Tooltip(s).Hidden(s == "") }
+func (b *browser) messageError(s string) {
+	b.note.TextColor(b.app.cfg.colorTheme().Danger).SetText(s).Tooltip(s).Hidden(s == "")
+}
 func (b *browser) queued(ok bool) {
 	if !ok {
-		b.message(b.app.tr("操作队列已满"))
+		b.messageError(b.app.tr("操作队列已满"))
 	} else {
 		b.refreshUploadStatus()
 	}
 }
 
+// Wake chat on completion, close or replacement of the pending listing.
+func (b *browser) notifyListReady() {
+	if finish := b.afterChatList; finish != nil {
+		b.afterChatList = nil
+		finish()
+	}
+	if b.listReady != nil {
+		close(b.listReady)
+		b.listReady = nil
+	}
+}
+
 func (b *browser) read(dir string) {
+	// Invalidate the old request first. Following the terminal can replace a
+	// listing from inside its own result handler before chat sees it.
 	b.listID++
 	b.loading = true
+	b.listFailed = true
+	b.notifyListReady()
 	b.message("")
 	if b.reload != nil {
 		b.reload.Busy(true).Disabled(true)

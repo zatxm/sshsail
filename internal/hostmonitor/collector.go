@@ -254,3 +254,52 @@ func speed(old, next map[string]counts, name string, seconds, factor float64) Tr
 	}
 	return Transfer{Read: float64(after.first-before.first) * factor / seconds, Write: float64(after.second-before.second) * factor / seconds, Valid: true}
 }
+
+// Measure takes just two readings over a single channel for a one-off diagnosis.
+// Skip hardware, logged-in users, addresses and listeners. Only request process
+// rows for a process report. Close stdin normally once both frames have arrived.
+func Measure(ctx context.Context, stream Stream, page Page) (Snapshot, error) {
+	requests := [2]string{"r", "rd"}
+	switch page {
+	case Processes:
+		requests = [2]string{"hp", "p"}
+	case Overview:
+	default:
+		return Snapshot{}, ErrUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, sampleTimeout)
+	defer cancel()
+	var state calculator
+	var result Snapshot
+	err := stream(ctx, func(input io.Writer, output io.Reader) error {
+		r := newReader(output)
+		for i, request := range requests {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(input, request+"\n"); err != nil {
+				return err
+			}
+			raw, err := r.sample()
+			if err != nil {
+				return err
+			}
+			result = state.update(raw, request)
+			if i == 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(time.Second):
+				}
+			}
+		}
+		return nil
+	})
+	if ctx.Err() != nil {
+		return Snapshot{}, ctx.Err()
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return result, nil
+}

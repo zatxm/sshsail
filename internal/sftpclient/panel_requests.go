@@ -63,11 +63,33 @@ func (w *Worker) CreateFile(name string) bool {
 	return w.applyPath(OperationCreateFile, name, createFile)
 }
 func (w *Worker) Rename(oldName, newName string) bool {
-	r := Result{Operation: OperationRename, Path: oldName, Destination: newName}
-	return w.submit(r, func(c Remote, _ uint64, _ *Result) error {
-		return rename(c, oldName, newName)
-	})
+	return w.ChangeWithID(0, OperationRename, oldName, newName)
 }
+
+// ChangeWithID echoes id in the result, including on connection errors. Zero
+// is reserved for ordinary panel requests that do not need a receipt.
+func (w *Worker) ChangeWithID(id uint64, op Operation, name, dest string) bool {
+	r := Result{Operation: op, Path: name, Destination: dest, ChangeID: id}
+	switch op {
+	case OperationCreateDirectory:
+		return w.submit(r, func(c Remote, _ uint64, _ *Result) error {
+			// SCP's regular Mkdir uses mkdir -p. A single new folder must
+			// report a conflict even if the listing is out of date.
+			if exclusive, ok := c.(interface{ MkdirExclusive(string) error }); ok && name != "" {
+				return creationError(c, name, exclusive.MkdirExclusive(name))
+			}
+			return createDirectory(c, name)
+		})
+	case OperationRename:
+		return w.submit(r, func(c Remote, _ uint64, _ *Result) error {
+			return rename(c, name, dest)
+		})
+	case OperationRemoveFile, OperationRemoveDirectory:
+		return w.deletePath(r, false)
+	}
+	return false
+}
+
 func (w *Worker) Symlink(link, target string) bool {
 	r := Result{Operation: OperationSymlink, Path: link, Destination: target}
 	return w.submit(r, func(c Remote, _ uint64, _ *Result) error {
@@ -91,13 +113,10 @@ func (w *Worker) MoveSelection(names []string, dir string) bool {
 		return errors.Join(errs...)
 	})
 }
-func (w *Worker) deletePath(name string, tree, force bool) bool {
-	op := OperationRemoveFile
-	if tree {
-		op = OperationRemoveDirectory
-	}
-	return w.submit(Result{Operation: op, Path: name}, func(c Remote, gen uint64, r *Result) error {
-		if tree {
+func (w *Worker) deletePath(result Result, force bool) bool {
+	return w.submit(result, func(c Remote, gen uint64, r *Result) error {
+		name := r.Path
+		if r.Operation == OperationRemoveDirectory {
 			n, err := w.removeDirectory(c, name, force, gen)
 			r.Removed = n
 			var partial *PartialRemoveError
@@ -118,10 +137,18 @@ func (w *Worker) deletePath(name string, tree, force bool) bool {
 		return err
 	})
 }
-func (w *Worker) RemoveFile(name string) bool           { return w.deletePath(name, false, false) }
-func (w *Worker) RemoveFileForce(name string) bool      { return w.deletePath(name, false, true) }
-func (w *Worker) RemoveDirectory(name string) bool      { return w.deletePath(name, true, false) }
-func (w *Worker) RemoveDirectoryForce(name string) bool { return w.deletePath(name, true, true) }
+func (w *Worker) RemoveFile(name string) bool {
+	return w.deletePath(Result{Operation: OperationRemoveFile, Path: name}, false)
+}
+func (w *Worker) RemoveFileForce(name string) bool {
+	return w.deletePath(Result{Operation: OperationRemoveFile, Path: name}, true)
+}
+func (w *Worker) RemoveDirectory(name string) bool {
+	return w.deletePath(Result{Operation: OperationRemoveDirectory, Path: name}, false)
+}
+func (w *Worker) RemoveDirectoryForce(name string) bool {
+	return w.deletePath(Result{Operation: OperationRemoveDirectory, Path: name}, true)
+}
 func (w *Worker) Chmod(name string, mode fs.FileMode) bool {
 	r := Result{Operation: OperationChmod, Path: name, Mode: mode}
 	return w.submit(r, func(c Remote, _ uint64, _ *Result) error {

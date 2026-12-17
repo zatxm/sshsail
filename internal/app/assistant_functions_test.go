@@ -40,10 +40,8 @@ func TestModelControlsApp(t *testing.T) {
 			}))
 			defer srv.Close()
 			p := aiProvider{Endpoint: srv.URL, Kind: test.kind, Format: test.format, Model: "demo"}
-			req := func(ctx context.Context, turns []chatTurn, count *tokenUsage) (string, error) {
-				return providerAnswer(ctx, p, "", turns, nil, count, true)
-			}
-			result, err := runAppChat(t.Context(), []chatTurn{{Role: "user", Content: prompt}}, aiPrefs{Permission: allowAll}, req, nil, a.runAssistantAction, &tokenUsage{})
+			req := p.appRequest("")
+			result, err := (&chatBinding{}).runAppChat(t.Context(), []chatTurn{{Role: "user", Content: prompt}}, aiPrefs{Permission: allowAll}, req, nil, a.runAssistantAction, &tokenUsage{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,10 +179,8 @@ func TestAppModeProviderSeparation(t *testing.T) {
 	}
 	for _, mode := range []string{"fallback", "native"} {
 		called := false
-		request := func(ctx context.Context, h []chatTurn, u *tokenUsage) (string, error) {
-			return providerAnswer(ctx, p, "", h, nil, u, true)
-		}
-		_, err := runAppChat(t.Context(), []chatTurn{{Role: "user", Content: mode}}, aiPrefs{Permission: allowAll}, request, nil, func(c assistantCall) (string, error) { called = true; return "ok", nil }, &tokenUsage{})
+		request := p.appRequest("")
+		_, err := (&chatBinding{}).runAppChat(t.Context(), []chatTurn{{Role: "user", Content: mode}}, aiPrefs{Permission: allowAll}, request, nil, func(c assistantCall) (string, error) { called = true; return "ok", nil }, &tokenUsage{})
 		if called != (mode == "fallback") || (err != nil) != (mode == "native") {
 			t.Fatal(mode, called, err)
 		}

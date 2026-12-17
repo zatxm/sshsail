@@ -59,9 +59,35 @@ func (c *notebookCanvas) drawsTextFlow(w *notebookWidget) bool {
 		(w.borderless || darkColor(c.n.a.cfg.colorTheme().Background)) && w.editor.ContainsFocus()
 }
 
+// The block clips the native focus ring to its rectangular bounds. Restore
+// just the paper outside the rounded frame without repainting text or the caret.
+func paintNoteCorners(p *ui.Painter, paper ui.Color) {
+	r := p.Bounds()
+	const radius = notebookBlockRadius
+	const control = radius * (1 - 0.55228475) // quarter-circle cubic
+	var corner ui.Path
+	draw := func(x, y, dx, dy float32) {
+		corner.Reset()
+		corner.MoveTo(x-dx, y-dy)
+		corner.LineTo(x+radius*dx, y-dy)
+		corner.LineTo(x+radius*dx, y)
+		corner.CubicTo(x+control*dx, y, x, y+control*dy, x, y+radius*dy)
+		corner.LineTo(x-dx, y+radius*dy)
+		corner.Close()
+		p.FillPath(&corner, paper)
+	}
+	draw(0, 0, 1, 1)
+	draw(r.W, 0, -1, 1)
+	draw(0, r.H, 1, -1)
+	draw(r.W, r.H, -1, -1)
+}
+
 func (c *notebookCanvas) styledTextSurface(w *notebookWidget, body *ui.Element, base float32, background ui.Color) *ui.Element {
 	var surface *ui.Element
 	w.richText = ui.Canvas(1, 1, func(p *ui.Painter) {
+		if !w.code && !w.borderless && w.editor.ContainsFocus() {
+			paintNoteCorners(p, c.paperColor())
+		}
 		if !c.drawsTextFlow(w) {
 			if w.plainLine && strings.TrimSpace(w.editor.Text()) == "" {
 				p.Rect(p.Bounds(), c.paperColor())

@@ -19,7 +19,14 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
-var cliPrograms = map[string]string{"Claude Code": "claude", "Codex CLI": "codex", "Pi CLI": "pi", "Qoder CLI": "qodercli", "OpenCode CLI": "opencode"}
+var cliPrograms = map[string]string{
+	antigravityCLI: "agy",
+	"Claude Code":  "claude",
+	"Codex CLI":    "codex",
+	"Pi CLI":       "pi",
+	"Qoder CLI":    "qodercli",
+	"OpenCode CLI": "opencode",
+}
 
 type cliLaunch struct {
 	Args, Env []string
@@ -40,6 +47,15 @@ func (p aiProvider) cliBase() (cliLaunch, error) {
 		return c, errors.New("请选择可执行文件")
 	}
 	bin, e := exec.LookPath(exe)
+	if e != nil && p.Kind == antigravityCLI && p.CLIPath == "" {
+		// Desktop launchers may not inherit the login shell's PATH.
+		if home, err := os.UserHomeDir(); err == nil {
+			bin, e = exec.LookPath(filepath.Join(home, ".local", "bin", "agy"))
+		}
+		if e != nil {
+			return c, errors.New("未找到agy，请安装Antigravity CLI或指定可执行文件")
+		}
+	}
 	if e != nil {
 		return c, e
 	}
@@ -59,6 +75,10 @@ func (p aiProvider) cliBase() (cliLaunch, error) {
 		c.Env = append(slices.DeleteFunc(c.Env, func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), k+"=") }), k+"="+v)
 	}
 	switch p.Kind {
+	case antigravityCLI:
+		// Keep CLI files separate. OS-managed sign-in can still be shared.
+		set("HOME", dir)
+		set("USERPROFILE", dir)
 	case "Codex CLI":
 		set("CODEX_HOME", dir)
 	case "Claude Code":
@@ -81,7 +101,7 @@ func (p aiProvider) cliLogin(device bool) (cliLaunch, error) {
 		return c, e
 	}
 	switch p.Kind {
-	case "Codex CLI", "Qoder CLI":
+	case "Codex CLI", "Qoder CLI", antigravityCLI:
 		c.Args = append(c.Args, "login")
 		if device && p.Kind == "Codex CLI" {
 			c.Args = append(c.Args, "--device-auth")
@@ -104,6 +124,8 @@ func (a *workspace) cliAccess(p aiProvider) *ui.Element {
 			if e == nil {
 				var args []string
 				switch p.Kind {
+				case antigravityCLI:
+					args = []string{"login", "--status"}
 				case "Codex CLI":
 					args = []string{"login", "status"}
 				case "Claude Code":
@@ -120,6 +142,9 @@ func (a *workspace) cliAccess(p aiProvider) *ui.Element {
 				cmd.Dir = c.Dir
 				raw, err := cmd.Output()
 				e = err
+				if p.Kind == antigravityCLI && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 {
+					loggedIn = false
+				}
 				if p.Kind == "Claude Code" || p.Kind == "Qoder CLI" {
 					var v struct {
 						LoggedIn *bool `json:"loggedIn"`
@@ -137,6 +162,7 @@ func (a *workspace) cliAccess(p aiProvider) *ui.Element {
 			}
 			a.post(func() {
 				check.Busy(false).Disabled(false)
+				status.TextColor(a.cfg.statusColor(e != nil || !loggedIn))
 				if !loggedIn {
 					status.SetText(a.tr("尚未登录"))
 					return
@@ -156,14 +182,14 @@ func (a *workspace) cliAccess(p aiProvider) *ui.Element {
 	login := func(device bool) {
 		c, e := p.cliLogin(device)
 		if e != nil {
-			a.notice(e.Error())
+			a.noticeError(e.Error())
 			return
 		}
 		a.openTermCommand(nil, &c)
 	}
 	return settingsRow("terminal", a.tr("CLI认证"), status, check, iconButton("login", a.tr("登录"), func() { login(false) }), iconButton("device-code", a.tr("设备码登录"), func() { login(true) }).Hidden(p.Kind != "Codex CLI"))
 }
-func cliReply(ctx context.Context, p aiProvider, turns []chatTurn) (string, error) {
+func cliReply(ctx context.Context, p aiProvider, turns []chatTurn, usage *tokenUsage) (string, error) {
 	c, e := p.cliBase()
 	if e != nil {
 		return "", e
@@ -176,6 +202,11 @@ func cliReply(ctx context.Context, p aiProvider, turns []chatTurn) (string, erro
 	args := []string{}
 	var answerFile string
 	switch p.Kind {
+	case antigravityCLI:
+		args = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--settings", agySettings}
+		if effort := p.Efforts[p.Model]; effort != "" {
+			args = append(args, "--effort", effort)
+		}
 	case "Claude Code", "Qoder CLI":
 		mode := "dontAsk"
 		if p.Kind == "Qoder CLI" {
@@ -223,6 +254,9 @@ func cliReply(ctx context.Context, p aiProvider, turns []chatTurn) (string, erro
 	hasImages := false
 	for i, t := range messages {
 		for j, im := range t.Images {
+			if p.Kind == antigravityCLI {
+				return "", errors.New("Antigravity CLI仅支持文本，请移除图片或切换服务商")
+			}
 			hasImages = true
 			if p.Kind == "Claude Code" {
 				continue
@@ -251,7 +285,8 @@ func cliReply(ctx context.Context, p aiProvider, turns []chatTurn) (string, erro
 				args = append(args, "--attachment="+file)
 			}
 		}
-		messages[i].Images = nil
+		// Local receipts and usage metadata are not part of the model prompt.
+		messages[i] = chatTurn{Role: t.Role, Content: t.Content}
 	}
 	if p.Kind == "Codex CLI" {
 		args = append(args, "-")
@@ -259,6 +294,13 @@ func cliReply(ctx context.Context, p aiProvider, turns []chatTurn) (string, erro
 	history, e := json.Marshal(messages)
 	if e != nil {
 		return "", e
+	}
+	if p.Kind == antigravityCLI {
+		history, e = json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": string(history)}})
+		if e != nil {
+			return "", e
+		}
+		history = append(history, '\n')
 	}
 	if hasImages && p.Kind == "Claude Code" {
 		args = append(args, "--input-format", "stream-json")
@@ -298,6 +340,9 @@ func cliReply(ctx context.Context, p aiProvider, turns []chatTurn) (string, erro
 	}
 	if e != nil {
 		return "", e
+	}
+	if p.Kind == antigravityCLI {
+		return agyReply(out, wait, usage)
 	}
 	if wait != nil {
 		return "", fmt.Errorf("%s: %w", p.Kind, wait)

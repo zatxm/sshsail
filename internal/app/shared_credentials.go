@@ -105,7 +105,7 @@ func (a *workspace) credentialForm(c sharedCredential) {
 	if c.Secret != "" {
 		pass.savedRef("password-"+c.Secret, "")
 	}
-	msg := ui.Text("").Muted()
+	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	pass.bindKeyring(a, func(text string) { msg.SetText(text) })
 	save := func() {
 		next := c
@@ -139,12 +139,12 @@ func (a *workspace) credentialForm(c sharedCredential) {
 		}
 		if !a.savePreferences(cfg) {
 			if next.Secret != c.Secret {
-				credentials.Delete("password-"+next.Secret)
+				credentials.Delete("password-" + next.Secret)
 			}
 			return
 		}
 		if c.Secret != "" && c.Secret != next.Secret {
-			credentials.Delete("password-"+c.Secret)
+			credentials.Delete("password-" + c.Secret)
 		}
 		a.doc.CloseDialog()
 		a.securityPage()

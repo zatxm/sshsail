@@ -32,6 +32,7 @@ type scriptRunTarget struct {
 }
 
 type scriptRun struct {
+	summary      scriptReport
 	target       scriptRunTarget
 	grid         *term.Terminal
 	cancel       context.CancelFunc
@@ -45,6 +46,7 @@ type scriptRun struct {
 }
 
 type scriptRunPanel struct {
+	receipt      *operationReceipt
 	run          scriptRun
 	content      *ui.Element
 	setup        *ui.Element
@@ -189,8 +191,9 @@ func (t scriptRunTarget) openSSH(ctx context.Context, conn *sshconn.Conn, comman
 	return scriptChannel{shell.Write, closeChannel, read}, nil
 }
 
-func (a *workspace) startScriptPanel(selected snippet, command string, target scriptRunTarget) {
+func (a *workspace) startScriptPanel(selected snippet, command string, target scriptRunTarget, job *operationReceipt) {
 	panel := a.buildScriptPanel(selected.Name, target)
+	panel.receipt = job
 	if selected.SelectFolder {
 		a.prepareScriptFolder(panel, selected.Command, command, selected.LocalFolder)
 	} else {
@@ -211,9 +214,7 @@ func (a *workspace) activeScriptSession(panel *scriptRunPanel) bool {
 }
 
 func (a *workspace) buildScriptPanel(name string, target scriptRunTarget) *scriptRunPanel {
-	if a.scriptPanel != nil && a.scriptPanel.cancelSetup != nil {
-		a.scriptPanel.cancelSetup()
-	}
+	a.discardScriptSetup()
 	a.scriptBatch = nil
 	panel := a.newScriptPanel(name, target)
 	a.scriptPanel = panel
@@ -480,35 +481,44 @@ func (a *workspace) executeScript(ctx context.Context, panel *scriptRunPanel, ta
 }
 
 func (a *workspace) finishScript(panel *scriptRunPanel, err error, stopped, upload bool) {
-	a.post(func() {
-		run := &panel.run
+	a.post(func() { a.completeScript(panel, err, stopped, upload) })
+}
+
+func (a *workspace) completeScript(panel *scriptRunPanel, err error, stopped, upload bool) {
+	run := &panel.run
+	run.summary = scriptCompletion(err, stopped, upload)
+	if run.cancel != nil {
 		run.cancel()
-		run.cancel, run.send, run.done = nil, nil, true
-		run.uploading = false
-		if panel.refreshSetup != nil {
-			panel.cancelSetup, panel.refreshSetup = nil, nil
-			panel.setup.Hidden(true).Children()
+	}
+	run.cancel, run.send, run.done = nil, nil, true
+	run.uploading = false
+	if panel.refreshSetup != nil {
+		panel.cancelSetup, panel.refreshSetup = nil, nil
+		panel.setup.Hidden(true).Children()
+	}
+	run.target.owner = nil
+	run.grid.SetReply(nil)
+	run.writeOutput(nil, true)
+	run.outputTail, run.secrets = nil, nil
+	switch {
+	case upload && stopped:
+		run.result, run.failed = a.tr("已取消上传，脚本未运行"), false
+	case upload:
+		if err != nil {
+			run.result, run.failed = a.trf("上传失败：%s", a.tr(err.Error())), true
 		}
-		run.target.owner = nil
-		run.grid.SetReply(nil)
-		run.writeOutput(nil, true)
-		run.outputTail, run.secrets = nil, nil
-		switch {
-		case upload && stopped:
-			run.result, run.failed = a.tr("已取消上传，脚本未运行"), false
-		case upload:
-			if err != nil {
-				run.result, run.failed = a.trf("上传失败：%s", a.tr(err.Error())), true
-			}
-		default:
-			run.result, run.failed = a.scriptRunResult(err, stopped)
+	default:
+		run.result, run.failed = a.scriptRunResult(err, stopped)
+	}
+	if batch := a.scriptBatch; batch != nil && batch.active == panel {
+		a.finishBatchHost(batch, panel, stopped)
+	} else {
+		if panel.receipt != nil {
+			panel.receipt.finish(run.summary.receipt(a))
+			panel.receipt = nil
 		}
-		if batch := a.scriptBatch; batch != nil && batch.active == panel {
-			a.finishBatchHost(batch, panel, stopped)
-		} else {
-			panel.refresh()
-		}
-	})
+		panel.refresh()
+	}
 }
 
 func (a *workspace) scriptRunResult(err error, stopped bool) (string, bool) {
@@ -518,15 +528,25 @@ func (a *workspace) scriptRunResult(err error, stopped bool) (string, bool) {
 	if err == nil {
 		return a.tr("脚本执行成功"), false
 	}
-	var remote interface{ ExitStatus() int }
-	var local interface{ ExitCode() int }
-	if errors.As(err, &remote) && remote.ExitStatus() >= 0 {
-		return a.trf("脚本执行失败（退出码 %d）", remote.ExitStatus()), true
-	}
-	if errors.As(err, &local) && local.ExitCode() >= 0 {
-		return a.trf("脚本执行失败（退出码 %d）", local.ExitCode()), true
+	if code := scriptExitCode(err); code != nil {
+		return a.trf("脚本执行失败（退出码 %d）", *code), true
 	}
 	return a.trf("脚本执行失败：%s", a.tr(err.Error())), true
+}
+
+// Closing an AI folder review before launch cancels the pending request.
+// Hiding an active script, including an upload conflict, leaves it running.
+func (a *workspace) discardScriptSetup() {
+	p := a.scriptPanel
+	if p == nil || p.run.cancel != nil || p.refreshSetup == nil {
+		return
+	}
+	if p.cancelSetup != nil {
+		p.cancelSetup()
+	}
+	if p.receipt != nil {
+		a.completeScript(p, nil, true, true)
+	}
 }
 
 func (a *workspace) stopScriptRun() {
@@ -555,8 +575,14 @@ func (a *workspace) setScriptPaneVisible(visible bool) {
 		if visible {
 			a.scriptPanel.refresh()
 		} else {
+			if a.scriptPanel.receipt != nil {
+				a.discardScriptSetup()
+			}
 			a.scriptPanel.refreshReply()
 		}
+	}
+	if !visible && a.aiPaneContext != nil {
+		a.aiPaneContext()
 	}
 	a.refreshActions()
 }

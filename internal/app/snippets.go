@@ -79,31 +79,61 @@ func (a *workspace) buildSnippetRow(row controlRow) *ui.Element {
 			t := a.active.term
 			run = func() {
 				if i := slices.Index(a.cfg.Snippets, c); i >= 0 && t.active() {
-					a.showSnippetPicker(t, i)
+					a.showSnippetPicker(t, i, nil)
 				}
 			}
 		}
 		return []ui.MenuItem{
 			{Label: a.tr("运行"), Disabled: run == nil, Action: run},
 			{Label: a.tr("修改"), Action: func() { a.snippetForm(row.index, c) }},
-			{Label: a.tr("删除"), Action: func() { a.confirmDeleteSnippet(c) }},
+			{Label: a.tr("删除"), Action: func() { a.confirmDeleteSnippet(c, nil) }},
 		}
 	})
 	return controlItem(c.Name, c.Name, row.grouped, []*ui.Element{ui.Text(preview).FontSize(11).Muted().Clip().Tooltip(preview)}, more)
 }
 
-func (a *workspace) confirmDeleteSnippet(c snippet) {
-	msg := ui.Text("").Hidden(true)
-	a.showDialog(a.deleteDialog(a.trf("指令集「%s」", c.Name), msg, a.deleteButton(func() {
-		s := a.cfg
+func (a *workspace) confirmDeleteSnippet(c snippet, review *assistantReview) {
+	folder := c.Group
+	if folder == "" {
+		folder = a.tr("根目录")
+	}
+	a.confirmSnippetRemoval(a.trf("目录「%s」中的指令集「%s」", folder, c.Name), "已删除指令集", review, func(s *Settings) error {
 		i := slices.Index(s.Snippets, c)
 		if i < 0 {
+			return errors.New("指令集已变更，请重新选择")
+		}
+		s.Snippets = slices.Delete(s.Snippets, i, i+1)
+		return nil
+	})
+}
+
+func (a *workspace) confirmSnippetRemoval(target, success string, review *assistantReview, change func(*Settings) error) {
+	status := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
+	var confirm *ui.Element
+	remove := func() {
+		if !review.active() {
+			review.take().finish("对话已变更，未执行删除", true)
+			a.doc.CloseDialog()
 			return
 		}
-		s.Snippets = slices.Delete(slices.Clone(s.Snippets), i, i+1)
-		msg.Hidden(false)
-		a.savePanelChange(s, msg)
-	})), nil)
+		s, err := updateSettings(change)
+		if err != nil {
+			status.SetText(a.tr(err.Error())).Hidden(false)
+			if review != nil {
+				confirm.Disabled(true)
+				review.take().finish("删除失败，请检查本地指令集", true)
+			}
+			return
+		}
+		a.cfg = s
+		review.take().finish(success, false)
+		a.doc.CloseDialog()
+		a.refreshControlRows()
+	}
+	confirm = a.deleteButton(remove)
+	a.showDialog(a.deleteDialog(target, status, confirm).Width(420), func() {
+		review.take().finish("已取消删除", true)
+	})
 }
 
 func (a *workspace) snippetForm(idx int, old snippet) {
@@ -119,7 +149,7 @@ func (a *workspace) snippetForm(idx int, old snippet) {
 	}
 	kind := ui.Select(a.trOptions([]string{"命令", "Shell脚本"}), kindIndex).FloatingLabel(a.tr("指令类型")).FillWidth()
 	command := ui.TextArea(old.Command).FillWidth()
-	msg := ui.WrappedText("").Muted()
+	msg := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger)
 	importLabel := a.tr("导入Shell脚本")
 	importScript := iconButton("import", importLabel, nil)
 	importScript.OnClick(func() {
@@ -237,10 +267,10 @@ func (a *workspace) snippetForm(idx int, old snippet) {
 }
 
 func (a *workspace) pickSnippet(t *terminalTab) {
-	a.showSnippetPicker(t, -1)
+	a.showSnippetPicker(t, -1, nil)
 }
 
-func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
+func (a *workspace) showSnippetPicker(t *terminalTab, initial int, review *assistantReview) {
 	if !t.canSendSnippet() {
 		return
 	}
@@ -252,14 +282,14 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 			names[i] = s.Group + " / " + s.Name
 		}
 	}
-	picker := ui.Select(names, initial).FloatingLabel(a.tr("指令集")).FillWidth()
+	picker := ui.Select(names, initial).Disabled(review != nil).FloatingLabel(a.tr("指令集")).FillWidth()
 	input := ui.TextArea("").FloatingLabel(a.tr("命令")).FillWidth()
 	run := ui.Switch(a.tr("立即执行"), true)
 	lines := ui.Switch(a.tr("逐行发送"), false)
 	sendOptions := ui.Row(run, lines).Gap(20)
 	action := ui.PrimaryButton(a.tr("发送"), nil)
 	batch := ui.Button(a.tr("批量运行"), nil).Hidden(true)
-	msg := ui.Text("").Muted()
+	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	script := false
 	target := ui.Select(a.trOptions([]string{"当前会话", "所有终端会话", "指定会话"}), 0).FloatingLabel(a.tr("发送到")).FillWidth()
 	chosen := make(map[*terminalTab]*ui.Element)
@@ -288,16 +318,23 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 		run.SetChecked(s.Run)
 		lines.SetChecked(s.Lines)
 		sendOptions.Hidden(script)
-		target.Hidden(script)
+		target.Hidden(script || review != nil)
 		list.Hidden(script || target.Selected() != 2)
 		action.SetText(a.tr(button))
-		batch.Hidden(!script)
+		batch.Hidden(!script || review != nil)
 		msg.SetText("")
 	}
 	picker.OnSelect(selectSnippet)
 	selectSnippet(initial)
 	body := ui.Column(picker, input, target, list, sendOptions, msg)
+	if review != nil {
+		body.Append(ui.WrappedText(a.tr("发送到") + " · " + a.chatTargetName(t.tab)).Muted().FillWidth())
+	}
 	send := func() {
+		if !review.readyToRun() {
+			a.doc.CloseDialog()
+			return
+		}
 		command := sanitizeSnippetText(input.Text(), script)
 		if strings.TrimSpace(command) == "" {
 			if script {
@@ -342,9 +379,10 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 				msg.SetText(a.tr("此会话不支持上传脚本文件夹"))
 				return
 			}
+			job := review.take()
 			a.doc.CloseDialog()
 			selected.Command = command
-			a.startScriptPanel(selected, line, current)
+			a.startScriptPanel(selected, line, current, job)
 			return
 		}
 		var targets []*terminalTab
@@ -354,6 +392,9 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 				continue
 			}
 			check := chosen[term]
+			if review != nil && term != t {
+				continue
+			}
 			if target.Selected() == 0 && term == t || target.Selected() == 1 || target.Selected() == 2 && check != nil && check.Checked() {
 				targets = append(targets, term)
 			}
@@ -363,19 +404,21 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 			return
 		}
 		runNow, byLine := run.Checked(), lines.Checked()
-		submit := func(value string) {
+		submit := func(value string, job *operationReceipt) {
 			for _, dest := range targets {
 				if dest.ctx.Err() != nil || !dest.canSendSnippet() {
-					a.notice("目标终端正忙或已断开")
+					job.finish("目标终端正忙或已断开", true)
+					a.noticeError("目标终端正忙或已断开")
 					continue
 				}
-				dest.sendSnippet(value, runNow, byLine)
+				dest.submitSnippet(value, runNow, byLine, job)
 			}
 		}
 		defs := parseSnippetVariables(command)
 		if len(defs) == 0 {
+			job := review.take()
 			a.doc.CloseDialog()
-			submit(command)
+			submit(command, job)
 			return
 		}
 		fields := ui.Column().FillWidth()
@@ -385,7 +428,7 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 			entries[d.Name] = e
 			fields.Append(e)
 		}
-		problem := ui.Text("").Muted()
+		problem := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 		confirm := func() {
 			values := make(map[string]string, len(entries))
 			for name, e := range entries {
@@ -396,9 +439,15 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 				problem.SetText(a.tr("请填写命令变量"))
 				return
 			}
+			if !review.readyToRun() {
+				a.doc.CloseDialog()
+				a.doc.CloseDialog()
+				return
+			}
+			job := review.take()
 			a.doc.CloseDialog()
 			a.doc.CloseDialog()
-			submit(sanitizeSnippetCommand(value))
+			submit(sanitizeSnippetCommand(value), job)
 		}
 		a.showDialog(ui.Dialog(a.tr("命令变量"), ui.Column(ui.ScrollView(fields).Height(220), problem), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("发送"), confirm)).Width(480), nil)
 	}
@@ -417,7 +466,7 @@ func (a *workspace) showSnippetPicker(t *terminalTab, initial int) {
 		a.doc.CloseDialog()
 		a.pickScriptBatch(s)
 	})
-	a.showDialog(ui.Dialog(a.tr("指令集"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), batch, action).Width(540), nil)
+	a.showDialog(ui.Dialog(a.tr("指令集"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), batch, action).Width(540), review.dismissRun)
 }
 
 // Linux limits one exec argument, including its terminator, to 128 KiB on 4 KiB pages.
@@ -477,6 +526,23 @@ func shellSnippetFolderCommand(script string) string {
 }
 
 func (t *terminalTab) sendSnippet(command string, run, byLine bool) {
+	t.submitSnippet(command, run, byLine, nil)
+}
+
+func (t *terminalTab) submitSnippet(command string, run, byLine bool, job *operationReceipt) {
+	finish := func(ok bool) {
+		if job == nil {
+			return
+		}
+		if !ok {
+			job.finish("命令未完整发送，请检查终端", true)
+		} else if run {
+			job.finish("命令已发送，执行结果请查看终端", false)
+		} else {
+			job.finish("命令已发送，未追加回车", false)
+		}
+		job = nil
+	}
 	if t.cancelLines != nil {
 		t.cancelLines()
 		t.cancelLines = nil
@@ -486,7 +552,7 @@ func (t *terminalTab) sendSnippet(command string, run, byLine bool) {
 		if run {
 			data = append(data, '\r')
 		}
-		t.send(data)
+		finish(t.send(data))
 		return
 	}
 	lines := strings.Split(strings.TrimSuffix(command, "\n"), "\n")
@@ -494,6 +560,7 @@ func (t *terminalTab) sendSnippet(command string, run, byLine bool) {
 	next = func() {
 		t.cancelLines = nil
 		if t.ctx.Err() != nil || t.ended || t.link == nil {
+			finish(false)
 			return
 		}
 		data := []byte(lines[0])
@@ -502,10 +569,14 @@ func (t *terminalTab) sendSnippet(command string, run, byLine bool) {
 			data = append(data, '\r')
 		}
 		if len(data) > 0 && !t.send(data) {
+			finish(false)
 			return
 		}
 		if len(lines) > 0 {
-			t.cancelLines = t.a.w.After(100*time.Millisecond, next)
+			cancel := t.a.w.After(100*time.Millisecond, next)
+			t.cancelLines = func() { cancel(); finish(false) }
+		} else {
+			finish(true)
 		}
 	}
 	next()

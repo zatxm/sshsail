@@ -101,12 +101,12 @@ func (p *monitorPanel) build() {
 		if page != p.page {
 			p.page = page
 			a.stopMonitorWorker()
-			p.buildPage()
+			p.showPage()
 			a.syncMonitor()
 		}
 	})
 	tabs := p.tabs.Width(defaultMonitorWidth - 22)
-	p.status = ui.WrappedText("").FontSize(12).Muted().Grow(1)
+	p.status = ui.WrappedText("").FontSize(12).TextColor(a.cfg.colorTheme().Danger).Grow(1)
 	p.retry = ui.Button(a.tr("重试"), func() {
 		p.failure = ""
 		p.paused = false
@@ -127,9 +127,6 @@ func (p *monitorPanel) refreshStatus() {
 	if p.paused {
 		icon, label = "play", "继续监控"
 	}
-	if message == "" && p.snapshot.Memory.Total == 0 {
-		message = "等待监控数据…"
-	}
 	if p.pauseIcon != icon {
 		p.pauseIcon = icon
 		p.pause.Children(glyph(icon)).Label(a.tr(label)).Tooltip(a.tr(label))
@@ -139,24 +136,46 @@ func (p *monitorPanel) refreshStatus() {
 	p.statusRow.Hidden(message == "")
 }
 
+// A new panel or theme starts with fresh widgets. During tab switches keep
+// each visited page's scroll position, but only mount and update the active one.
 func (p *monitorPanel) buildPage() {
-	var body *ui.Element
-	switch p.page {
-	case hostmonitor.Processes:
-		body = p.processPage()
-	case hostmonitor.Network:
-		body = p.networkPage()
-	default:
-		body = p.overviewPage()
+	clear(p.pages[:])
+	p.showPage()
+}
+
+func (p *monitorPanel) showPage() {
+	view := &p.pages[p.page]
+	if view.body == nil {
+		switch p.page {
+		case hostmonitor.Processes:
+			view.body, view.refresh = p.processPage()
+		case hostmonitor.Network:
+			view.body, view.refresh = p.networkPage()
+		default:
+			view.body, view.refresh = p.overviewPage()
+		}
 	}
-	p.body.Children(body)
-	p.refreshPage()
+	p.body.Children(view.body)
+	view.refresh()
 }
 
 func (p *monitorPanel) card(children ...*ui.Element) *ui.Element {
 	theme := p.a.cfg.colorTheme()
 	return ui.Column(children...).FillWidth().Padding(9).Gap(5).Radius(8).
 		Background(theme.Background).Border(theme.Border)
+}
+
+// Static placeholders reserve space without timers, animation or status text.
+func (p *monitorPanel) placeholder(rows int) *ui.Element {
+	color := p.a.cfg.colorTheme().Border
+	lines := ui.Column().Gap(4).FillWidth()
+	for i := range rows {
+		bar := func(w float32) *ui.Element {
+			return ui.Box().Background(color).Radius(3).Height(6).Width(w)
+		}
+		lines.Append(ui.Row(bar(float32(76+i%3*22)), ui.Box().Grow(1), bar(42)).Height(34).AlignItems(ui.Center).FillWidth())
+	}
+	return lines
 }
 
 func monitorLine(label string) (*ui.Element, *ui.Element) {
@@ -312,7 +331,7 @@ func (p *monitorPanel) coreSection(open *bool) (*ui.Element, func()) {
 	}
 }
 
-func (p *monitorPanel) overviewPage() *ui.Element {
+func (p *monitorPanel) overviewPage() (*ui.Element, func()) {
 	a := p.a
 	pair, refreshCPU := p.cpuMemoryTiles(28)
 	disk := p.tile(a.tr("主磁盘"), []int{2}, 100, 28)
@@ -330,7 +349,7 @@ func (p *monitorPanel) overviewPage() *ui.Element {
 	users := p.section(a.tr("登录用户"), &p.usersOpen, usersText)
 	content := ui.Column(details, pair, top, cores, disks, hardware, users).Gap(8).Padding(0, 1, 5, 0).FillWidth()
 
-	p.refreshPage = func() {
+	update := func() {
 		s := &p.snapshot
 		if s.Memory.Total == 0 {
 			return
@@ -342,6 +361,9 @@ func (p *monitorPanel) overviewPage() *ui.Element {
 			disk.value.SetText(monitorPercent(diskUsage(d)))
 			disk.detail.SetText(sizeText(int64(d.Used)) + " / " + sizeText(int64(d.Total)))
 			disk.chart.Refresh()
+		} else {
+			disk.value.SetText("—")
+			disk.detail.SetText("—")
 		}
 		available.SetText(sizeText(int64(s.Memory.Available)))
 		averages.SetText(strings.Join(s.Load[:], " / "))
@@ -355,7 +377,7 @@ func (p *monitorPanel) overviewPage() *ui.Element {
 		}
 		usersText.SetText(defaultMonitorText(strings.Join(login, " · "), "—"))
 	}
-	return ui.ScrollView(content).Grow(1).FillWidth()
+	return ui.ScrollView(content).Grow(1).FillWidth(), update
 }
 
 func (p *monitorPanel) hardwareSection() (*ui.Element, func()) {
@@ -447,9 +469,9 @@ func (p *monitorPanel) diskSection() (*ui.Element, func()) {
 			ui.Text(monitorPercent(usage)).FontSize(11).Muted().Width(46)).Gap(5).AlignItems(ui.Center)
 		return ui.Column(mount, rates, gauge).Height(rowHeight).Gap(2).Padding(2, 1).FillWidth().Tooltip(d.Mount)
 	})
-	empty := ui.Text(a.tr("未获取到磁盘信息")).FontSize(12).Muted()
+	empty := ui.Text("—").FontSize(12).Muted().Hidden(true)
 	moreLabel := ui.Text("").FontSize(12).Muted().Grow(1)
-	more := ui.Row(moreLabel).Height(24).FillWidth().AlignItems(ui.Center)
+	more := ui.Row(moreLabel).Height(24).FillWidth().AlignItems(ui.Center).Hidden(true)
 	update := func() {
 		total := len(p.snapshot.Disks)
 		active := total
@@ -482,7 +504,7 @@ func defaultMonitorText(text, fallback string) string {
 	return text
 }
 
-func (p *monitorPanel) processPage() *ui.Element {
+func (p *monitorPanel) processPage() (*ui.Element, func()) {
 	a := p.a
 	var matches []int
 	count := ui.Text(a.tr("进程")).Bold().FontSize(13).Grow(1).Clip()
@@ -495,9 +517,10 @@ func (p *monitorPanel) processPage() *ui.Element {
 			Padding(2, 4).Gap(1).FillWidth().Tooltip(name)
 	})
 	list.Height(0).Grow(1)
-	empty := ui.Text("").FontSize(12).Muted().Hidden(true)
+	placeholder := p.placeholder(3)
 	updateRows := func() {
-		if p.snapshot.Processes == nil && p.snapshot.Memory.Total == 0 {
+		placeholder.Hidden(p.processesReady)
+		if !p.processesReady {
 			return
 		}
 		matches = matches[:0]
@@ -522,14 +545,17 @@ func (p *monitorPanel) processPage() *ui.Element {
 			}
 			return cmp.Compare(x.PID, y.PID)
 		})
-		countText := a.tr("进程") + " · " + strconv.Itoa(len(p.snapshot.Processes))
+		countText := a.tr("进程") + " · "
+		if query != "" {
+			countText += strconv.Itoa(len(matches)) + " / "
+		}
+		countText += strconv.Itoa(len(p.snapshot.Processes))
 		if p.snapshot.ProcessLimit {
 			countText += "+"
 		}
 		count.SetText(countText)
 		monitorRows(list, len(matches), 40, func(i int) string { return p.snapshot.Processes[matches[i]].Name },
 			func(i int) int { return p.snapshot.Processes[matches[i]].PID })
-		empty.SetText(a.tr("没有匹配的进程")).Hidden(len(matches) > 0)
 	}
 	search := ui.TextInput(p.search).Placeholder(a.tr("按名称或PID搜索")).Label(a.tr("按名称或PID搜索")).Height(30).FillWidth().OnChange(func(value string) {
 		p.search = value
@@ -541,12 +567,11 @@ func (p *monitorPanel) processPage() *ui.Element {
 		updateRows()
 		list.ScrollTo(0)
 	})
-	processes := p.card(ui.Row(count, order).FillWidth().AlignItems(ui.Center), search, empty, list.Element).Grow(1).Clip()
-	p.refreshPage = updateRows
-	return processes.Fill()
+	processes := p.card(ui.Row(count, order).FillWidth().AlignItems(ui.Center), search, placeholder, list.Element).Grow(1).Clip()
+	return processes.Fill(), updateRows
 }
 
-func (p *monitorPanel) networkPage() *ui.Element {
+func (p *monitorPanel) networkPage() (*ui.Element, func()) {
 	a := p.a
 	graph, refreshNetwork := p.networkTile(48)
 	ifaces := monitorList(39, func(i int) *ui.Element {
@@ -558,7 +583,8 @@ func (p *monitorPanel) networkPage() *ui.Element {
 			Padding(2, 3).FillWidth().Tooltip(face.Addresses)
 	})
 	interfaceCard := p.card(ui.Text(a.tr("网络接口")).FontSize(13).Bold(), ifaces.Element)
-	empty := ui.WrappedText("").FontSize(12).Muted().Hidden(true).FillWidth()
+	placeholder := p.placeholder(3)
+	empty := ui.Text("—").FontSize(12).Muted().Hidden(true)
 	ports := monitorList(39, func(i int) *ui.Element {
 		row := p.snapshot.Listeners[i]
 		return ui.Column(ui.Row(ui.Text(strings.ToUpper(row.Protocol)).FontSize(11).TextColor(monitorColors[3]).Width(35),
@@ -567,7 +593,7 @@ func (p *monitorPanel) networkPage() *ui.Element {
 			Padding(2, 3).Gap(1).FillWidth().Tooltip(row.Address)
 	})
 	ports.Height(0).Grow(1)
-	body := ui.Column(empty, ports.Element).Gap(4).Grow(1).FillWidth().Clip()
+	body := ui.Column(placeholder, empty, ports.Element).Gap(4).Grow(1).FillWidth().Clip()
 	listeners := p.disclosureSection(a.tr("监听端口"), &p.listenersOpen, body, func(card *ui.Element) {
 		if p.listenersOpen {
 			card.Grow(1)
@@ -582,24 +608,19 @@ func (p *monitorPanel) networkPage() *ui.Element {
 	}
 	listeners.Clip()
 	var previous []hostmonitor.Listener
-	p.refreshPage = func() {
+	update := func() {
 		refreshNetwork()
 		s := &p.snapshot
 		n := len(s.Interfaces)
 		ifaces.Height(float32(min(4, max(1, n)) * 39))
 		monitorRows(ifaces, n, 39, func(i int) string { return s.Interfaces[i].Name }, nil)
 		n = len(s.Listeners)
-		message := ""
-		if s.Memory.Total != 0 && !s.ListenersAvailable {
-			message = "未获取到监听端口"
-		} else if s.ListenersAvailable && n == 0 {
-			message = "没有监听端口"
-		}
-		empty.SetText(a.tr(message)).Hidden(message == "")
+		placeholder.Hidden(p.listenersReady)
+		empty.Hidden(!p.listenersReady || n != 0)
 		if !slices.Equal(previous, s.Listeners) {
 			previous = s.Listeners
 			monitorRows(ports, n, 39, func(i int) string { return p.snapshot.Listeners[i].Address }, nil)
 		}
 	}
-	return ui.Column(graph.card, interfaceCard, listeners).Fill().Gap(7)
+	return ui.Column(graph.card, interfaceCard, listeners).Fill().Gap(7), update
 }

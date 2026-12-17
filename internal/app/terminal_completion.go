@@ -475,7 +475,7 @@ func (t *terminalTab) acceptCompletionPassword() {
 		var value string
 		err := errors.New("密码提示已失效")
 		if check == nil || check() {
-			value, err = credentials.Get("password-"+secret.ref)
+			value, err = credentials.Get("password-" + secret.ref)
 			if err == nil && (value == "" || strings.IndexFunc(value, unicode.IsControl) >= 0) {
 				err = errors.New("无法填入此密码")
 			}
@@ -493,7 +493,7 @@ func (t *terminalTab) acceptCompletionPassword() {
 			s.loading, s.sudo = false, false
 			t.hideCompletion()
 			if err != nil || check != nil && !check() {
-				t.a.notice("无法填入此密码")
+				t.a.noticeError("无法填入此密码")
 				return
 			}
 			if t.queueInput([]byte(value + "\r")) {

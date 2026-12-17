@@ -257,7 +257,7 @@ func (a *workspace) previewProviders(file string, button *ui.Element) {
 				return
 			}
 			if e != nil {
-				a.notice(a.tr(e.Error()))
+				a.noticeError(a.tr(e.Error()))
 				return
 			}
 			var rows []*ui.Element
@@ -299,7 +299,7 @@ func (a *workspace) previewProviders(file string, button *ui.Element) {
 						ref := "ai-" + rand.Text()
 						if e := credentials.Set(ref, v.key); e != nil {
 							undo()
-							a.notice(e.Error())
+							a.noticeError(e.Error())
 							return
 						}
 						if p.KeyRef != "" {

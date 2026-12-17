@@ -8,6 +8,11 @@ func (t *TransferSnapshot) UploadPercent() (int, bool) {
 	if t.Operation != OperationUpload {
 		return 0, false
 	}
+	return t.Percent()
+}
+
+// Percent works for uploads and downloads. Unknown totals have no percentage.
+func (t *TransferSnapshot) Percent() (int, bool) {
 	if t.State == TransferCompleted {
 		return 100, true
 	}

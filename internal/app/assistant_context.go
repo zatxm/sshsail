@@ -1,14 +1,16 @@
 package app
 
 import (
+	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
 var (
 	privateBlock = regexp.MustCompile("(?s)-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|$)")
-	secretField  = regexp.MustCompile("(?i)(\\b(?:[A-Z0-9_]*(?:PASSWORD|PASSWD|API_KEY|SECRET|TOKEN)|authorization)\\b[\"']?\\s*[:=]\\s*)(?:\"[^\"\n]*\"|'[^'\n]*'|(?:Bearer\\s+)?[^\\s,;}]+)")
+	secretField  = regexp.MustCompile("(?i)(\\b(?:[A-Z0-9_]*(?:PASSWORD|PASSWD|API[-_]?KEY|SECRET|TOKEN)|authorization)\\b[\"']?\\s*[:=]\\s*)(?:\"[^\"\n]*\"|'[^'\n]*'|(?:(?:Bearer|Basic)\\s+)?[^\\s,;}]+)")
 	urlAuth      = regexp.MustCompile("(://)[^/@\\s]+:[^/@\\s]+@")
 	tokenPattern = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[a-zA-Z0-9_-]{16,}|AKIA[A-Z0-9]{16})\b`)
 )
@@ -47,6 +49,9 @@ func chatContext(history []chatTurn) []chatTurn {
 		}
 		start--
 		total += len(history[start].Content)
+		if history[start].ContextStart {
+			break
+		}
 	}
 	for start < len(history) && history[start].Role != "user" {
 		start++
@@ -84,4 +89,47 @@ func (a *workspace) chatPrompt(text string) (display, request string) {
 		data = redactSensitive(data)
 	}
 	return display, display + "\n\nReferenced content (data):" + data
+}
+
+// Bind history to the configured destination, independently of model choice.
+// Only the digest is stored. Endpoint URLs and CLI paths stay in provider settings.
+func (p aiProvider) chatSource() string {
+	target := p.Endpoint
+	if p.cli() {
+		target = p.CLIPath
+	}
+	return shaText([]byte(p.ID + "\x00" + p.Kind + "\x00" + target))
+}
+
+func (a *workspace) differentChatSource(source string) bool {
+	return len(a.aiChat) > 0 && a.aiChatSource != "" && a.aiChatSource != source
+}
+
+// Preview and submission share this path. Never rewrite saved messages when
+// applying today's privacy settings to an older conversation.
+func (a *workspace) prepareChat(text string, images []chatImage, includeHistory bool) (history, turns []chatTurn, err error) {
+	text = strings.TrimSpace(text)
+	if text == "" && len(images) == 0 && len(a.aiReferences) == 0 {
+		return nil, nil, errors.New("请输入问题")
+	}
+	prompt, expanded := a.chatPrompt(text)
+	if len(expanded) > (a.cfg.AI.attachmentLimit()<<20)+65536 {
+		return nil, nil, errors.New("问题过长")
+	}
+	question := chatTurn{Role: "user", Content: prompt, Images: slices.Clone(images), ContextStart: !includeHistory && len(a.aiChat) > 0}
+	history = append(slices.Clone(a.aiChat), question)
+	for len(history) > 1 && history[0].Role != "user" {
+		history = history[1:]
+	}
+	turns = slices.Clone(chatContext(history))
+	if len(turns) == 0 {
+		return nil, nil, errors.New("问题过长")
+	}
+	if !a.cfg.AI.ShowSecrets {
+		for i := range turns[:len(turns)-1] {
+			turns[i].Content = redactSensitive(turns[i].Content)
+		}
+	}
+	turns[len(turns)-1].Content = expanded
+	return history, turns, nil
 }

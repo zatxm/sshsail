@@ -50,7 +50,7 @@ func (a *workspace) beginRestart(path string) error {
 		a.post(func() {
 			parent.Close()
 			a.restartPipe = nil
-			a.notice("重启应用失败")
+			a.noticeError("重启应用失败")
 		})
 	}()
 	return nil

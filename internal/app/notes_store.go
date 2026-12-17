@@ -392,9 +392,12 @@ func (n libraryNote) forSession(t *tab) bool {
 		return false
 	case t.profile == nil:
 		return n.LocalTerminal
-	case slices.Contains(n.Hosts, t.profile.Name):
-		return true
 	default:
-		return t.profile.Group != "" && slices.Contains(n.Groups, t.profile.Group)
+		direct, viaGroup := n.hostLinks(t.profile)
+		return direct || viaGroup
 	}
+}
+
+func (n libraryNote) hostLinks(host *Profile) (direct, viaGroup bool) {
+	return slices.Contains(n.Hosts, host.Name), host.Group != "" && slices.Contains(n.Groups, host.Group)
 }

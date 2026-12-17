@@ -16,7 +16,7 @@ import (
 func (a *workspace) knownHostsPage() {
 	dir, err := dataDirectory()
 	if err != nil {
-		a.notice(err.Error())
+		a.noticeError(err.Error())
 		return
 	}
 	file := sshTrustPath(dir)

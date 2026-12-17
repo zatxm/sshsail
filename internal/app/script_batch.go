@@ -28,6 +28,7 @@ type scriptBatchHost struct {
 }
 
 type scriptBatch struct {
+	receipt             *operationReceipt
 	ctx                 context.Context
 	cancel              context.CancelFunc
 	running             bool
@@ -46,13 +47,12 @@ type scriptBatch struct {
 	summary, stop, body *ui.Element
 }
 
-func (a *workspace) startScriptBatch(name, script, command, folder, destination string, hosts []Profile) {
-	if a.scriptPanel != nil && a.scriptPanel.cancelSetup != nil {
-		a.scriptPanel.cancelSetup()
-	}
+func (a *workspace) startScriptBatch(name, script, command, folder, destination string, hosts []Profile, job *operationReceipt) {
+	a.discardScriptSetup()
 	ctx, cancel := context.WithCancel(a.connectionContext())
 	b := &scriptBatch{
-		ctx: ctx, cancel: cancel, running: true,
+		receipt: job,
+		ctx:     ctx, cancel: cancel, running: true,
 		script: script, command: command, folder: folder, destination: destination,
 		hosts: make([]scriptBatchHost, len(hosts)), selected: -1, shownIndex: -1, activeIndex: -1,
 	}
@@ -192,6 +192,10 @@ func (a *workspace) nextBatchHost(b *scriptBatch, follow bool) {
 		b.canceled++
 	}
 	b.script, b.command, b.folder, b.destination = "", "", "", ""
+	if b.receipt != nil {
+		b.receipt.finish(a.trf("批量运行结束，成功%d台，失败%d台，取消%d台", b.succeeded, b.failed, b.canceled), b.failed > 0 || b.canceled > 0)
+		b.receipt = nil
+	}
 	a.refreshScriptBatch(b)
 	if b.selected == -1 {
 		a.selectBatchHost(b, 0)

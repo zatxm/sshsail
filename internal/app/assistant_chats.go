@@ -19,6 +19,7 @@ import (
 )
 
 type savedChat struct {
+	Source                     string `json:",omitempty"`
 	ID, Title, Provider, Model string
 	GeneralChat                bool `json:",omitempty"`
 	Updated                    time.Time
@@ -69,7 +70,7 @@ func editChats(fn func([]savedChat) ([]savedChat, error)) error {
 }
 func (a *workspace) nameChat(c chatSummary, refresh func()) {
 	title := ui.TextInput(c.Title).FloatingLabel(a.tr("对话名称"))
-	msg := ui.Text("").Muted()
+	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	save := func() {
 		s := strings.TrimSpace(title.Text())
 		if s == "" {
@@ -99,7 +100,7 @@ func (a *workspace) savedChats() { a.chatHistory(1) }
 func (a *workspace) chatHistory(initial int) {
 	chats, e := chatSummaries(a.ctx, chatFile())
 	if e != nil {
-		a.notice(e.Error())
+		a.noticeError(e.Error())
 		return
 	}
 	list := ui.Column().FillWidth().Gap(8)
@@ -117,7 +118,7 @@ func (a *workspace) chatHistory(initial int) {
 			open := func() {
 				chat, err := readSavedChat(a.ctx, chatFile(), c.ID)
 				if err != nil {
-					a.notice(err.Error())
+					a.noticeError(err.Error())
 					return
 				}
 				a.resumeChat(chat)
@@ -129,7 +130,7 @@ func (a *workspace) chatHistory(initial int) {
 					})
 					a.doc.CloseDialog()
 					if e != nil {
-						a.notice(e.Error())
+						a.noticeError(e.Error())
 						return
 					}
 					a.chatHistory(page)
@@ -144,6 +145,7 @@ func (a *workspace) chatHistory(initial int) {
 }
 
 func (a *workspace) resumeChat(c savedChat) {
+	a.aiRetry = nil
 	a.aiTarget = nil
 	a.aiGeneralChat = c.GeneralChat
 	a.aiPermission = nil
@@ -152,11 +154,22 @@ func (a *workspace) resumeChat(c savedChat) {
 	a.aiDraft = ""
 	a.aiImages = nil
 	a.aiChat = slices.Clone(c.Turns)
+	a.aiChatSource = c.Source
+	if a.aiChatSource == "" {
+		// Older histories only identify their original provider by ID.
+		a.aiChatSource = "unknown"
+		for _, provider := range a.cfg.Providers {
+			if provider.ID == c.Provider {
+				a.aiChatSource = provider.chatSource()
+				break
+			}
+		}
+	}
 	a.aiQuestions = nil
 	a.aiProviderID = c.Provider
 	a.aiModel = c.Model
 	a.chatID = c.ID
-	if !slices.ContainsFunc(availableModels(a.cfg.Providers), func(p aiProvider) bool { return p.ID == c.Provider && (c.Model == "" || c.Model == p.Model) }) {
+	if len(availableModels(a.cfg.Providers)) == 0 {
 		blocks := []*ui.Element{ui.Text(a.tr("未找到对应的模型服务商")).Muted()}
 		for _, turn := range c.Turns {
 			if turn.Role == "user" {
@@ -198,7 +211,32 @@ func (q chatBubble) reflow() {
 
 // Usage and elapsed time belong to this reply, including after reopening a chat.
 func (a *workspace) chatReply(turn chatTurn) *ui.Element {
-	reply := ui.WrappedMarkdown(turn.Content, nil).SelectableText().FillWidth()
+	var reply *ui.Element
+	if turn.Notice != "" {
+		note := ui.WrappedText(turn.Notice).SelectableText().FillWidth()
+		if turn.Failed {
+			note.TextColor(a.cfg.colorTheme().Danger)
+		} else {
+			note.Muted()
+		}
+		reply = ui.Column(ui.WrappedMarkdown(turn.Content, nil).SelectableText().FillWidth(), note).Gap(6).FillWidth()
+	} else if turn.Failed {
+		// Only the final status is an error. Earlier receipts remain readable.
+		i := strings.LastIndex(turn.Content, "\n\n")
+		message := turn.Content
+		if i >= 0 {
+			message = turn.Content[i+2:]
+		}
+		reply = ui.WrappedText(message).TextColor(a.cfg.colorTheme().Danger).SelectableText().FillWidth()
+		if i >= 0 {
+			reply = ui.Column(ui.WrappedMarkdown(turn.Content[:i], nil).SelectableText().FillWidth(), reply).Gap(6).FillWidth()
+		}
+	} else {
+		reply = ui.WrappedMarkdown(turn.Content, nil).SelectableText().FillWidth()
+	}
+	if len(turn.Steps) > 0 {
+		reply = ui.Column(reply, a.chatStepList(turn.Steps)).Gap(4).FillWidth()
+	}
 	var details []string
 	if u := turn.Usage; u != nil {
 		details = append(details, a.trf("Token用量 · 输入%d · 输出%d", u.Input, u.Output))
@@ -424,7 +462,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 				opening = false
 				loading.Busy(false).Hidden(true)
 				if err != nil {
-					message.SetText(a.tr(err.Error())).Hidden(false)
+					message.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(err.Error())).Hidden(false)
 					return
 				}
 				a.closeChatPopup()
@@ -467,7 +505,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 		if query != "" {
 			empty = "未找到匹配项"
 		}
-		message.SetText(a.tr(empty)).Hidden(len(matches) > 0)
+		message.Muted().SetText(a.tr(empty)).Hidden(len(matches) > 0)
 	}
 	search.OnChange(func(string) { update() })
 	body := ui.Column(search, loading, message, list.Element.Grow(1).FillWidth()).Padding(10).Gap(8).Fill()
@@ -493,7 +531,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 			}
 			loading.Busy(false).Hidden(true)
 			if err != nil {
-				message.SetText(a.tr(err.Error())).Hidden(false)
+				message.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(err.Error())).Hidden(false)
 				return
 			}
 			entries = records

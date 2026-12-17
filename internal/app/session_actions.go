@@ -77,14 +77,18 @@ func (a *workspace) refreshActions() {
 }
 
 func (a *workspace) startRecording(t *terminalTab) {
+	a.pickRecordingPath(t, nil)
+}
+
+func (a *workspace) pickRecordingPath(t *terminalTab, valid func() bool) {
 	home, _ := os.UserHomeDir()
 	file := filepath.Join(home, "sshsail-"+time.Now().Format("20060102-150405")+".cast")
 	a.filePicker(a.tr("保存终端录制（包含键盘输入）"), a.tr("开始录制"), file, true, func(path string) {
-		if t.ctx.Err() != nil || !t.active() || t.ended || t.link == nil {
+		if t.ctx.Err() != nil || !t.active() || t.ended || t.link == nil || t.recording != nil || valid != nil && !valid() {
 			return
 		}
 		if a.recordingPaths[path] {
-			a.notice("此文件正在录制")
+			a.noticeError("此文件正在录制")
 			return
 		}
 		if a.recordingPaths == nil {
@@ -111,6 +115,10 @@ func (t *terminalTab) capture(direction terminalRecordingDirection, data []byte)
 }
 
 func (t *terminalTab) stopRecording() {
+	t.finishRecording(nil)
+}
+
+func (t *terminalTab) finishRecording(receipt *operationReceipt) {
 	r := t.recording
 	if r == nil {
 		return
@@ -129,15 +137,21 @@ func (t *terminalTab) stopRecording() {
 	a.recordingWrites.Add(1)
 	go func() {
 		defer a.recordingWrites.Done()
+		label := "录制已保存"
+		if r.truncated {
+			label = "已达到录制上限，文件已保存"
+		}
 		data := encodeAsciicast(r, title)
 		err := writeAtomic(path, bytes.NewReader(data))
 		if err != nil {
+			label = "已停止录制，文件保存失败"
 			// Preserve the buffer if the selected volume was disconnected.
 			if dir, e := dataDirectory(); e == nil {
 				if f, e := os.CreateTemp(dir, "recovered-*.cast"); e == nil {
 					_, writeErr := f.Write(data)
 					closeErr := f.Close()
 					if writeErr == nil && closeErr == nil {
+						label = "录制未能保存到指定位置，已在本机保留恢复副本"
 						pathSaved := f.Name()
 						err = fmt.Errorf("%w · %s", err, pathSaved)
 					} else {
@@ -147,15 +161,12 @@ func (t *terminalTab) stopRecording() {
 			}
 			zap.L().Error("保存终端录制失败", zap.Error(err))
 		}
+		receipt.finish(label, err != nil)
 		a.post(func() {
 			delete(a.recordingPaths, path)
 			if err != nil {
 				a.problem(err)
 				return
-			}
-			label := "录制已保存"
-			if r.truncated {
-				label = "已达到录制上限，文件已保存"
 			}
 			a.notice(a.tr(label) + " · " + filepath.Base(path))
 		})
@@ -165,11 +176,15 @@ func (t *terminalTab) stopRecording() {
 func (a *workspace) openRecording(button *ui.Element) {
 	home, _ := os.UserHomeDir()
 	a.filePicker(a.tr("查看录制"), a.tr("打开"), home, false, func(path string) {
-		button.Busy(true).Disabled(true)
+		if button != nil {
+			button.Busy(true).Disabled(true)
+		}
 		go func() {
 			file, err := readRecording(path)
 			a.post(func() {
-				button.Busy(false).Disabled(false)
+				if button != nil {
+					button.Busy(false).Disabled(false)
+				}
 				if err != nil {
 					a.problem(err)
 					return

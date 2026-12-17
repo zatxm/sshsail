@@ -174,7 +174,11 @@ func (p aiProvider) authorize(r *http.Request, key string) {
 		r.Header.Set("Authorization", "Bearer "+key)
 	}
 }
+
 func fetchModelList(ctx context.Context, p aiProvider, key string) ([]string, error) {
+	if p.Kind == antigravityCLI {
+		return agyModels(ctx, p)
+	}
 	u, e := providerURL(p, "/models")
 	if e != nil {
 		return nil, e
@@ -208,7 +212,7 @@ func fetchModelList(ctx context.Context, p aiProvider, key string) ([]string, er
 		}
 		if res.StatusCode/100 != 2 {
 			res.Body.Close()
-			return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+			return nil, &providerHTTPError{"/models", res.StatusCode}
 		}
 		e = json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&list)
 		res.Body.Close()
@@ -238,7 +242,7 @@ func fetchModelList(ctx context.Context, p aiProvider, key string) ([]string, er
 	return ids, nil
 }
 func validModelName(s string) bool {
-	return s != "" && len(s) <= 256 && !strings.ContainsAny(s, " \r\n\t\x00")
+	return s != "" && strings.TrimSpace(s) == s && reviewable(s, 256, false)
 }
 func (a *workspace) changeProvider(id string, fn func(*aiProvider)) bool {
 	s := a.cfg
@@ -307,6 +311,7 @@ func (a *workspace) modelCatalog(id string) {
 		refreshResult(name, result)
 		go func() {
 			elapsed, err := testProviderModel(ctx, provider, name)
+			logAIFailure("test", provider, elapsed, err)
 			a.post(func() {
 				if catalog.Err() != nil {
 					return
@@ -317,7 +322,7 @@ func (a *workspace) modelCatalog(id string) {
 					case ctx.Err() != nil:
 						result.text, result.color = a.tr("已取消"), theme.Muted
 					case err != nil:
-						result.text, result.color = a.trf("测试失败：%s", a.tr(err.Error())), theme.Danger
+						result.text, result.color = a.trf("测试失败：%s", a.tr(aiFailureMessage(err))), theme.Danger
 					default:
 						result.text, result.color = fmt.Sprintf("%dms", elapsed.Milliseconds()), green
 					}
@@ -333,8 +338,9 @@ func (a *workspace) modelCatalog(id string) {
 	batch := iconButton("connection-test", a.tr("测试全部模型"), nil)
 	render = func() {
 		list := slices.Clone(models)
+		query := strings.ToLower(strings.TrimSpace(search.Text()))
 		list = slices.DeleteFunc(list, func(n string) bool {
-			return !strings.Contains(strings.ToLower(n), strings.ToLower(search.Text())) || only.Checked() && slices.Contains(p.HiddenModels, n)
+			return !strings.Contains(strings.ToLower(n), query) || only.Checked() && slices.Contains(p.HiddenModels, n)
 		})
 		slices.Sort(list)
 		defaultName := p.defaultModel()
@@ -378,7 +384,7 @@ func (a *workspace) modelCatalog(id string) {
 				result := results[name]
 				a.doc.ContextMenu(more, r.X, r.Y+r.H,
 					ui.MenuItem{Label: a.tr("测试模型"), Disabled: cancelBatch != nil || result != nil && result.running, Action: func() { probe(catalog, name, nil) }},
-					ui.MenuItem{Label: a.tr("推理强度"), Disabled: p.cli(), Action: func() { a.modelEffortDialog(p, name, save) }},
+					ui.MenuItem{Label: a.tr("推理强度"), Disabled: !p.supportsEffort(), Action: func() { a.modelEffortDialog(p, name, save) }},
 					ui.MenuItem{Label: a.tr("设置默认"), Disabled: name == defaultName && active, Action: func() {
 						save(func(v *aiProvider) {
 							v.Models = v.names()
@@ -425,18 +431,20 @@ func (a *workspace) modelCatalog(id string) {
 		status.Hidden(true)
 		v := p
 		go func() {
+			started := time.Now()
 			key, e := providerKey(v)
 			var found []string
 			if e == nil {
 				found, e = fetchModelList(catalog, v, key)
 			}
+			logAIFailure("models", v, time.Since(started), e)
 			a.post(func() {
 				fetch.Busy(false).Disabled(false)
 				if catalog.Err() != nil || a.isLocked() || a.page != "ai-models" {
 					return
 				}
 				if e != nil {
-					status.SetText(a.tr(e.Error())).TextColor(theme.Danger).Hidden(false)
+					status.SetText(a.tr(aiFailureMessage(e))).TextColor(theme.Danger).Hidden(false)
 					return
 				}
 				if save(func(p *aiProvider) {
@@ -514,7 +522,14 @@ func (a *workspace) modelCatalog(id string) {
 	render()
 	tools := ui.Row().Gap(8).AlignItems(ui.Center).FillWidth()
 	if p.cli() {
-		tools.Children(a.cliAccess(p), add)
+		tools.Children(a.cliAccess(p).Grow(1))
+		if p.Kind == antigravityCLI {
+			tools.Append(fetch)
+		}
+		tools.Append(add)
+		if p.Kind == antigravityCLI {
+			tools = ui.Column(tools, status.Grow(0).FillWidth()).FillWidth()
+		}
 	} else {
 		tools.Children(fetch, batch, cancelTests, add, status)
 	}
@@ -536,13 +551,15 @@ func testProviderModel(ctx context.Context, p aiProvider, name string) (time.Dur
 	return time.Since(start), err
 }
 
+func (p aiProvider) supportsEffort() bool { return !p.cli() || p.Kind == antigravityCLI }
+
 func (a *workspace) effortOptions(p aiProvider, current string, compact bool) ([]string, []string, int) {
 	levels := []string{"", "minimal", "low", "medium", "high", "xhigh", "max"}
 	labels := []string{"服务默认", "极低", "低", "中", "高", "极高", "最高"}
 	if compact {
 		labels[0] = "默认"
 	}
-	if p.Kind == "Anthropic" {
+	if p.Kind == "Anthropic" || p.Kind == antigravityCLI {
 		levels = slices.Delete(levels, 1, 2)
 		labels = slices.Delete(labels, 1, 2)
 	}
@@ -607,15 +624,18 @@ func (a *workspace) aiBehavior() *ui.Element {
 	clearHistory := func() {
 		a.showDialog(a.deleteDialog(a.tr("本机保存的所有对话"), nil, a.deleteButton(func() {
 			if e := editChats(func([]savedChat) ([]savedChat, error) { return nil, nil }); e != nil {
-				a.notice(e.Error())
+				a.noticeError(e.Error())
 				return
 			}
 			a.aiChat = nil
+			a.aiRetry = nil
 			a.chatID = ""
-			if a.aiPaneContext != nil {
+			a.doc.CloseDialog()
+			if a.aiPaneOpen && a.aiPanePage == "chat" {
+				a.showChat()
+			} else if a.aiPaneContext != nil {
 				a.aiPaneContext()
 			}
-			a.doc.CloseDialog()
 		})), nil)
 	}
 	permission := ui.Select(a.trOptions(permissionNames), cfg.permission()).Label(a.tr("权限")).Width(controlWidth)
@@ -666,11 +686,11 @@ func (a *workspace) chatModelButton(providers []aiProvider, providerIndex int, n
 		current = *a.aiEffort
 	}
 	labels, levels, index := a.effortOptions(p, current, true)
-	strength := ui.Text(labels[index]).FontSize(13).Muted().Hidden(p.cli())
+	strength := ui.Text(labels[index]).FontSize(13).Muted().Hidden(!p.supportsEffort())
 	model := ui.Text(modelName).FontSize(13).Muted().Grow(1).Clip()
 	button := ui.Row(model, strength, sizedGlyph("down", 12)).Height(32).Gap(5).Padding(0, 6).Radius(12).Clip().Label(a.tr("选择模型")).Tooltip(p.Name + " · " + modelName)
 	height := float32(124)
-	if !p.cli() {
+	if p.supportsEffort() {
 		height += 54
 	}
 	return a.bindChatPicker(button, height, func() *ui.Element {
@@ -698,7 +718,7 @@ func (a *workspace) chatModelButton(providers []aiProvider, providerIndex int, n
 				}
 			}),
 		).Gap(12).Padding(14).FillWidth()
-		if !p.cli() {
+		if p.supportsEffort() {
 			list.Append(field("推理强度", labels, index, func(i int) {
 				index = i
 				a.aiEffort = new(levels[i])

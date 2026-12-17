@@ -10,6 +10,13 @@ import (
 	"testing"
 )
 
+// Drive the same loop with scripted, single-tool text replies.
+func runAppChat(ctx context.Context, question []chatTurn, prefs aiPrefs, request func(context.Context, []chatTurn, *tokenUsage) (string, error), consent func(assistantCall) error, run func(assistantCall) (string, error), usage *tokenUsage) (string, error) {
+	return (&chatBinding{}).runAppChat(ctx, question, prefs, func(ctx context.Context, h []chatTurn, r *appChatRound) (string, error) {
+		return request(ctx, h, &r.usage)
+	}, consent, run, usage)
+}
+
 func TestAssistantDiagnosticRounds(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct{ Messages []chatTurn }
@@ -33,9 +40,7 @@ func TestAssistantDiagnosticRounds(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": message}}, "usage": map[string]int{"prompt_tokens": 3, "completion_tokens": 1}})
 	}))
 	defer api.Close()
-	req := func(ctx context.Context, h []chatTurn, use *tokenUsage) (string, error) {
-		return providerAnswer(ctx, aiProvider{Endpoint: api.URL, Kind: "OpenAI", Model: "test"}, "", h, nil, use, true)
-	}
+	req := aiProvider{Endpoint: api.URL, Kind: "OpenAI", Model: "test"}.appRequest("")
 	turns := []chatTurn{{Role: "user", Content: "Check display"}}
 	var confirms, reads []string
 	consent := func(c assistantCall) error { confirms = append(confirms, c.title("")); return nil }
@@ -48,13 +53,13 @@ func TestAssistantDiagnosticRounds(t *testing.T) {
 		return "allowed text", nil
 	}
 	var u tokenUsage
-	got, err := runAppChat(context.Background(), turns, aiPrefs{Permission: autoReview, MaxSteps: new(2)}, req, consent, read, &u)
+	got, err := (&chatBinding{}).runAppChat(context.Background(), turns, aiPrefs{Permission: autoReview, MaxSteps: new(2)}, req, consent, read, &u)
 	if err != nil || got != "80 by 24" || len(confirms) != 1 || confirms[0] != "终端可见文本" || len(reads) != 2 || u.Input != 9 || u.Output != 3 || turns[0].Content != "Check display" {
 		t.Fatalf("answer %q, err %v, confirmations %v, reads %v, tokens %v", got, err, confirms, reads, u)
 	}
 	confirms = nil
 	reads = nil
-	_, err = runAppChat(context.Background(), turns, aiPrefs{Permission: autoReview, MaxSteps: new(1)}, req, consent, read, &u)
+	_, err = (&chatBinding{}).runAppChat(context.Background(), turns, aiPrefs{Permission: autoReview, MaxSteps: new(1)}, req, consent, read, &u)
 	if err == nil || len(reads) != 1 || len(confirms) != 0 {
 		t.Fatalf("tool budget: reads %v, confirmations %v, err %v", reads, confirms, err)
 	}

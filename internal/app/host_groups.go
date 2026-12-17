@@ -24,8 +24,8 @@ func (a *workspace) snippetGroupPicker(label string, groups []string, current st
 			return "", nil
 		case newIndex:
 			group := strings.TrimSpace(name.Text())
-			if group == "" {
-				return "", errors.New(a.tr("请输入目录名称"))
+			if group == "" || group == "/" {
+				return "", errors.New(a.tr("请输入有效的目录名称"))
 			}
 			return group, nil
 		default:
@@ -43,94 +43,135 @@ func (a *workspace) editSnippetGroup(old string) {
 	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	save := func() {
 		group := strings.TrimSpace(name.Text())
-		s := a.cfg
-		switch {
-		case group == "":
-			status.SetText(a.tr("请输入目录名称"))
-			return
-		case group == old:
+		if group != "" && group == old {
 			a.doc.CloseDialog()
 			return
-		case slices.Contains(s.SnippetGroups, group):
-			status.SetText(a.tr("已存在同名目录"))
+		}
+		if err := a.saveSnippetGroup(old, group); err != nil {
+			status.SetText(a.tr(err.Error()))
 			return
 		}
-		if old == "" {
-			s.SnippetGroups = append(slices.Clip(s.SnippetGroups), group)
-		} else {
-			i := slices.Index(s.SnippetGroups, old)
-			if i < 0 {
-				status.SetText(a.tr("目录已变更，请重新选择"))
-				return
-			}
-			s.SnippetGroups = slices.Clone(s.SnippetGroups)
-			s.SnippetGroups[i] = group
-			s.Snippets = slices.Clone(s.Snippets)
-			for i := range s.Snippets {
-				if s.Snippets[i].Group == old {
-					s.Snippets[i].Group = group
-				}
-			}
-		}
-		if a.savePanelChange(s, status) {
-			delete(a.collapsedSnippets, old)
-		}
+		a.doc.CloseDialog()
 	}
 	a.showDialog(ui.Dialog(a.tr(title), ui.Column(name.OnSubmit(save), status), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), save)).Width(420), nil)
 }
 
-func (a *workspace) deleteSnippetGroup(group string) {
-	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
-	remove := func() {
-		s := a.cfg
-		if slices.ContainsFunc(s.Snippets, func(c snippet) bool { return c.Group == group }) {
-			status.SetText(a.tr("请先移出目录内的指令集"))
-			return
-		}
-		i := slices.Index(s.SnippetGroups, group)
-		if i < 0 {
-			status.SetText(a.tr("目录已变更，请重新选择"))
-			return
-		}
-		s.SnippetGroups = slices.Delete(slices.Clone(s.SnippetGroups), i, i+1)
-		if a.savePanelChange(s, status) {
-			delete(a.collapsedSnippets, group)
-		}
+func (a *workspace) saveSnippetGroup(old, group string) error {
+	if group == "" || group == "/" {
+		return errors.New("请输入有效的目录名称")
 	}
-	a.showDialog(a.deleteDialog(a.trf("指令集目录「%s」", group), status, a.deleteButton(remove)).Width(420), nil)
+	s, err := updateSettings(func(s *Settings) error {
+		if slices.Contains(s.SnippetGroups, group) {
+			return errors.New("已存在同名目录")
+		}
+		if old == "" {
+			s.SnippetGroups = append(s.SnippetGroups, group)
+			return nil
+		}
+		i := slices.Index(s.SnippetGroups, old)
+		if i < 0 {
+			return errors.New("目录已变更，请重新选择")
+		}
+		s.SnippetGroups[i] = group
+		for i := range s.Snippets {
+			if s.Snippets[i].Group == old {
+				s.Snippets[i].Group = group
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	a.cfg = s
+	delete(a.collapsedSnippets, old)
+	delete(a.collapsedSnippets, group)
+	a.refreshControlRows()
+	return nil
 }
 
-func (a *workspace) moveHostToGroup(p Profile) {
+func (s Settings) checkEmptySnippetGroup(group string) error {
+	if group == "" || !slices.Contains(s.SnippetGroups, group) {
+		return errors.New("目录已变更，请重新选择")
+	}
+	if slices.ContainsFunc(s.Snippets, func(c snippet) bool { return c.Group == group }) {
+		return errors.New("请先移出目录内的指令集")
+	}
+	return nil
+}
+
+func (a *workspace) deleteSnippetGroup(group string, review *assistantReview) {
+	a.confirmSnippetRemoval(a.trf("指令集目录「%s」", group), "已删除指令集目录", review, func(s *Settings) error {
+		if err := s.checkEmptySnippetGroup(group); err != nil {
+			return err
+		}
+		i := slices.Index(s.SnippetGroups, group)
+		s.SnippetGroups = slices.Delete(s.SnippetGroups, i, i+1)
+		return nil
+	})
+}
+
+// Manual and chat actions share the same dialog. Only a committed write can
+// complete a chat action successfully. Detailed storage errors stay local.
+func (a *workspace) showHostChange(panel, confirm, status *ui.Element, review *assistantReview, success string, apply func() error, after func()) {
+	confirm.OnClick(func() {
+		if !review.active() {
+			review.take().finish("对话已变更，未修改主机或目录", true)
+			a.doc.CloseDialog()
+			return
+		}
+		if err := apply(); err != nil {
+			status.SetText(a.tr(err.Error())).Hidden(false)
+			if review != nil {
+				confirm.Disabled(true)
+				review.take().finish("操作失败，请查看主机窗口中的提示", true)
+			}
+			return
+		}
+		review.take().finish(success, false)
+		a.doc.CloseDialog()
+		if after != nil {
+			after()
+		}
+	})
+	a.showDialog(panel, func() { review.take().finish("已取消，未修改主机或目录", true) })
+}
+
+func (a *workspace) moveHostToGroup(p Profile, review *assistantReview) {
 	field, selectedGroup := a.hostGroupPicker(a.tr("目标目录"), p.Group)
 	status := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
-	move := func() {
+	move := func() error {
 		group, err := selectedGroup()
 		if err != nil {
-			status.SetText(a.tr(err.Error()))
-			return
+			return err
 		}
-		s, err := updateHosts(func(s *Settings) error {
-			i := slices.Index(s.Hosts, p)
-			if i < 0 {
-				return errors.New("主机配置已变更，请重新选择")
-			}
-			if err := group.apply(s); err != nil {
-				return err
-			}
-			s.Hosts[i].Group = group.path
-			return nil
-		})
-		if err != nil {
-			status.SetText(a.tr(err.Error()))
-			return
-		}
-		a.cfg = s
-		a.doc.CloseDialog()
-		a.revealHostGroup(group.path)
-		a.refreshControlRows()
+		return a.assignHostFolder(p, group)
 	}
+	confirm := ui.PrimaryButton(a.tr("移动"), nil)
 	body := ui.Column(ui.Text(p.Name).Bold(), field, status)
-	a.showDialog(ui.Dialog(a.tr("移动主机到目录"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("移动"), move)).Width(420), nil)
+	panel := ui.Dialog(a.tr("移动主机到目录"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), confirm).Width(420)
+	a.showHostChange(panel, confirm, status, review, "已保存主机所在目录", move, nil)
+}
+
+func (a *workspace) assignHostFolder(p Profile, group hostGroupChoice) error {
+	s, err := updateSettings(func(s *Settings) error {
+		i := slices.Index(s.Hosts, p)
+		if i < 0 {
+			return errors.New("主机配置已变更，请重新选择")
+		}
+		if err := group.apply(s); err != nil {
+			return err
+		}
+		s.Hosts[i].Group = group.path
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	a.cfg = s
+	a.revealHostGroup(group.path)
+	a.refreshControlRows()
+	return nil
 }
 
 func (a *workspace) savePanelChange(s Settings, status *ui.Element) bool {
@@ -205,7 +246,7 @@ func (a *workspace) groupNameDialog(old, parent string) {
 			msg.SetText(a.tr(err.Error()))
 			return
 		}
-		a.applyHostGroup(old, dest, false, msg)
+		a.applyHostGroup(old, dest, msg)
 	}
 	body := ui.Column().FillWidth()
 	if parent != "" {
@@ -228,7 +269,7 @@ func (a *workspace) moveGroupDialog(old string) {
 		}
 	}
 	if len(paths) == 0 {
-		a.notice("没有可用的目标目录")
+		a.noticeError("没有可用的目标目录")
 		return
 	}
 	pick := ui.Select(labels, 0).FloatingLabel(a.tr("上级目录")).FillWidth()
@@ -239,49 +280,79 @@ func (a *workspace) moveGroupDialog(old string) {
 			msg.SetText(a.tr(err.Error()))
 			return
 		}
-		a.applyHostGroup(old, dest, false, msg)
+		a.applyHostGroup(old, dest, msg)
 	}
 	a.showDialog(ui.Dialog(a.tr("移动目录"), ui.Column(ui.Text(old).Bold(), pick, msg), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("移动"), move)).Width(420), nil)
 }
 
-func (a *workspace) deleteHostGroup(group string) {
-	count := 0
-	for _, h := range a.cfg.Hosts {
-		if noteInFolder(h.Group, group) {
-			count++
-		}
-	}
-	subgroups := 0
-	for _, g := range a.cfg.HostGroups {
+type groupedHost struct{ name, group string }
+
+func (s Settings) hostGroupContents(group string) ([]string, []groupedHost) {
+	var subgroups []string
+	var hosts []groupedHost
+	for _, g := range s.HostGroups {
 		if g != group && noteInFolder(g, group) {
-			subgroups++
+			subgroups = append(subgroups, g)
 		}
 	}
-	lines := ui.Column()
-	if subgroups > 0 {
-		lines.Append(ui.Text(a.trf("此目录下的%d个子目录也会删除。", subgroups)))
+	for _, h := range s.Hosts {
+		if noteInFolder(h.Group, group) {
+			hosts = append(hosts, groupedHost{h.Name, h.Group})
+		}
 	}
-	if count > 0 {
+	return subgroups, hosts
+}
+
+func (a *workspace) deleteHostGroup(group string, review *assistantReview) {
+	subgroups, hosts := a.cfg.hostGroupContents(group)
+	lines := ui.Column()
+	if len(subgroups) > 0 {
+		lines.Append(ui.Text(a.trf("此目录下的%d个子目录也会删除。", len(subgroups))))
+	}
+	if len(hosts) > 0 {
 		dest := folderParent(group)
 		if dest == "" {
 			dest = a.tr("根目录")
 		}
-		lines.Append(ui.Text(a.trf("此目录中的%d台主机会移到「%s」。", count, dest)))
+		lines.Append(ui.Text(a.trf("此目录中的%d台主机会移到「%s」。", len(hosts), dest)))
 	}
-	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
+	lines.Append(ui.WrappedText(a.tr("将解除这些目录与笔记的关联，保留笔记内容。")).Muted())
+	msg := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
 	lines.Append(msg)
-	a.showDialog(a.deleteDialog(a.trf("主机目录「%s」", group), lines,
-		a.deleteButton(func() { a.applyHostGroup(group, "", true, msg) })).Width(460), nil)
+	confirm := a.deleteButton(nil)
+	panel := a.deleteDialog(a.trf("主机目录「%s」", group), lines, confirm).Width(460)
+	var saved Settings
+	remove := func() error {
+		if a.notes != nil && !a.notes.flush() {
+			return errors.New("笔记正在编辑，请稍后重试")
+		}
+		var err error
+		saved, err = updateSettingsWithNotes(func(s *Settings, notes *noteLibrary) error {
+			currentGroups, currentHosts := s.hostGroupContents(group)
+			if !slices.Equal(subgroups, currentGroups) || !slices.Equal(hosts, currentHosts) {
+				return errors.New("目录已变更，请重新选择")
+			}
+			return s.changeHostGroup(notes, group, "", true)
+		})
+		return err
+	}
+	a.showHostChange(panel, confirm, msg, review, "已删除主机目录，保留了所有主机", remove, func() {
+		a.refreshHostGroup(saved, group, "", true)
+	})
 }
 
-func (a *workspace) applyHostGroup(old, dest string, remove bool, msg *ui.Element) {
-	s, err := persistHostGroup(old, dest, remove)
+func (a *workspace) applyHostGroup(old, dest string, msg *ui.Element) {
+	s, err := persistHostGroup(old, dest, false)
 	if err != nil {
 		msg.SetText(a.tr(err.Error()))
 		return
 	}
-	a.cfg = s
 	a.doc.CloseDialog()
+	a.refreshHostGroup(s, old, dest, false)
+}
+
+func (a *workspace) refreshHostGroup(s Settings, old, dest string, remove bool) {
+	a.cfg = s
 	if old != "" && old != dest {
 		for group := range a.collapsedGroups {
 			if noteInFolder(group, old) {

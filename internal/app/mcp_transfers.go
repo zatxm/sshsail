@@ -56,17 +56,17 @@ func (a *workspace) transferRootRows() []*ui.Element {
 		cwd, _ := os.Getwd()
 		start := firstTransferDir(home, cwd)
 		if start == "" {
-			a.notice("无法打开本地目录")
+			a.noticeError("无法打开本地目录")
 			return
 		}
 		a.filePicker(label, a.tr("选择"), start, false, func(root string) {
 			root, e := filepath.EvalSymlinks(root)
 			if e != nil {
-				a.notice(e.Error())
+				a.noticeError(e.Error())
 				return
 			}
 			if firstTransferDir(root) == "" {
-				a.notice("请选择目录")
+				a.noticeError("请选择目录")
 				return
 			}
 			if !slices.Contains(a.cfg.MCP.Roots, root) {
@@ -117,7 +117,7 @@ func (a *workspace) mcpFiles(name string) (any, int, string) {
 		a.filePicker(a.tr("选择上传文件")+" · "+b.profile.Name+" · "+dir, a.tr("上传"), base, false, func(local string) {
 			st, e := os.Stat(local)
 			if !allowed(local) || e != nil || !st.Mode().IsRegular() {
-				a.notice("请选择允许目录中的普通文件")
+				a.noticeError("请选择允许目录中的普通文件")
 				return
 			}
 			_, ok := b.worker.QueueUpload(local, path.Join(dir, filepath.Base(local)), false, sftpclient.ExistingFail)
@@ -135,7 +135,7 @@ func (a *workspace) mcpFiles(name string) (any, int, string) {
 		}
 		a.filePicker(a.tr("选择下载目录")+" · "+b.profile.Name+" · "+item.Name, a.tr("下载"), base, false, func(local string) {
 			if !allowed(local) {
-				a.notice("请选择允许的本地目录")
+				a.noticeError("请选择允许的本地目录")
 				return
 			}
 			_, ok := b.worker.QueueDownload(path.Join(dir, item.Name), filepath.Join(local, dest), false, sftpclient.ExistingFail)

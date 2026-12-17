@@ -154,8 +154,14 @@ func (s *Settings) changeHostGroup(notes *noteLibrary, old, dest string, remove 
 
 func persistHostGroup(old, dest string, remove bool) (Settings, error) {
 	if old == "" && !remove {
-		return updateHosts(func(s *Settings) error { return s.changeHostGroup(nil, "", dest, false) })
+		return updateSettings(func(s *Settings) error { return s.changeHostGroup(nil, "", dest, false) })
 	}
+	return updateSettingsWithNotes(func(s *Settings, notes *noteLibrary) error {
+		return s.changeHostGroup(notes, old, dest, remove)
+	})
+}
+
+func updateSettingsWithNotes(change func(*Settings, *noteLibrary) error) (Settings, error) {
 	dir, err := dataDirectory()
 	if err != nil {
 		return Settings{}, err
@@ -176,7 +182,7 @@ func persistHostGroup(old, dest string, remove bool) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
-	if err = s.changeHostGroup(&notes, old, dest, remove); err != nil {
+	if err = change(&s, &notes); err != nil {
 		return s, err
 	}
 	// Commit paths and note associations together; a restart can replay the journal.

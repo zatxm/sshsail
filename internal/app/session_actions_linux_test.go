@@ -684,3 +684,26 @@ func TestHostFileKeysSharedAcrossProfiles(t *testing.T) {
 		t.Fatal(auth.IdentityFiles, err)
 	}
 }
+
+func TestAssistantScriptLocalExit(t *testing.T) {
+	a, _ := assistantScriptFixture(t)
+	target, _ := a.aiTarget.term.scriptTarget()
+	panel := a.buildScriptPanel("private-script", target)
+	d := assistantDispatch{job: newOperationReceipt()}
+	panel.receipt = d.job
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	panel.run.cancel = cancel
+	ch, err := target.open(ctx, "printf private-output; exit 7", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.close()
+	err = ch.read(func(data []byte) bool { panel.run.grid.Write(data); return true })
+	a.completeScript(panel, err, false, false)
+	checkAssistantReceipt(t, d, "退出码 7", true)
+	text, err := a.runAssistantAction(assistantCall{name: "script_status"})
+	if err != nil || !strings.Contains(text, `"ExitCode":7`) || strings.Contains(text, "private") {
+		t.Fatal(text, err)
+	}
+}

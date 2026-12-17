@@ -202,6 +202,7 @@ func (w *Worker) dispatchLocked() {
 
 func (w *Worker) runCopy(job *transferRecord, gen uint64) {
 	r := w.execute(job.request, gen)
+	r.QueueOrder = job.snapshot.QueueOrder
 	w.mu.Lock()
 	job.active = false
 	job.snapshot.FilesDone, job.snapshot.BytesDone, job.snapshot.Resumed = r.Files, r.Bytes, r.Resumed
@@ -291,10 +292,26 @@ func (w *Worker) Transfers(dst []TransferSnapshot) []TransferSnapshot {
 	return dst
 }
 
+// Transfer returns one attempt without copying the queue.
+func (w *Worker) Transfer(id uint64) (TransferSnapshot, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if j := w.byID[id]; j != nil {
+		return j.snapshot, true
+	}
+	return TransferSnapshot{}, false
+}
+
 func (w *Worker) Retry(id uint64, policy ExistingPolicy) bool {
+	return w.RetryAttempt(id, 0, policy)
+}
+
+// A retry reuses its transfer ID. A nonzero order binds a dialog to the
+// exact failed attempt the user saw, even if another attempt has failed since.
+func (w *Worker) RetryAttempt(id, order uint64, policy ExistingPolicy) bool {
 	w.mu.Lock()
 	j := w.byID[id]
-	if j == nil || j.active || !j.snapshot.Retryable || w.closedLocked() {
+	if j == nil || j.active || !j.snapshot.Retryable || w.closedLocked() || order != 0 && order != j.snapshot.QueueOrder {
 		w.mu.Unlock()
 		return false
 	}

@@ -29,7 +29,10 @@ import (
 )
 
 func (b *browser) bookmarkKey() string {
-	return fmt.Sprintf("ssh://%s@%s:%d/%s", b.profile.User, b.profile.Address, b.profile.Port, b.profile.Name)
+	return b.profile.bookmarkKey()
+}
+func (p Profile) bookmarkKey() string {
+	return fmt.Sprintf("ssh://%s@%s:%d/%s", p.User, p.Address, p.Port, p.Name)
 }
 func (b *browser) renderCrumbs() {
 	a := b.app
@@ -139,7 +142,7 @@ func (b *browser) create(kind string) {
 	if kind == "link" {
 		name := ui.TextInput("").FloatingLabel(a.tr("链接名称"))
 		target := ui.TextInput("").FloatingLabel(a.tr("目标路径"))
-		msg := ui.Text("")
+		msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 		a.showDialog(ui.Dialog(a.tr("新建符号链接"), ui.Column(name, target, msg).FillWidth(), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("创建"), func() {
 			if !validLeaf(name.Text()) || target.Text() == "" {
 				msg.SetText(a.tr("请输入有效名称和目标路径"))
@@ -178,11 +181,11 @@ func (b *browser) create(kind string) {
 func (b *browser) locateTerminal() {
 	t := b.owner
 	if t == nil || b.dir == "" || !b.visible() || t != b.app.active || !t.term.canSendSnippet() || t.term.editingLine {
-		b.message(b.app.tr("请在对应SSH终端的空闲提示符下操作"))
+		b.messageError(b.app.tr("请在对应SSH终端的空闲提示符下操作"))
 		return
 	}
 	if strings.IndexFunc(b.dir, unicode.IsControl) >= 0 {
-		b.message(b.app.tr("无效的远程目录"))
+		b.messageError(b.app.tr("无效的远程目录"))
 		return
 	}
 	if !t.term.screen.AtPrompt() {
@@ -191,21 +194,24 @@ func (b *browser) locateTerminal() {
 		line := strings.TrimSpace(string(prefix))
 		last, _ := utf8.DecodeLastRuneInString(line)
 		if !ok || line == "" || strings.TrimSpace(t.term.screen.RowText(cursor.Y)) != line || !strings.ContainsRune("$#%❯➜", last) {
-			b.message(b.app.tr("请在对应SSH终端的空闲提示符下操作"))
+			b.messageError(b.app.tr("请在对应SSH终端的空闲提示符下操作"))
 			return
 		}
 	}
 	q, err := scpclient.Quote(b.dir)
 	if err != nil {
-		b.message(err.Error())
+		b.messageError(err.Error())
 		return
 	}
 	t.term.send([]byte("command cd -- " + q + "\r"))
 	b.keyboard = false
 }
 
-func (b *browser) upload(folder bool) {
+func (b *browser) upload(folder bool) { b.pickUpload(folder, nil, nil) }
+
+func (b *browser) pickUpload(folder bool, valid func() bool, watch *chatTransfer) {
 	if b.dir == "" {
+		watch.reject(errChatDirectoryChanged.Error())
 		return
 	}
 	dir := b.dir
@@ -216,42 +222,58 @@ func (b *browser) upload(folder bool) {
 		opts = append(opts, zenity.Directory())
 	}
 	home, _ := os.UserHomeDir()
-	b.app.filePicker(b.app.tr(title), b.app.tr("上传"), home, false, func(local string) {
-		if !b.visible() {
+	title = b.app.tr(title)
+	if valid != nil {
+		title += " · " + b.profile.Name + " · " + dir
+	}
+	b.app.pickFile(title, b.app.tr("上传"), home, false, func(local string) {
+		if !b.visible() || !watch.valid() || valid != nil && (!valid() || b.dir != dir) {
+			watch.reject(errChatDirectoryChanged.Error())
 			return
 		}
-		_, ok := b.worker.QueueUpload(local, path.Join(dir, filepath.Base(local)), folder, sftpclient.ExistingFail)
+		id, ok := b.worker.QueueUpload(local, path.Join(dir, filepath.Base(local)), folder, sftpclient.ExistingFail)
 		b.queued(ok)
+		watch.started(id, ok, sftpclient.ExistingFail)
 		if ok {
 			b.message(b.app.tr("已加入传输队列"))
 		}
-	}, opts...)
+	}, watch.reject, opts...)
 }
 func (b *browser) download() {
-	sel := b.selection()
+	b.pickDownload(b.selection(), nil, nil)
+}
+
+func (b *browser) pickDownload(sel []sftpclient.Entry, valid func() bool, watch *chatTransfer) {
 	if len(sel) == 0 {
 		return
 	}
 	dir := b.dir
 	home, _ := os.UserHomeDir()
-	b.app.filePicker(b.app.tr("选择下载目录"), b.app.tr("下载"), home, false, func(local string) {
-		if !b.visible() {
+	title := b.app.tr("选择下载目录")
+	if valid != nil {
+		title += " · " + b.profile.Name + " · " + path.Join(dir, sel[0].Name)
+	}
+	b.app.pickFile(title, b.app.tr("下载"), home, false, func(local string) {
+		if !b.visible() || !watch.valid() || valid != nil && !valid() {
+			watch.reject(errChatDirectoryChanged.Error())
 			return
 		}
 		for _, e := range sel {
 			base := sftpclient.SafeLocalName(e.Name)
 			if !filepath.IsLocal(base) || filepath.Base(base) != base {
-				b.message(b.app.tr("请输入有效名称"))
+				watch.reject("请输入有效名称")
+				b.messageError(b.app.tr("请输入有效名称"))
 				return
 			}
-			_, ok := b.worker.QueueDownload(path.Join(dir, e.Name), filepath.Join(local, base), e.IsDir(), sftpclient.ExistingFail)
+			id, ok := b.worker.QueueDownload(path.Join(dir, e.Name), filepath.Join(local, base), e.IsDir(), sftpclient.ExistingFail)
+			watch.started(id, ok, sftpclient.ExistingFail)
 			if !ok {
 				b.queued(false)
 				return
 			}
 		}
 		b.message(b.app.tr("已加入传输队列"))
-	}, zenity.Directory())
+	}, watch.reject, zenity.Directory())
 }
 
 func (b *browser) menuItems() []ui.MenuItem {
@@ -360,11 +382,11 @@ func (b *browser) editText(r sftpclient.Result) {
 	save := ui.PrimaryButton(a.tr("保存"), nil).Disabled(b.scp || b.profile.Protocol == "FTP")
 	save.OnClick(func() {
 		if b.savingPath != "" {
-			status.SetText(a.tr("正在保存…"))
+			status.Muted().SetText(a.tr("正在保存…"))
 			return
 		}
 		if !b.worker.SaveText(r.Path, editor.Text(), doc.Revision, doc.UTF8BOM) {
-			status.SetText(a.tr("操作队列已满"))
+			status.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr("操作队列已满"))
 			return
 		}
 		save.Busy(true).Disabled(true)
@@ -376,7 +398,7 @@ func (b *browser) editText(r sftpclient.Result) {
 			}
 			if err != nil {
 				save.Busy(false).Disabled(false)
-				status.SetText(err.Error())
+				status.TextColor(a.cfg.colorTheme().Danger).SetText(err.Error())
 				return
 			}
 			a.doc.CloseDialog()
@@ -387,15 +409,35 @@ func (b *browser) editText(r sftpclient.Result) {
 }
 
 func (b *browser) retryDialog(id uint64, dest string, resumed func()) {
+	b.retryOptions(ui.Text(dest).TextColor(b.app.cfg.colorTheme().Danger).Clip().Tooltip(dest), func() (uint64, uint64) { return id, 0 }, resumed, nil)
+}
+
+func (b *browser) retryOptions(detail *ui.Element, selected func() (uint64, uint64), resumed func(), watch *chatTransfer) {
 	a := b.app
+	confirmed := false
 	retry := func(policy sftpclient.ExistingPolicy) {
+		confirmed = true
+		id, order := selected()
 		a.doc.CloseDialog()
-		b.queued(b.worker.Retry(id, policy))
+		if id == 0 || !watch.valid() || !b.worker.RetryAttempt(id, order, policy) {
+			if watch != nil {
+				watch.reject("无法重试，请检查会话和传输队列")
+			} else {
+				a.noticeError("无法重试，请检查会话和传输队列")
+			}
+			return
+		}
+		watch.started(id, true, policy)
+		b.refreshUploadStatus()
 		if resumed != nil {
 			resumed()
 		}
 	}
-	a.showDialog(ui.Dialog(a.tr("传输冲突或重试"), ui.Text(dest).Clip().Tooltip(dest), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.Button(a.tr("跳过已有文件"), func() { retry(sftpclient.ExistingSkip) }), ui.Button(a.tr("续传"), func() { retry(sftpclient.ExistingResume) }), ui.Button(a.tr("替换"), func() { retry(sftpclient.ExistingReplace) })).Width(520), nil)
+	a.showDialog(ui.Dialog(a.tr("传输冲突或重试"), detail, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.Button(a.tr("跳过已有文件"), func() { retry(sftpclient.ExistingSkip) }), ui.Button(a.tr("续传"), func() { retry(sftpclient.ExistingResume) }), ui.Button(a.tr("替换"), func() { retry(sftpclient.ExistingReplace) })).Width(520), func() {
+		if !confirmed {
+			watch.reject("已取消重试")
+		}
+	})
 }
 
 func (b *browser) refreshUploadStatus() {
@@ -451,6 +493,9 @@ func (b *browser) transfers() {
 			state := a.tr(names[t.State])
 			running := t.State == sftpclient.TransferRunning || t.State == sftpclient.TransferQueued
 			label := ui.Text(path.Base(filepath.ToSlash(t.Source)) + " · " + state).Grow(1).Clip().Tooltip(t.Source + " → " + t.Destination + " " + t.Error)
+			if t.State == sftpclient.TransferFailed || t.State == sftpclient.TransferInterrupted {
+				label.TextColor(a.cfg.colorTheme().Danger)
+			}
 			button := func(id, title string, action func()) *ui.Element {
 				return iconButton(id, a.tr(title), func() {
 					action()
@@ -520,7 +565,7 @@ func (b *browser) previewImage(r sftpclient.Result) {
 				return
 			}
 			if err != nil {
-				b.message(b.app.tr(err.Error()))
+				b.messageError(b.app.tr(err.Error()))
 				return
 			}
 			w, h := float32(cfg.Width), float32(cfg.Height)
@@ -544,7 +589,7 @@ func (b *browser) pasteFiles() {
 	if src.profile == b.profile {
 		for _, p := range src.paths {
 			if b.dir == src.dir || b.dir == p || strings.HasPrefix(b.dir, p+"/") {
-				b.message(b.app.tr("请选择其他目标目录"))
+				b.messageError(b.app.tr("请选择其他目标目录"))
 				return
 			}
 		}
@@ -567,7 +612,7 @@ func (b *browser) changeOwner(paths []string) {
 	a := b.app
 	owner := ui.TextInput("").FloatingLabel(a.tr("所有者"))
 	group := ui.TextInput("").FloatingLabel(a.tr("用户组"))
-	msg := ui.Text("")
+	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger)
 	a.showDialog(ui.Dialog(a.tr("更改所有者"), ui.Column(owner, group, msg).FillWidth(), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), func() {
 		o, g := strings.TrimSpace(owner.Text()), strings.TrimSpace(group.Text())
 		if o == "" || g == "" {

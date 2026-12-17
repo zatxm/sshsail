@@ -62,7 +62,7 @@ func (a *workspace) copyPrivateItem(b *ui.Element, load func() ([]byte, error)) 
 				b.Busy(false).Disabled(false)
 				defer clear(data)
 				if err != nil {
-					a.notice(err.Error())
+					a.noticeError(err.Error())
 					return
 				}
 				a.w.SetClipboard(string(data))
@@ -86,7 +86,7 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 	var more *ui.Element
 	associate := func() {
 		if err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 			return
 		}
 		home, _ := os.UserHomeDir()
@@ -108,7 +108,7 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 				a.post(func() {
 					more.Busy(false).Disabled(false)
 					if err != nil {
-						a.notice(err.Error())
+						a.noticeError(err.Error())
 						return
 					}
 					a.reloadControlKeys()

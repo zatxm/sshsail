@@ -248,7 +248,7 @@ func (a *workspace) ensureMCP() {
 	}
 	m, err := a.startMCP(a.cfg.MCP.listenPort())
 	if err != nil {
-		a.notice(err.Error())
+		a.noticeError(err.Error())
 		return
 	}
 	a.mcp = m

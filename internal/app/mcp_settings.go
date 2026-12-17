@@ -156,12 +156,12 @@ func (a *workspace) mcpClientSettings(standalone *ui.Element) *ui.Element {
 		}
 		dir, err := dataDirectory()
 		if err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 			return
 		}
 		token, err := mcpToken(dir, false)
 		if err != nil {
-			a.notice(err.Error())
+			a.noticeError(err.Error())
 			return
 		}
 		value, err := config(token)

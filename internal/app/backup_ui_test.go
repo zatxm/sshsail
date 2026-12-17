@@ -25,7 +25,7 @@ func TestSyncConflictShownInlineWithoutToast(t *testing.T) {
 		{"auto", "en", "Sync failed: Sync conflict · note/review-page"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			a := &workspace{w: &fego.Window{}, syncStatus: tc.want}
+			a := &workspace{w: &fego.Window{}, syncStatus: tc.want, syncFailed: true}
 			a.cfg.Language = tc.language
 			a.build()
 			a.backupPage()
@@ -34,12 +34,12 @@ func TestSyncConflictShownInlineWithoutToast(t *testing.T) {
 			defer view.Close()
 			view.Event(fego.Event{Kind: fego.Paint})
 			want := h.Snapshot()
-			a.syncStatus = ""
+			a.syncStatus, a.syncFailed = "", false
 			a.refreshBackupPage()
 			a.backupProblem(tc.mode, "merge", syncPrefs{Kind: "GitHub Gist"}, errors.New("同步冲突 · note/review-page"))
 			a.refreshBackupPage()
 			view.Event(fego.Event{Kind: fego.Paint})
-			if a.syncStatus != tc.want || h.node(tc.want).Bounds.Empty() || a.currentDialog() != nil {
+			if !a.syncFailed || a.syncStatus != tc.want || h.node(tc.want).Bounds.Empty() || a.currentDialog() != nil {
 				t.Fatalf("missing inline conflict reason: %q", a.syncStatus)
 			}
 			if !bytes.Equal(want.Pix, h.Snapshot().Pix) {

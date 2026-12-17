@@ -63,7 +63,7 @@ func (a *workspace) prepareScriptFolder(panel *scriptRunPanel, script, command, 
 		go func() {
 			files, bytes, err := inspectScriptFolder(ctx, folder, remote)
 			a.post(func() {
-				if a.scriptPanel != panel {
+				if a.scriptPanel != panel || run.done {
 					return
 				}
 				interrupted := ctx.Err() != nil

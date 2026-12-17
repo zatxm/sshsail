@@ -69,24 +69,35 @@ func (n *notesView) newNotebookPage(folder string, session *tab) string {
 		}
 	}
 	if !n.change(func(l *noteLibrary) error {
-		book := folderParent(folder)
-		for _, f := range []string{book, folder} {
-			if !l.folderExists(f) {
-				l.Folders = append(l.Folders, f)
-			}
-		}
-		for _, other := range l.Notes {
-			if other.Folder == note.Folder {
-				note.Order = max(note.Order, other.Order+1)
-			}
-		}
-		l.Notes = append(l.Notes, note)
+		l.addNotebookPage(note)
 		return nil
 	}) {
 		return ""
 	}
 	n.revealFolder(folder)
 	return note.ID
+}
+
+func (l *noteLibrary) addNotebookPage(note libraryNote) {
+	folder := note.Folder
+	book := folderParent(folder)
+	for _, f := range []string{book, folder} {
+		if !l.folderExists(f) {
+			l.Folders = append(l.Folders, f)
+		}
+	}
+	note.Order = max(note.Order, l.nextNotebookOrder(folder))
+	l.Notes = append(l.Notes, note)
+}
+
+func (l *noteLibrary) nextNotebookOrder(folder string) int {
+	order := 0
+	for _, other := range l.Notes {
+		if other.Folder == folder {
+			order = max(order, other.Order+1)
+		}
+	}
+	return order
 }
 
 func (n *notesView) openNotebook(id string) {
@@ -191,7 +202,7 @@ func (n *notesView) chooseNotebookPage(id string) {
 	window.section, window.book = n.base.Folder, folderParent(n.base.Folder)
 	canvas, err := n.newCanvas(id, false)
 	if err != nil {
-		n.message(a.tr(err.Error()))
+		n.messageError(a.tr(err.Error()))
 		window.page.Children()
 		n.renderNotebookSidebar()
 		return
@@ -455,7 +466,7 @@ func (n *notesView) openCompactCanvas(note libraryNote) {
 	}
 	c, err := n.newCanvas(note.ID, true)
 	if err != nil {
-		n.message(a.tr(err.Error()))
+		n.messageError(a.tr(err.Error()))
 		return
 	}
 	if n.compact != nil {
