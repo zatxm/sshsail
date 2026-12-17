@@ -26,7 +26,11 @@ func (a *workspace) savePreferences(s Settings) bool {
 
 func (a *workspace) applyPreferences(s Settings) {
 	modelsChanged := !reflect.DeepEqual(a.cfg.Providers, s.Providers)
-	resetEmptyChat := a.cfg.defaultAIProvider() != s.defaultAIProvider() && len(a.aiChat) == 0 && a.chatID == "" && a.aiDraft == "" && len(a.aiImages) == 0 && a.aiCancel == nil
+	resetEmptyChat := a.cfg.defaultAIProvider() != s.defaultAIProvider() && len(a.aiChat) == 0 && a.chatID == "" && a.aiDraft == "" && len(a.aiImages) == 0 && len(a.aiReferences) == 0 && a.aiCancel == nil
+	permissionChanged := a.cfg.AI.permission() != s.AI.permission()
+	if permissionChanged {
+		a.aiPermission = nil
+	}
 	saveModeChanged := a.cfg.AI.savesChats() != s.AI.savesChats()
 	oldDisplay := a.cfg.Terminal
 	oldDisplay.Completion = s.Terminal.Completion
@@ -51,6 +55,7 @@ func (a *workspace) applyPreferences(s Settings) {
 	}
 	if resetEmptyChat {
 		a.aiProviderID, a.aiModel = "", ""
+		a.aiEffort = nil
 	}
 	if a.aiNav != nil && (modelsChanged || resetEmptyChat) {
 		a.updateAssistantEntries()
@@ -66,7 +71,7 @@ func (a *workspace) applyPreferences(s Settings) {
 			}
 		}
 	}
-	if saveModeChanged && a.aiPaneContext != nil {
+	if (saveModeChanged || permissionChanged) && a.aiPaneContext != nil {
 		a.aiPaneContext()
 	}
 	if displayChanged && a.doc != nil {
@@ -207,9 +212,6 @@ func (a *workspace) showSettingsPage(id string, content *ui.Element) {
 	p := a.preferences
 	p.pairLayouts = nil
 	p.refreshUpdate = nil
-	if id == "settings" {
-		p.parents = nil
-	}
 	p.page = id
 	p.resume = func() { a.showPage(id, content) }
 	switch id {
@@ -353,11 +355,13 @@ func (a *workspace) displayBackendRow() *ui.Element {
 	return settingsRow("window", label, display)
 }
 
+func (a *workspace) settingsLink(icon, key string, open func()) *ui.Element {
+	title := a.tr(key)
+	return settingsRow(icon, title, glyph("right")).Label(title).OnClick(open)
+}
+
 func (a *workspace) settings() {
-	link := func(icon, key string, open func()) *ui.Element {
-		title := a.tr(key)
-		return settingsRow(icon, title, glyph("right")).Label(title).OnClick(open)
-	}
+	link := a.settingsLink
 	about := a.tr("关于")
 	recordings := a.tr("查看录制")
 	recordingRow := settingsRow("playback", recordings, glyph("right")).Label(recordings)
@@ -370,8 +374,7 @@ func (a *workspace) settings() {
 		settingsRow("info", about, ui.Text(version).Muted(), glyph("right")).Label(about).OnClick(a.about))
 	tools := settingsGroup(a.tr("工具"),
 		recordingRow.OnClick(func() { a.openRecording(recordingRow) }),
-		link("ai", "AI", a.aiSettings),
-		link("mcp", "MCP", a.mcpPage))
+		link("ai", "AI", a.aiSettings))
 	a.showSettingsPage("settings", settingsSurface(application, tools))
 }
 
@@ -384,7 +387,7 @@ func (a *workspace) about() {
 	if build, ok := debug.ReadBuildInfo(); ok {
 		for _, dep := range build.Deps {
 			if dep.Path == "github.com/zatxm/fego/v26" {
-				fegoVersion = dep.Version
+				fegoVersion = strings.TrimPrefix(dep.Version, "v")
 				break
 			}
 		}
@@ -443,29 +446,16 @@ func (a *workspace) settingsResetButton(id string) *ui.Element {
 	return iconButton("reset", a.tr("恢复默认"), reset)
 }
 
-// Only explicit navigation adds a parent. Refreshing a page or reselecting
-// the settings tab must leave its return path intact.
-func (a *workspace) settingsChild(parent, open func()) func() {
-	return func() {
-		p := a.preferences
-		page := p.page
-		open()
-		if p.page != page {
-			p.parents = append(p.parents, parent)
-		}
-	}
-}
-
+// A direct link from chat and a click in Settings share the same parent.
 func (a *workspace) previousSettingsPage() {
-	p := a.preferences
-	if n := len(p.parents); n > 0 {
-		parent := p.parents[n-1]
-		p.parents[n-1] = nil
-		p.parents = p.parents[:n-1]
-		parent()
-		return
+	switch a.page {
+	case "mcp-activity":
+		a.mcpPage()
+	case "mcp", "ai-models", "assistant-saved":
+		a.aiSettings()
+	default:
+		a.settings()
 	}
-	a.settings()
 }
 
 func (a *workspace) settingsBackIcon() *ui.Element {

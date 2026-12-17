@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"image"
 	"os"
 	"runtime"
@@ -38,7 +39,6 @@ type settingsTab struct {
 	page        string
 	resume      func()
 	pairLayouts []func()
-	parents     []func()
 
 	refreshUpdate func()
 }
@@ -76,8 +76,8 @@ type workspace struct {
 	aiModel, chatID                                string
 	chatWriteDone                                  <-chan struct{}
 	aiNav, aiOpenAction, aiPane, aiRow             *ui.Element
-	aiHistory                                      *chatHistoryPopup
-	aiHistorySlot                                  *ui.Element
+	aiPopup                                        *chatPopup
+	aiPopupSlot                                    *ui.Element
 	completionLayer, completionCard                *ui.Element
 	completionOwner                                *terminalTab
 	completionBounds                               ui.Rect
@@ -86,12 +86,15 @@ type workspace struct {
 	completionToggleHeld                           string
 	aiPaneOpen, aiPaneDrag                         bool
 	aiPanePage                                     string
+	aiQuestions                                    []chatBubble
 	aiPaneContext                                  func()
 	aiDraft                                        string
 	aiImages                                       []chatImage
-	aiAgent                                        bool
+	aiGeneralChat                                  bool
 	aiTarget                                       *tab
-	aiRisk                                         *int
+	aiReferences                                   []chatReference
+	aiPermission                                   *int
+	aiEffort                                       *string
 	journal                                        *visitWriter
 	aiProviderID                                   string
 	aiProviderPage                                 int
@@ -187,19 +190,24 @@ type workspace struct {
 	ctx                                            context.Context
 }
 
+func (a *workspace) restartApplication() error {
+	if a.notes != nil && !a.notes.flush() {
+		return errors.New("重启应用失败")
+	}
+	path, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if a.currentDialog() != nil {
+		a.doc.CloseDialog()
+	}
+	a.saveWindowState()
+	return a.beginRestart(path)
+}
+
 func (a *workspace) confirmRestart() {
 	restart := func() {
-		if a.notes != nil && !a.notes.flush() {
-			return
-		}
-		path, err := os.Executable()
-		if err != nil {
-			a.notice(err.Error())
-			return
-		}
-		a.doc.CloseDialog()
-		a.saveWindowState()
-		if err := a.beginRestart(path); err != nil {
+		if err := a.restartApplication(); err != nil {
 			a.notice(err.Error())
 		}
 	}
@@ -329,7 +337,7 @@ func (a *workspace) Event(e fego.Event) {
 			}
 		}
 	}
-	if a.aiHistory != nil && a.chatHistoryEvent(e) {
+	if a.aiPopup != nil && a.chatPopupEvent(e) {
 		return
 	}
 	if e.Kind == fego.Focus {

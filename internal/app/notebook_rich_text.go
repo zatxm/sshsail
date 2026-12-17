@@ -55,7 +55,7 @@ func noteFormatColor(color uint32) ui.Color {
 }
 
 func (c *notebookCanvas) drawsTextFlow(w *notebookWidget) bool {
-	return w.formatted || w.lineSpacing != 0 || !w.code && c.page.Color != 0 ||
+	return w.code || w.formatted || w.lineSpacing != 0 || c.page.Color != 0 ||
 		(w.borderless || darkColor(c.n.a.cfg.colorTheme().Background)) && w.editor.ContainsFocus()
 }
 
@@ -66,12 +66,13 @@ func (c *notebookCanvas) styledTextSurface(w *notebookWidget, body *ui.Element, 
 			if w.plainLine && strings.TrimSpace(w.editor.Text()) == "" {
 				p.Rect(p.Bounds(), c.paperColor())
 			}
-			if !w.code {
-				w.previewHeight = 0
-			}
+			w.previewHeight = 0
 			w.flow.runs, w.flow.lines, w.flow.x, w.flow.images = nil, nil, nil, nil
 			w.flow.italic = false
 			return
+		}
+		if w.code {
+			p.UseMonospace()
 		}
 		f := &w.flow
 		r := p.Bounds()
@@ -86,15 +87,15 @@ func (c *notebookCanvas) styledTextSurface(w *notebookWidget, body *ui.Element, 
 			w.italicBounds = ui.Rect{}
 		}
 		w.previewHeight = f.height + 20
-		fill := background
-		if !w.code {
-			fill = c.paperColor()
+		if w.code {
+			f.paintCodeGutter(p, r, base, background, c.paperColor())
+		} else {
+			inset, radius := float32(1), float32(notebookBlockRadius-1)
+			if w.borderless {
+				inset, radius = 0, 0
+			}
+			p.RoundRect(ui.Rect{X: leading + inset, Y: inset, W: max(0, r.W-leading-2*inset), H: max(0, r.H-2*inset)}, radius, c.paperColor())
 		}
-		inset, radius := float32(1), float32(notebookBlockRadius-1)
-		if w.borderless {
-			inset, radius = 0, 0
-		}
-		p.RoundRect(ui.Rect{X: leading + inset, Y: inset, W: max(0, r.W-leading-2*inset), H: max(0, r.H-2*inset)}, radius, fill)
 		if w.editor.Text() == "" && f.preedit == "" {
 			label := ""
 			switch block := c.block(w.id); {
@@ -213,6 +214,8 @@ func (c *notebookCanvas) layoutStyledText(p *ui.Painter, f *notebookFlowLayout, 
 		ink := noteBlockColor(b.Color)
 		if span.Color != 0 {
 			ink = noteFormatColor(span.Color)
+		} else if b.Kind == "code" {
+			ink = notebookCodeInk
 		}
 		_, textHeight := p.Measure("Ag", size*scale, bold)
 		textHeight = max(size+3, textHeight/scale+2)
@@ -220,7 +223,11 @@ func (c *notebookCanvas) layoutStyledText(p *ui.Painter, f *notebookFlowLayout, 
 		emit := func(end int) {
 			if end > start {
 				f.italic = f.italic || span.Italic
-				f.runs = append(f.runs, notebookTextRun{text: text[start:end], x: pieceX, w: x - pieceX,
+				piece := text[start:end]
+				if b.Kind == "code" {
+					piece = strings.ReplaceAll(piece, "\t", "    ")
+				}
+				f.runs = append(f.runs, notebookTextRun{text: piece, x: pieceX, w: x - pieceX,
 					size: size, height: textHeight, ink: ink, bold: bold, italic: span.Italic, underline: span.Underline,
 					strikethrough: span.Strikethrough})
 			}
@@ -284,6 +291,9 @@ func (c *notebookCanvas) layoutStyledText(p *ui.Painter, f *notebookFlowLayout, 
 				}
 			}
 			dx := advance(r, size, bold)
+			if b.Kind == "code" && r == '\t' {
+				dx = 4 * advance(' ', size, bold)
+			}
 			if x > indent && x+dx > width {
 				emit(i)
 				newLine(index)

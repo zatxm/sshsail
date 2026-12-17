@@ -256,7 +256,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		UpdateProxy: "socks5://localhost:1081",
 		Terminal:    terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
 		Shortcuts:   map[string]shortcutKey{"new": {Key: "j", Control: true}},
-		AI:          aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: 15},
+		AI:          aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: new(15)},
 		Providers: []aiProvider{
 			{ID: providerID, Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Model: "chat", Models: []string{"chat", "fast"}, KeyRef: keyRef, Proxy: "socks5://localhost:3066"},
 			{ID: cliID, Kind: "Codex CLI", Name: "CLI", Model: "default", CLIPath: `C:\Tools\codex.exe`},
@@ -590,7 +590,10 @@ func TestAssistantModelListStreamingAndDocument(t *testing.T) {
 	io.WriteString(entry, "<document><p><t>示例</t></p></document>")
 	w.Close()
 	f.Close()
-	body, _, e := readAttachment(file, 100)
+	if _, _, err := readAttachment(file, 100); err == nil {
+		t.Fatal("archive exceeded the attachment limit")
+	}
+	body, _, e := readAttachment(file, 1024)
 	if e != nil || strings.TrimSpace(body) != "示例" {
 		t.Fatal(body, e)
 	}

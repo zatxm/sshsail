@@ -22,7 +22,7 @@ func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
 	if theme := a.cfg.colorTheme(); darkColor(theme.Background) {
 		panel.Background(theme.Raised)
 	}
-	a.closeChatHistory()
+	a.closeChatPopup()
 	a.setNotebookCursor("")
 	if a.completionOwner != nil {
 		a.completionOwner.hideCompletion()

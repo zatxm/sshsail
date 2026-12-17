@@ -49,15 +49,15 @@ func (a *workspace) setAssistantPanel(page string, content *ui.Element) {
 		}
 		a.aiPaneContext = nil
 	}
-	a.closeChatHistory()
-	a.aiHistorySlot = ui.Box().Hidden(true)
-	layers := ui.Stack(ui.Row(rule(), content).Gap(0).Fill(), a.aiHistorySlot).AlignItems(ui.End).Fill()
+	a.closeChatPopup()
+	a.aiPopupSlot = ui.Box().Hidden(true)
+	layers := ui.Stack(ui.Row(rule(), content).Gap(0).Fill(), a.aiPopupSlot).AlignItems(ui.End).Fill()
 	a.aiPane.Children(layers).Hidden(a.scriptPaneOpen)
 	a.refreshRail()
 }
 
 func (a *workspace) closeAssistant() {
-	a.closeChatHistory()
+	a.closeChatPopup()
 	a.aiPaneOpen = false
 	a.aiPaneDrag = false
 	a.aiPane.Hidden(true)
@@ -72,7 +72,8 @@ func (a *workspace) closeAssistant() {
 func (a *workspace) releaseAssistantView() {
 	a.aiGeneration++
 	a.aiPaneContext = nil
-	a.aiHistorySlot = nil
+	a.aiPopupSlot = nil
+	a.aiQuestions = nil
 	a.aiPane.Children()
 }
 
@@ -97,12 +98,20 @@ func (a *workspace) layoutAssistant() {
 	}
 	if width := a.aiRow.Bounds().W; width > 0 {
 		want := min(float32(460), max(float32(286), width*.39))
-		if a.aiPane.Bounds().W != want {
+		// Wrapped labels measure their previous lines. On expansion, allow
+		// questions to use the new width without rebuilding replies or the composer.
+		current := a.aiPane.Bounds().W
+		if current < want {
+			for _, q := range a.aiQuestions {
+				q.reflow()
+			}
+		}
+		if current != want {
 			a.aiPane.Width(want)
 		}
 	}
-	if a.aiHistory != nil {
-		a.layoutChatHistory()
+	if a.aiPopup != nil {
+		a.layoutChatPopup()
 	}
 }
 
@@ -173,14 +182,18 @@ func (a *workspace) chatUpload(t *tab) {
 	}
 }
 
-func (a *workspace) chatContextDialog(edit *ui.Element) {
-	var labels, bodies []string
-	add := func(label, body string) { labels = append(labels, label); bodies = append(bodies, body) }
+func (a *workspace) chatContextDialog(edit *ui.Element, refresh func()) {
+	var labels []string
+	var refs []chatReference
+	add := func(label, tag, body string) {
+		labels = append(labels, label)
+		refs = append(refs, chatReference{tag, body})
+	}
 	if a.validChatTarget(a.aiTarget) {
-		add(a.tr("附加终端文本"), a.terminalExcerpt(a.aiTarget))
+		add(a.tr("附加终端文本"), "@terminal:"+a.chatTargetName(a.aiTarget), a.terminalExcerpt(a.aiTarget))
 	}
 	for _, s := range a.cfg.Snippets {
-		add(a.tr("指令集")+" · "+s.Name, s.Command)
+		add(a.tr("指令集")+" · "+s.Name, "@snippet:"+s.Name, s.Command)
 	}
 	var noteFile string
 	noteIDs := make(map[int]string)
@@ -190,13 +203,13 @@ func (a *workspace) chatContextDialog(edit *ui.Element) {
 			if v.Canvas {
 				noteIDs[len(labels)] = v.ID
 			}
-			add(a.tr("笔记")+" · "+n.displayTitle(v), v.Body)
+			add(a.tr("笔记")+" · "+n.displayTitle(v), "@note:"+n.displayTitle(v), v.Body)
 		}
 		a.releaseIdleNotes()
 	}
-	add(a.tr("命令草稿"), a.tr("只生成命令草稿并解释用途，交给用户自行检查。"))
+	add(a.tr("命令草稿"), "@"+a.tr("命令草稿"), a.tr("只生成命令草稿并解释用途，交给用户自行检查。"))
 	if a.validChatTarget(a.aiTarget) {
-		add(a.tr("解释终端输出"), a.tr("解释以下终端输出，并列出有依据的排查建议。")+"\n"+a.terminalExcerpt(a.aiTarget))
+		add(a.tr("解释终端输出"), "@"+a.tr("解释终端输出"), a.tr("解释以下终端输出，并列出有依据的排查建议。")+"\n"+a.terminalExcerpt(a.aiTarget))
 	}
 	pick := ui.Select(labels, 0).Label(a.tr("添加上下文")).FillWidth()
 	insert := func() {
@@ -204,20 +217,23 @@ func (a *workspace) chatContextDialog(edit *ui.Element) {
 		if i < 0 {
 			return
 		}
-		s := bodies[i]
+		ref := refs[i]
 		if id, ok := noteIDs[i]; ok {
 			page, err := readNotebookPage(noteFile, id)
 			if err != nil {
 				a.problem(err)
 				return
 			}
-			s = page.text()
+			ref.body = page.text()
 		}
 		if !a.cfg.AI.ShowSecrets {
-			s = redactSensitive(s)
+			ref.body = redactSensitive(ref.body)
 		}
 		a.doc.CloseDialog()
-		edit.SetText(strings.TrimSpace(strings.TrimSuffix(edit.Text(), "@") + "\n" + s))
+		a.aiDraft = strings.TrimSuffix(edit.Text(), "@")
+		edit.SetText(a.aiDraft)
+		a.aiReferences = append(a.aiReferences, ref)
+		refresh()
 	}
 	a.showDialog(ui.Dialog(a.tr("添加上下文"), pick, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("添加"), insert)).Width(400), nil)
 }

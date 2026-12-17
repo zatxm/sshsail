@@ -171,7 +171,7 @@ func (a *workspace) blockWorkspace() {
 	a.syncMonitor()
 	a.setNotebookCursor("")
 	a.dismissNotice()
-	a.closeChatHistory()
+	a.closeChatPopup()
 	if a.active != nil && a.active.term != nil {
 		a.active.term.endSelectionDrag()
 	}

@@ -19,8 +19,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/zatxm/fego/v26/ui"
 )
 
 type chatImage struct{ Name, MIME, Base64 string }
@@ -65,6 +63,9 @@ func readAttachment(file string, limit int) (string, *chatImage, error) {
 	if !st.Mode().IsRegular() || st.Size() > 32<<20 {
 		return "", nil, errors.New("附件过大或格式不支持")
 	}
+	if st.Size() > int64(limit) {
+		return "", nil, errors.New("附件超过大小上限")
+	}
 	ext := strings.ToLower(filepath.Ext(file))
 	if slices.Contains([]string{".docx", ".pptx", ".xlsx", ".odt", ".ods", ".odp"}, ext) {
 		z, e := zip.NewReader(f, st.Size())
@@ -105,15 +106,13 @@ func readAttachment(file string, limit int) (string, *chatImage, error) {
 			if e = jpeg.Encode(&enc, dst, &jpeg.Options{Quality: 82}); e != nil {
 				return "", nil, e
 			}
-			if enc.Len() > 3584<<10 {
+			if enc.Len() > min(limit, 3584<<10) {
 				return "", nil, errors.New("附件超过大小上限")
 			}
 			return "", &chatImage{filepath.Base(file), "image/jpeg", base64.StdEncoding.EncodeToString(enc.Bytes())}, nil
 		}
 	}
-	if img {
-		limit = 5 << 20
-	}
+
 	b, e := io.ReadAll(io.LimitReader(f, int64(limit+1)))
 	if e != nil {
 		return "", nil, e
@@ -234,7 +233,7 @@ func officeText(z *zip.Reader, ext string, limit int) (string, error) {
 	}
 	return out.String(), nil
 }
-func (a *workspace) attachChatFile(edit *ui.Element, feedback func(string), loading func(bool), images *[]chatImage, refresh func()) {
+func (a *workspace) attachChatFile(feedback func(string), loading func(bool), images *[]chatImage, refresh func()) {
 	a.chooseFile(a.tr("添加附件"), a.tr("打开"), "", func(file string) {
 		loading(true)
 		limit := a.cfg.AI.attachmentLimit() << 20
@@ -265,7 +264,8 @@ func (a *workspace) attachChatFile(edit *ui.Element, feedback func(string), load
 				if !a.cfg.AI.ShowSecrets {
 					body = redactSensitive(body)
 				}
-				edit.SetText(strings.TrimSpace(edit.Text() + "\n\n" + filepath.Base(file) + "\n" + body))
+				a.aiReferences = append(a.aiReferences, chatReference{"@file:" + filepath.Base(file), body})
+				refresh()
 			})
 		}()
 	})
@@ -282,7 +282,7 @@ func (a *workspace) persistConversation(finished func(error)) {
 		title = turns[0].Images[0].Name
 	}
 	runes := []rune(title)
-	snapshot := savedChat{ID: a.chatID, Title: string(runes[:min(40, len(runes))]), Provider: a.aiProviderID, Model: a.aiModel, Updated: time.Now().UTC(), Turns: turns}
+	snapshot := savedChat{ID: a.chatID, GeneralChat: a.aiGeneralChat, Title: string(runes[:min(40, len(runes))]), Provider: a.aiProviderID, Model: a.aiModel, Updated: time.Now().UTC(), Turns: turns}
 	previous, done := a.chatWriteDone, make(chan struct{})
 	a.chatWriteDone = done
 	go func() {

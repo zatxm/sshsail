@@ -342,13 +342,30 @@ func TestAIProviderListDefaultsPagingAndSteps(t *testing.T) {
 	if h.node("暂无记录").ID == 0 || h.node("Pagination").ID != 0 {
 		t.Fatal("empty provider list")
 	}
-	steps := find("最大步数", "input")
-	if steps.Value != "30" || find("高", "button").Bounds.Max.X-find("低", "button").Bounds.Min.X+2 != steps.Bounds.Dx() || find("终端上下文行数", "button").Bounds.Dx() != steps.Bounds.Dx() {
-		t.Fatalf("step or control geometry: %v, low %v, high %v, select %v", steps, find("低", "button").Bounds, find("高", "button").Bounds, find("终端上下文行数", "button").Bounds)
+	steps := find("工具调用上限", "input")
+	if steps.Value != "30" || find("权限", "button").Bounds.Dx() != steps.Bounds.Dx() || find("终端上下文行数", "button").Bounds.Dx() != steps.Bounds.Dx() {
+		t.Fatalf("step or control geometry: %v, permission %v, select %v", steps, find("权限", "button").Bounds, find("终端上下文行数", "button").Bounds)
 	}
-	act("最大步数", steps.Role, "setValue", "42")
-	act("最大步数", steps.Role, "setValue", "501")
-	if a.cfg.AI.MaxSteps != 42 || h.node("请输入1到500的整数").ID == 0 {
+	for _, n := range []int{0, 1000} {
+		act("工具调用上限", steps.Role, "setValue", fmt.Sprint(n))
+		if a.cfg.AI.stepLimit() != n {
+			t.Fatal("valid tool limit rejected", n)
+		}
+	}
+	if got := find("附件大小上限（MiB）", "button").Value; got != "2" {
+		t.Fatal("initial attachment size", got)
+	}
+	act("附件大小上限（MiB）", "button", "select", "4")
+	if a.cfg.AI.attachmentLimit() != 10 {
+		t.Fatal("10 MiB limit not saved")
+	}
+	act("权限", "button", "select", "1")
+	if a.cfg.AI.permission() != autoReview {
+		t.Fatal("permission not saved")
+	}
+	act("工具调用上限", steps.Role, "setValue", "42")
+	act("工具调用上限", steps.Role, "setValue", "1001")
+	if a.cfg.AI.stepLimit() != 42 || h.node("请输入0到1000的整数").ID == 0 {
 		t.Fatal("step validation")
 	}
 	for i := 1; i <= 9; i++ {
@@ -448,7 +465,7 @@ func TestAIModelCatalogControls(t *testing.T) {
 	// The dialog heading has the same label as the select.
 	for _, n := range h.nodes {
 		if n.Label == "推理强度" && n.Role == "button" {
-			v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "select", Text: "2"})
+			v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "select", Text: "3"})
 			break
 		}
 	}
@@ -536,7 +553,7 @@ func TestClosingAssistantReleasesViewAndKeepsConversation(t *testing.T) {
 	a.build()
 	a.showChat()
 	a.closeAssistant()
-	if a.aiPaneOpen || a.aiPaneContext != nil || a.aiHistorySlot != nil || a.aiDraft != "draft" || len(a.aiChat) != 1 {
+	if a.aiPaneOpen || a.aiPaneContext != nil || a.aiPopupSlot != nil || a.aiDraft != "draft" || len(a.aiChat) != 1 {
 		t.Fatal("closing the panel kept the view or discarded conversation state")
 	}
 	a.assistant()
@@ -562,15 +579,15 @@ func TestChatHistoryAnchoredInPane(t *testing.T) {
 	frame()
 	button := h.node("聊天历史记录")
 	v.Event(fego.Event{Kind: fego.AccessAction, Action: "press", AccessID: button.ID})
-	defer a.closeChatHistory()
+	defer a.closeChatPopup()
 	for _, width := range []int{1280, 1036, 1500} {
 		h.Width = width
 		v.Event(fego.Event{Kind: fego.Resize})
 		frame()
-		if a.aiHistory == nil || a.doc.OverlayOpen() || a.currentDialog() != nil {
+		if a.aiPopup == nil || a.doc.OverlayOpen() || a.currentDialog() != nil {
 			t.Fatal("history must be an inline popup")
 		}
-		card, anchor := a.aiHistory.card.Bounds(), a.aiHistory.anchor.Bounds()
+		card, anchor := a.aiPopup.card.Bounds(), a.aiPopup.anchor.Bounds()
 		pane := a.aiPane.Bounds()
 		if card.Y != anchor.Y+anchor.H+4 || card.X+card.W != anchor.X+anchor.W || card.X < pane.X || card.W <= 0 || card.H <= 0 || card.Y+card.H > pane.Y+pane.H {
 			t.Fatalf("card %v anchor %v pane %v", card, anchor, pane)
@@ -579,7 +596,7 @@ func TestChatHistoryAnchoredInPane(t *testing.T) {
 			t.Fatal("missing search")
 		}
 	}
-	if !a.chatHistoryEvent(fego.Event{Kind: fego.KeyDown, Key: "Escape"}) || a.aiHistory != nil {
+	if !a.chatPopupEvent(fego.Event{Kind: fego.KeyDown, Key: "Escape"}) || a.aiPopup != nil {
 		t.Fatal("escape did not dismiss history")
 	}
 }
@@ -602,6 +619,45 @@ func TestReplyDetailsSurviveHistory(t *testing.T) {
 	v.Event(fego.Event{Kind: fego.Paint})
 	if h.node("Token用量 · 输入11 · 输出7 · 用时1.4秒").ID == 0 {
 		t.Fatalf("missing reply metadata")
+	}
+}
+
+func TestChatQuestionAlignment(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const short, file = "查看日志", "日志截图.png"
+	long := strings.Repeat("请查看最近的日志", 5)
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	a.cfg.Providers = []aiProvider{{ID: "demo", Kind: "OpenAI", Name: "Example", Models: []string{"example"}}}
+	a.aiChat = []chatTurn{
+		{Role: "user", Content: short},
+		{Role: "user", Content: long},
+		{Role: "user", Images: []chatImage{{Name: file}}},
+		{Role: "assistant", Content: "回复"},
+	}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1310, Height: 800, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	var heights []int
+	for _, width := range []int{1310, 730, 1310} {
+		h.Width = width
+		v.Event(fego.Event{Kind: fego.Resize})
+		for range 3 {
+			v.Event(fego.Event{Kind: fego.Paint})
+			a.layoutAssistant()
+		}
+		question, wrapped, reply := h.node(short).Bounds, h.node(long).Bounds, h.node("回复").Bounds
+		if question.Min.X < reply.Min.X+reply.Dx()/2 || question.Max.X != wrapped.Max.X || question.Max.X != h.node(file).Bounds.Max.X || question.Max.X >= width {
+			t.Fatal("questions must fit their contents and share a right inset", question, wrapped)
+		}
+		if wrapped.Dy() <= question.Dy() || wrapped.Min.X <= reply.Min.X || reply.Empty() {
+			t.Fatal("long questions must wrap and remain offset from replies", wrapped)
+		}
+		heights = append(heights, wrapped.Dy())
+	}
+	if heights[1] <= heights[0] || heights[2] != heights[0] {
+		t.Fatal("question did not reflow when resizing", heights)
 	}
 }
 
@@ -631,5 +687,141 @@ func TestChatMessagesCanBeSelectedAndCopied(t *testing.T) {
 		if got := h.Clipboard(); got != text {
 			t.Fatalf("copying %q produced %q", text, got)
 		}
+	}
+}
+
+func TestChatModesReferencesAndOptions(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	a.cfg.Providers = []aiProvider{{ID: "demo", Kind: "OpenAI", Name: "Example", Models: []string{"first", "second"}, Efforts: map[string]string{"first": "high", "second": "low"}}}
+	a.cfg.Snippets = []snippet{{Name: "检查", Command: "check status"}}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 740, Height: 640, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() {
+		for range 3 {
+			v.Event(fego.Event{Kind: fego.Paint})
+			a.layoutAssistant()
+		}
+	}
+	act := func(label, action, value string) {
+		t.Helper()
+		n := h.node(label)
+		if n.ID == 0 {
+			t.Fatal("missing control", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: action, Text: value})
+		frame()
+	}
+	frame()
+	if h.node("推理强度").ID != 0 || h.node("选择连接").ID == 0 || h.node("对话模式").Bounds.Max.Y > h.node("问题").Bounds.Min.Y {
+		t.Fatal("mode and connection should sit above the compact composer")
+	}
+	act("选择模型", "press", "")
+	if a.aiGeneralChat || h.node("推理强度").Value != "高" || h.node("本次对话权限").ID == 0 {
+		t.Fatalf("unexpected defaults: %+v", h.node("推理强度"))
+	}
+	a.closeChatPopup()
+	frame()
+	act("本次对话权限", "press", "")
+	if a.aiPopup == nil || a.aiPopup.card.Bounds().Y+a.aiPopup.card.Bounds().H > a.aiPopup.anchor.Bounds().Y {
+		t.Fatal("permissions must open above their anchor")
+	}
+	act("完全允许", "press", "")
+	if a.chatPermission() != allowAll || a.aiPopup != nil || a.cfg.AI.permission() != askEveryTime {
+		t.Fatal("per-chat override")
+	}
+	act("对话模式", "press", "")
+	v.Event(fego.Event{Kind: fego.KeyDown, Key: "ArrowDown"})
+	v.Event(fego.Event{Kind: fego.KeyDown, Key: "Enter"})
+	frame()
+	if !a.aiGeneralChat || h.node("本次对话权限").ID != 0 || h.node("选择连接").ID != 0 {
+		t.Fatal("app tools in general mode")
+	}
+	act("选择模型", "press", "")
+	act("推理强度", "select", "3")
+	if a.aiEffort == nil || *a.aiEffort != "medium" || a.cfg.Providers[0].Efforts["first"] != "high" {
+		t.Fatal("override changed stored model")
+	}
+	act("问题", "setValue", "解释@")
+	act("添加", "press", "")
+	if a.aiDraft != "解释" || h.node("@snippet:检查").ID == 0 || h.node("check status").ID != 0 {
+		t.Fatal("reference not shown as a label", a.aiDraft)
+	}
+	act("选择模型", "press", "")
+	act("模型", "select", "1")
+	act("选择模型", "press", "")
+	if a.aiEffort != nil || h.node("推理强度").Value != "低" || len(a.aiReferences) != 1 {
+		t.Fatal("model switch")
+	}
+	a.closeChatPopup()
+	frame()
+	act("移除附件", "press", "")
+	if len(a.aiReferences) != 0 {
+		t.Fatal("removed reference retained")
+	}
+	a.aiReferences = []chatReference{{"@note:运维", "check disk\nPASSWORD=secret"}}
+	display, request := a.chatPrompt("解释")
+	if display != "@note:运维\n解释" || !strings.Contains(request, "check disk") || strings.Contains(request, "secret") {
+		t.Fatal("hidden context or redaction")
+	}
+	act("新对话", "press", "")
+	if a.aiGeneralChat || a.aiReferences != nil || a.aiPermission != nil || a.aiEffort != nil || a.aiDraft != "" {
+		t.Fatal("draft settings leaked")
+	}
+}
+
+func TestChatComposerNarrowPane(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	a.cfg.Providers = []aiProvider{
+		{ID: "one", Kind: "OpenAI", Name: "One", Models: []string{strings.Repeat("long-model-", 6)}},
+		{ID: "two", Kind: "OpenAI", Name: "Two", Models: []string{"second"}},
+	}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1080, Height: 960, Scale: 1.5}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() {
+		for range 3 {
+			v.Event(fego.Event{Kind: fego.Paint})
+			a.layoutAssistant()
+		}
+	}
+	press := func(label string) {
+		t.Helper()
+		node := h.node(label)
+		if node.ID == 0 {
+			t.Fatal("missing control", label)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: node.ID, Action: "press"})
+		frame()
+	}
+	frame()
+	model, send := h.node("选择模型").Bounds, h.node("发送").Bounds
+	if model.Empty() || send.Empty() || model.Min.X < h.node("本次对话权限").Bounds.Max.X || model.Max.X > send.Min.X || send.Max.X > h.Width || max(send.Dx(), send.Dy())-min(send.Dx(), send.Dy()) > 1 || !h.node("发送").Disabled {
+		t.Fatal("invalid composer layout or initial send state", model, send)
+	}
+	press("添加")
+	v.Event(fego.Event{Kind: fego.KeyDown, Key: "ArrowDown"})
+	v.Event(fego.Event{Kind: fego.KeyDown, Key: "Enter"})
+	frame()
+	if h.node("添加上下文").ID == 0 {
+		t.Fatal("context missing from add menu")
+	}
+	press("添加")
+	if len(a.aiReferences) != 1 || h.node("发送").Disabled {
+		t.Fatal("reference must enable sending")
+	}
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("问题").ID, Action: "setValue", Text: "保留草稿"})
+	frame()
+	press("选择模型")
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("服务商").ID, Action: "select", Text: "1"})
+	frame()
+	if a.aiProviderID != "two" || a.aiModel != "second" || h.node("问题").Value != "保留草稿" || len(a.aiReferences) != 1 || a.aiPopup != nil {
+		t.Fatal("provider selection lost draft or did not update model")
 	}
 }

@@ -204,9 +204,11 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			}
 			s.Providers = append(s.Providers, p)
 		case "ai":
-			if id != "preferences" || json.Unmarshal(v, &s.AI) != nil {
+			var prefs aiPrefs
+			if id != "preferences" || json.Unmarshal(v, &prefs) != nil {
 				return s, l, bad
 			}
+			s.AI = prefs
 		case "mcp":
 			var prefs mcpPrefs
 			if id != "preferences" || json.Unmarshal(v, &prefs) != nil || prefs.Port < 0 || prefs.Port > 65535 {

@@ -101,7 +101,7 @@ func (a *workspace) toggleMonitor() {
 	if a.scriptPaneOpen {
 		a.setScriptPaneVisible(false)
 	}
-	a.closeChatHistory()
+	a.closeChatPopup()
 	p := &monitorPanel{a: a, owner: t, stream: t.monitorStream(), interval: defaultMonitorIntervalIndex, disksOpen: true, coresOpen: true, hardwareOpen: true, usersOpen: true, listenersOpen: true}
 	a.closeMonitor()
 	a.monitor = p

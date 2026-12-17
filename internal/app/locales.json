@@ -1,4 +1,52 @@
 {
+  "模型未发起工具调用，未执行操作": ["The model did not make a tool call. No action was taken.", "模型未發起工具呼叫，未執行操作"],
+  "正在检查更新": ["Checking for updates", "正在檢查更新"],
+  "已有更新任务": ["An update is already in progress", "已有更新作業"],
+  "应用偏好设置": ["App preferences", "應用程式偏好設定"],
+  "修改设置": ["Change settings", "修改設定"],
+  "终端设置": ["Terminal settings", "終端機設定"],
+  "保存设置失败": ["Could not save settings", "儲存設定失敗"],
+  "匹配到多台主机，请选择要连接的主机。": ["Multiple hosts matched. Choose one to connect.", "找到多台符合的主機，請選擇要連線的主機。"],
+  "已应用：%s": ["Applied %s", "已套用：%s"],
+  "行为": ["Behavior", "行為"],
+  "只读": ["Read only", "唯讀"],
+  "端口%d已被占用，请更换端口。": ["Port %d is already in use. Choose another port.", "連接埠%d已被佔用，請更換連接埠。"],
+  "开启完全允许？": ["Enable full access?", "開啟完全允許？"],
+  "MCP客户端将能在授权范围内直接执行命令、停止任务或写入文件，不再逐次询问。请仅对可信客户端开启。": ["MCP clients can run commands, stop jobs or write files within the granted scope without further confirmation. Enable this only for trusted clients.", "MCP用戶端將能在授權範圍內直接執行命令、停止工作或寫入檔案，不再逐次詢問。請僅對可信任的用戶端開啟。"],
+  "每次调用工具前都需要你确认。": ["Ask for confirmation before each tool call.", "每次呼叫工具前都需要你確認。"],
+  "自动允许查看主机、会话和文件列表，其他操作需确认。": ["Allow host, session and file listings automatically. Ask before all other actions.", "自動允許查看主機、工作階段和檔案清單，其他操作需確認。"],
+  "在授权范围内直接执行所有操作。": ["Run all actions within the granted scope without asking.", "在授權範圍內直接執行所有操作。"],
+  "仅允许读取已共享的数据，每次读取前需确认。": ["Allow only shared data to be read and ask before each read.", "僅允許讀取已共用的資料，每次讀取前需確認。"],
+  "权限": ["Permissions", "權限"],
+  "自动审核": ["Auto review", "自動審核"],
+  "完全允许": ["Full access", "完全允許"],
+  "本次对话权限": ["Chat permissions", "本次對話權限"],
+  "每次调用工具前都征求你的同意": ["Ask before each tool call", "每次呼叫工具前都徵求你的同意"],
+  "常规诊断自动执行，敏感操作询问": ["Run routine checks, ask for sensitive actions", "一般診斷自動執行，敏感操作詢問"],
+  "直接执行，包括重启应用。删除主机仍需确认": ["Run actions including app restarts directly. Host deletion still requires confirmation.", "直接執行，包括重啟應用程式。刪除主機仍需確認"],
+  "正在重启SshSail。": ["Restarting SshSail.", "正在重啟SshSail。"],
+  "工具调用上限": ["Tool call limit", "工具呼叫上限"],
+  "请输入0到1000的整数": ["Enter a number from 0 to 1000", "請輸入0到1000的整數"],
+  "每次回答可调用工具的次数（0–1000），0表示不限制。": ["Tool calls per reply (0–1000). Set to 0 for unlimited calls.", "每次回答可呼叫工具的次數（0–1000），0表示不限制。"],
+  "已达到本次回答的工具调用上限": ["This reply reached the tool call limit", "已達到本次回答的工具呼叫上限"],
+  "附件大小上限（MiB）": ["Attachment size limit (MiB)", "附件大小上限（MiB）"],
+  "直接与模型对话，不调用应用工具。": ["Chat directly with the model without using app tools.", "直接與模型對話，不呼叫應用程式工具。"],
+  "需要我做什么？": ["How can I help?", "需要我做什麼？"],
+  "试试“打开主机列表”，或选择终端后询问磁盘空间。": ["Try “Open my hosts” or select a terminal and ask about disk space.", "試試「開啟主機清單」，或選擇終端機後詢問磁碟空間。"],
+  "不关联终端": ["No terminal", "不關聯終端機"],
+  "确认操作": ["Confirm action", "確認操作"],
+  "允许执行「%s」？": ["Allow “%s”?", "允許執行「%s」？"],
+  "第%d步 · %s": ["Step %d · %s", "第%d步 · %s"],
+  "主机名称和协议": ["Host names and protocols", "主機名稱和通訊協定"],
+  "连接主机": ["Connect to host", "連線至主機"],
+  "删除主机": ["Delete host", "刪除主機"],
+  "请先关闭当前弹窗": ["Close the current dialog first", "請先關閉目前的對話框"],
+  "未找到同名主机，请使用完整主机名称": ["Host not found. Use the exact saved name.", "找不到同名主機，請使用完整主機名稱"],
+  "已发起连接：%s": ["Connecting to %s", "已發起連線：%s"],
+  "已打开：%s": ["Opened %s", "已開啟：%s"],
+  "极低": ["Minimal", "極低"],
+  "极高": ["Extra high", "極高"],
+  "最高": ["Maximum", "最高"],
   "监控": ["Monitor", "監控"],
   "概览": ["Overview", "概覽"],
   "进程": ["Processes", "程序"],
@@ -730,10 +778,6 @@
     "Jacaranda",
     "藍花楹"
   ],
-  "托管": [
-    "Managed",
-    "託管"
-  ],
   "上传文件到SSH主机": [
     "Upload to SSH host",
     "上傳檔案到SSH主機"
@@ -762,10 +806,6 @@
     "Search recent chats",
     "搜尋最近聊天"
   ],
-  "未选择连接（普通问答）": [
-    "No connection (chat)",
-    "未選擇連線（一般問答）"
-  ],
   "本机": [
     "Local",
     "本機"
@@ -786,6 +826,14 @@
     "Select a terminal connection first",
     "請先選擇終端連線"
   ],
+  "选择模型": [
+    "Select model",
+    "選擇模型"
+  ],
+  "对话模式": [
+    "Chat mode",
+    "對話模式"
+  ],
   "输入问题，@添加上下文": [
     "Ask a question, @ to add context",
     "輸入問題，@新增上下文"
@@ -794,29 +842,9 @@
     "Select connection",
     "選擇連線"
   ],
-  "风险级别": [
-    "Risk level",
-    "風險層級"
-  ],
-  "低风险": [
-    "Low risk",
-    "低風險"
-  ],
-  "中风险": [
-    "Medium risk",
-    "中風險"
-  ],
-  "高风险": [
-    "High risk",
-    "高風險"
-  ],
   "无效的对话记录": [
     "Invalid chat history",
     "無效的對話記錄"
-  ],
-  "请输入1到500的整数": [
-    "Enter a whole number from 1 to 500",
-    "請輸入1到500的整數"
   ],
   "设置默认": [
     "Set as default",
@@ -977,10 +1005,6 @@
   "SFTP书签": [
     "SFTP bookmarks",
     "SFTP書籤"
-  ],
-  "SFTP传输": [
-    "SFTP transfers",
-    "SFTP傳輸"
   ],
   "SFTP文件": [
     "SFTP files",
@@ -1409,10 +1433,6 @@
     "Session diagnostics",
     "工作階段診斷"
   ],
-  "会话诊断按风险等级调用只读工具。读取终端可见文本始终询问。": [
-    "Applies to read-only session diagnostics. Sharing visible terminal text always requires confirmation.",
-    "工作階段診斷依風險層級呼叫唯讀工具。讀取終端可見文字一律先詢問。"
-  ],
   "会话详情": [
     "Session details",
     "會話詳情"
@@ -1557,9 +1577,10 @@
     "Allow insecure remote HTTP",
     "允許不安全的遠端HTTP"
   ],
-  "允许传输的本地目录": [
-    "Allowed local transfer folders",
-    "允許傳輸的本地目錄"
+  "无法打开本地目录": ["Cannot open a local folder", "無法開啟本機目錄"],
+  "SFTP允许传输的本地目录": [
+    "Allowed local folders for SFTP transfers",
+    "SFTP允許傳輸的本機目錄"
   ],
   "允许将「%s」发送给%s？": [
     "Allow sending “%s” to %s?",
@@ -1632,10 +1653,6 @@
   "全部笔记": [
     "All notes",
     "全部筆記"
-  ],
-  "全部运行": [
-    "Run all",
-    "全部執行"
   ],
   "八进制权限": [
     "Octal permissions",
@@ -1897,10 +1914,6 @@
     "Encrypted backup file",
     "加密備份檔案"
   ],
-  "助手行为": [
-    "Assistant preferences",
-    "助手行為"
-  ],
   "助手请求了不支持的工具": [
     "The assistant requested an unsupported tool",
     "助手要求了不支援的工具"
@@ -2100,10 +2113,6 @@
   "回复过长": [
     "Response too long",
     "回覆過長"
-  ],
-  "回答方式": [
-    "Response mode",
-    "回答方式"
   ],
   "图标": [
     "Icon",
@@ -2565,10 +2574,6 @@
     "Search limit reached",
     "已達搜尋上限"
   ],
-  "已达到本次回答的最大步数": [
-    "The tool call limit for this answer has been reached",
-    "已達到這次回答的最大步數"
-  ],
   "已连接": [
     "Connected",
     "已連線"
@@ -2584,10 +2589,6 @@
   "应用锁配置损坏": [
     "The application lock configuration is damaged",
     "應用鎖配置損壞"
-  ],
-  "开启全部运行？": [
-    "Enable Run all?",
-    "開啟全部執行？"
   ],
   "开始录制": [
     "Start recording",
@@ -2741,10 +2742,6 @@
     "Open containing folder",
     "開啟所在資料夾"
   ],
-  "执行命令、写入指定文件或传输文件时仍需确认。": [
-    "Running commands, writing to a chosen file, and transferring files require confirmation.",
-    "執行命令、寫入指定檔案或傳輸檔案時仍需確認。"
-  ],
   "找不到共享凭据": [
     "Shared credential not found",
     "找不到共享憑據"
@@ -2896,10 +2893,6 @@
   "文件路径": [
     "File path",
     "檔案路徑"
-  ],
-  "文本附件上限（MiB）": [
-    "Text attachment limit (MiB)",
-    "文本附件上限（MiB）"
   ],
   "新主密码": [
     "New master password",
@@ -3081,10 +3074,6 @@
     "Could not select a file",
     "無法選擇檔案"
   ],
-  "无需确认直接执行": [
-    "Run without confirmation",
-    "無需確認直接執行"
-  ],
   "时间": [
     "Time",
     "時間"
@@ -3180,10 +3169,6 @@
   "最大化或还原": [
     "Maximize or restore",
     "最大化或還原"
-  ],
-  "最大步数": [
-    "Maximum steps",
-    "最大步數"
   ],
   "最早开始": [
     "Oldest first",
@@ -3553,10 +3538,6 @@
     "Attach up to three images per message",
     "每條訊息最多3張圖片"
   ],
-  "每次回答最多可调用的工具次数。": [
-    "Maximum number of tool calls per answer.",
-    "每次回答最多可呼叫工具的次數。"
-  ],
   "水平滚动": [
     "Horizontal scroll",
     "水平捲動"
@@ -3897,10 +3878,6 @@
     "Restart SshSail? Open sessions will close.",
     "確定重新啟動SshSail？目前的工作階段將關閉。"
   ],
-  "确认会话诊断": [
-    "Confirm diagnostic request",
-    "確認工作階段診斷"
-  ],
   "确认删除这篇笔记？": [
     "Delete this note?",
     "確定刪除這篇筆記？"
@@ -4233,10 +4210,6 @@
     "Line spacing",
     "行間距"
   ],
-  "观察": [
-    "Observe",
-    "觀察"
-  ],
   "解压到新目录": [
     "Extract to new folder",
     "解壓縮到新目錄"
@@ -4296,10 +4269,6 @@
   "访问权限": [
     "Access permissions",
     "訪問許可權"
-  ],
-  "访问级别": [
-    "Access level",
-    "存取層級"
   ],
   "询问": [
     "Ask",
@@ -4637,10 +4606,6 @@
     "Read the file list in the current SFTP panel",
     "讀取目前SFTP面板的檔案清單"
   ],
-  "读取遵循下方权限设置，更改任务或文件前需确认。": [
-    "Read access follows the permissions below. Changes to tasks or files require confirmation.",
-    "讀取依照下方權限設定，變更工作或檔案前需確認。"
-  ],
   "调色板": [
     "Palette",
     "調色盤"
@@ -4776,10 +4741,6 @@
   "返回设置": [
     "Back to settings",
     "返回設定"
-  ],
-  "这是高危操作。开启后，MCP客户端可以在授权范围内直接停止后台任务或保存报告，无需逐次确认。请仅在信任客户端时开启。": [
-    "This is a high-risk setting. MCP clients can stop background tasks or save reports within their granted permissions without asking each time. Enable it only for clients you trust.",
-    "這是高風險操作。開啟後，MCP用戶端可以在授權範圍內直接停止背景工作或儲存報告，無需逐次確認。請僅在信任用戶端時開啟。"
   ],
   "远程备份已移除，请重新配置同步目标": [
     "The remote backup was removed. Configure a new sync destination.",
@@ -4917,10 +4878,6 @@
     "Choose one-time password account",
     "選擇驗證碼賬戶"
   ],
-  "逐次确认读取请求": [
-    "Ask before each workspace request",
-    "逐次確認讀取請求"
-  ],
   "逐行发送": [
     "Send line by line",
     "逐行傳送"
@@ -5004,10 +4961,6 @@
   "闪烁文本": [
     "Blinking text",
     "閃爍文字"
-  ],
-  "问答": [
-    "Chat",
-    "問答"
   ],
   "问题": [
     "Question",

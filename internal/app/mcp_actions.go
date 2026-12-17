@@ -29,12 +29,12 @@ func actionSpecs(cfg mcpPrefs) []any {
 		tools = append(tools, map[string]any{"name": name, "description": description, "annotations": map[string]bool{"readOnlyHint": read}, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}})
 	}
 	if cfg.LocalJobs || cfg.RemoteJobs && len(cfg.Hosts) > 0 {
-		spec("terminal_start", "Ask the desktop user to choose a saved command or enter a command for this session. The optional command is a suggestion. Only the command approved by the user runs. Returns a job_id.", map[string]any{"session": field("string"), "command": field("string")}, []string{"session"}, false)
+		spec("terminal_start", "Start a background job in this session and return a job_id. With full access, a supplied command runs directly. Otherwise the user chooses or enters the command.", map[string]any{"session": field("string"), "command": field("string")}, []string{"session"}, false)
 		spec("terminal_poll", "Read new output of an approved job by byte offset. Returns state, output, next_offset, skipped_bytes and exit_code.", map[string]any{"job_id": field("string"), "offset": field("integer"), "max_bytes": field("integer")}, []string{"job_id"}, true)
 		spec("terminal_stop", "Cancel a previously approved job. Use terminal_poll to check the final state.", map[string]any{"job_id": field("string")}, []string{"job_id"}, false)
 	}
 	if cfg.WriteText && len(cfg.Hosts) > 0 {
-		spec("sftp_write", "Preview UTF-8 text in the open SFTP directory. The desktop user must confirm the host, path and content. Existing files require explicit overwrite.", map[string]any{"session": field("string"), "path": field("string"), "content": field("string"), "overwrite": field("boolean")}, []string{"session", "path", "content"}, false)
+		spec("sftp_write", "Write UTF-8 text in the open SFTP directory. Requires user review unless full access is enabled. Existing files require explicit overwrite.", map[string]any{"session": field("string"), "path": field("string"), "content": field("string"), "overwrite": field("boolean")}, []string{"session", "path", "content"}, false)
 	}
 	if cfg.Reports && len(cfg.Hosts) > 0 {
 		spec("sftp_report", "Save a new UTF-8 report in the shared host login directory under .sshsail-reports. The filename is generated from its content. Returns its path.", map[string]any{"session": field("string"), "content": field("string")}, []string{"session", "content"}, false)
@@ -154,7 +154,7 @@ func (a *workspace) reviewMCP(ctx context.Context, m *mcpService, r rpcRequest) 
 				respond(actionResult{code: -32001, msg: "Background tasks disabled for this session"})
 				return
 			}
-			panel = a.reviewJob(target, suggested, func(command string) error {
+			start := func(command string) error {
 				current, ok := a.jobTarget(a.actionTab(id))
 				if !alive() || !ok || current.host != target.host || current.dir != target.dir || a.actionTab(id) != t {
 					return errors.New("会话或工作目录已变更")
@@ -167,7 +167,12 @@ func (a *workspace) reviewMCP(ctx context.Context, m *mcpService, r rpcRequest) 
 				respond(actionResult{value: map[string]string{"job_id": j.id, "command": command}})
 				a.refreshActions()
 				return nil
-			}, dismiss)
+			}
+			if a.cfg.MCP.needsAccessPrompt(r.Params.Name) || strings.TrimSpace(suggested) == "" {
+				panel = a.reviewJob(target, suggested, start, dismiss)
+			} else if err := start(suggested); err != nil {
+				respond(actionResult{code: -32000, msg: err.Error()})
+			}
 			return
 		}
 		if r.Params.Name == "sftp_report" {
@@ -207,11 +212,20 @@ func (a *workspace) reviewMCP(ctx context.Context, m *mcpService, r rpcRequest) 
 			return
 		}
 		dir := b.dir
+		saved := func(name string, written <-chan sftpclient.Result) {
+			respond(actionResult{value: map[string]string{"path": name}, write: written, closed: b.ctx.Done()})
+		}
+		if !a.cfg.MCP.needsAccessPrompt(r.Params.Name) {
+			if err := b.storeDraft(dest, body, replace); err != nil {
+				respond(actionResult{code: -32000, msg: err.Error()})
+				return
+			}
+			saved(dest, b.reviewedWrite)
+			return
+		}
 		panel = a.draftDialog(b, dir, path.Base(dest), body, replace, false, func() bool {
 			return alive() && a.cfg.MCP.WriteText && a.sharedBrowser() == b && a.actionTab(id) == t
-		}, func(name string, written <-chan sftpclient.Result) {
-			respond(actionResult{value: map[string]string{"path": name}, write: written, closed: b.ctx.Done()})
-		}, dismiss)
+		}, saved, dismiss)
 	}) {
 		return nil, -32000, "Unavailable"
 	}
@@ -290,6 +304,23 @@ func (a *workspace) reviewJob(target jobTarget, suggestion string, start func(st
 	a.showDialog(panel, dismiss)
 	return panel
 }
+func (b *browser) storeDraft(dest, body string, overwrite bool) error {
+	if b.ctx.Err() != nil || b.loading || b.scp {
+		return errors.New("会话或工作目录已变更")
+	}
+	if b.reviewedWrite != nil {
+		return errors.New("正在保存…")
+	}
+	if !overwrite && slices.ContainsFunc(b.entries, func(entry sftpclient.Entry) bool { return entry.Name == path.Base(dest) }) {
+		return errors.New("文件已存在")
+	}
+	if !b.worker.StoreReviewedText(dest, body, overwrite) {
+		return errors.New("操作队列已满")
+	}
+	b.reviewedWrite = make(chan sftpclient.Result, 1)
+	return nil
+}
+
 func (a *workspace) draftDialog(b *browser, dir, file, body string, overwrite, choose bool, allowed func() bool, saved func(string, <-chan sftpclient.Result), dismiss func()) *ui.Element {
 	name := ui.TextInput(file).FloatingLabel(a.tr("文件名")).FillWidth().Disabled(!choose)
 	editor := ui.TextArea(body).FloatingLabel(a.tr("即将写入的内容")).FillWidth().Grow(1)
@@ -310,21 +341,11 @@ func (a *workspace) draftDialog(b *browser, dir, file, body string, overwrite, c
 				info.SetText(a.tr("请输入64KiB以内的纯文本"))
 				return
 			}
-			if b.reviewedWrite != nil {
-				info.SetText(a.tr("正在保存…"))
+			if err := b.storeDraft(dest, editor.Text(), overwrite && replace.Checked()); err != nil {
+				info.SetText(a.tr(err.Error()))
 				return
 			}
-			if slices.ContainsFunc(b.entries, func(entry sftpclient.Entry) bool { return entry.Name == path.Base(dest) }) && !replace.Checked() {
-				info.SetText(a.tr("文件已存在"))
-				return
-			}
-			if !b.worker.StoreReviewedText(dest, editor.Text(), overwrite && replace.Checked()) {
-				info.SetText(a.tr("操作队列已满"))
-				return
-			}
-			done := make(chan sftpclient.Result, 1)
-			b.reviewedWrite = done
-			saved(dest, done)
+			saved(dest, b.reviewedWrite)
 			a.doc.CloseDialog()
 		})).Width(710).Height(510)
 	a.showDialog(panel, dismiss)

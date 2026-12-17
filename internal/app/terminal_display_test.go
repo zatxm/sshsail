@@ -446,7 +446,7 @@ func TestSettingsChildReturnPaths(t *testing.T) {
 	paint := func() { view.Event(fego.Event{Kind: fego.Paint}) }
 	paint()
 	bottom := 0
-	for _, label := range []string{"应用", "终端", "安全", "备份和同步", "键盘快捷键", "工具", "查看录制", "MCP"} {
+	for _, label := range []string{"应用", "终端", "安全", "备份和同步", "键盘快捷键", "工具", "查看录制"} {
 		bounds := h.node(label).Bounds
 		if bounds.Empty() || bounds.Min.Y < bottom {
 			t.Fatalf("settings entry %q is missing or out of order: %v", label, bounds)
@@ -466,6 +466,9 @@ func TestSettingsChildReturnPaths(t *testing.T) {
 			}
 		}
 		t.Fatalf("missing %q in %s", label, a.page)
+	}
+	if h.node("MCP").ID != 0 {
+		t.Fatal("MCP should not appear on the settings home page")
 	}
 	const back = "返回上一页"
 	press("AI", "ai-settings")
@@ -506,11 +509,17 @@ func TestSettingsChildReturnPaths(t *testing.T) {
 	}
 	press("关闭AI", "assistant-saved")
 	press(back, "ai-settings")
-	press(back, "settings")
 	press("MCP", "mcp")
 	press("查看记录", "mcp-activity")
 	press("刷新", "mcp-activity")
 	press(back, "mcp")
+	press(back, "ai-settings")
+	press(back, "settings")
+	if _, err := a.runAssistantAction(assistantCall{name: "open_mcp"}); err != nil || a.page != "mcp" {
+		t.Fatalf("AI shortcut did not open MCP: %v", err)
+	}
+	paint()
+	press(back, "ai-settings")
 	press(back, "settings")
 	for _, section := range []struct{ name, id string }{
 		{"通用", "general"}, {"终端", "terminal-settings"}, {"键盘快捷键", "settings-shortcuts"}, {"备份和同步", "backup"},

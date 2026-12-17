@@ -525,7 +525,10 @@ func (c *notebookCanvas) widget(b notebookBlock, parent string, spacing uint16) 
 		}
 		w.borderless = parent != "" && !w.code
 		w.plainLine = w.borderless && (b.Kind == "text" || b.Kind == "heading")
-		editor.TextColor(noteBlockColor(b.Color)).Border(theme.InputBorder)
+		editor.TextColor(noteBlockColor(b.Color))
+		if parent == "" && !w.code && b.Kind != "task" {
+			editor.Border(theme.InputBorder)
+		}
 		if b.Bold || b.Kind == "heading" {
 			editor.Bold()
 		}
@@ -748,7 +751,7 @@ func (c *notebookCanvas) fitTextBlocks() {
 		if height <= 0 {
 			continue
 		}
-		if (w.formatted || w.lineSpacing != 0) && w.previewHeight > 0 {
+		if (w.code || w.formatted || w.lineSpacing != 0) && w.previewHeight > 0 {
 			height = w.previewHeight
 		} else {
 			height = max(height, w.previewHeight)

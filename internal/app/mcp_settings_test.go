@@ -41,8 +41,24 @@ func TestMCPAccessLevel(t *testing.T) {
 			t.Fatal("direct invocation bypassed read-only level", name, code)
 		}
 	}
-	if !(mcpPrefs{}).needsAccessPrompt("terminal_stop") || (mcpPrefs{Access: "allow", Ask: true}).needsAccessPrompt("sftp_report") || !(mcpPrefs{Access: "allow", Ask: true}).needsAccessPrompt("list_hosts") {
-		t.Fatal("unexpected per-request prompt policy")
+	for name := range mcpPermissionLabels {
+		list := name == "list_sessions" || name == "list_hosts" || name == "sftp_list"
+		for _, tc := range []struct {
+			p      mcpPrefs
+			prompt bool
+		}{
+			{mcpPrefs{}, true},
+			{mcpPrefs{Access: "ask"}, true},
+			{mcpPrefs{Access: "auto"}, !list},
+			{mcpPrefs{Access: "full"}, false},
+			{mcpPrefs{Access: "allow"}, !list},
+			{mcpPrefs{Access: "allow", Ask: true}, true},
+			{mcpPrefs{Access: "observe", Ask: true}, true},
+		} {
+			if tc.p.needsAccessPrompt(name) != tc.prompt {
+				t.Errorf("unexpected prompt policy for %s with %+v", name, tc.p)
+			}
+		}
 	}
 	if (mcpPrefs{}).accessLevel() != "ask" || (mcpPrefs{Access: "invalid"}).accessLevel() != "observe" {
 		t.Fatal("unexpected default or unknown access level")
@@ -79,14 +95,28 @@ func TestMCPSettingsConfirmRunAll(t *testing.T) {
 		}
 	}
 
-	press("全部运行")
+	selectLevel := func(index int) {
+		t.Helper()
+		for _, n := range h.nodes {
+			if n.Label == "权限" && n.Role == "button" && !n.Bounds.Empty() {
+				v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "select", Text: strconv.Itoa(index)})
+				frame()
+				return
+			}
+		}
+		t.Fatal("missing MCP permission dropdown")
+	}
+	if h.node("逐次确认读取请求").ID != 0 {
+		t.Fatal("redundant read prompt switch")
+	}
+	selectLevel(3)
 	check("ask", true)
 	press("取消")
 	check("ask", false)
-	press("观察")
+	selectLevel(0)
 	check("observe", false)
 	for _, dismiss := range []string{"Escape", "Close"} {
-		press("全部运行")
+		selectLevel(3)
 		check("observe", true)
 		if dismiss == "Escape" {
 			v.Event(fego.Event{Kind: fego.KeyDown, Key: dismiss})
@@ -96,14 +126,38 @@ func TestMCPSettingsConfirmRunAll(t *testing.T) {
 		}
 		check("observe", false)
 	}
-	press("全部运行")
+	selectLevel(3)
 	check("observe", true)
 	press("确定")
-	check("allow", false)
-	press("询问")
+	check("full", false)
+	selectLevel(2)
+	check("auto", false)
+	selectLevel(1)
 	check("ask", false)
-	press("全部运行")
+	selectLevel(3)
 	check("ask", true)
+}
+
+func TestMCPTransferFolders(t *testing.T) {
+	base := t.TempDir()
+	folder := filepath.Join(base, "测试 文件夹")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(base, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{"", "relative", filepath.Join(base, "missing"), file, folder}
+	if got := firstTransferDir(roots...); got != folder {
+		t.Fatalf("selected %q, want %q", got, folder)
+	}
+	if err := os.Remove(folder); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstTransferDir(roots...); got != "" {
+		t.Fatalf("unavailable folders fell back outside the grant: %q", got)
+	}
 }
 
 func TestMCPSettingsEditPortAndActivity(t *testing.T) {
@@ -156,6 +210,14 @@ func TestMCPSettingsEditPortAndActivity(t *testing.T) {
 		t.Fatal("missing port input")
 	}
 	enter := func() { v.Event(fego.Event{Kind: fego.KeyDown, Key: "Enter"}); frame() }
+	write := node("允许请求写入远程文本", "text")
+	folders := node("SFTP允许传输的本地目录", "text")
+	if h.node("SFTP传输").ID != 0 || folders.Bounds.Min.Y <= write.Bounds.Min.Y || folders.Bounds.Min.Y-write.Bounds.Min.Y > 60 {
+		t.Fatal("SFTP folders should follow the remote text setting in the same card")
+	}
+	if a.cfg.MCP.listenPort() != 11911 || !strings.Contains(node("配置预览", "").Value, "127.0.0.1:11911/mcp") {
+		t.Fatal("wrong default port or client address")
+	}
 	clickPort()
 	v.Event(fego.Event{Kind: fego.Text, Text: "9"})
 	enter()
@@ -175,8 +237,8 @@ func TestMCPSettingsEditPortAndActivity(t *testing.T) {
 	blocked := occupy()
 	defer blocked.Close()
 	tmp := occupy()
+	defer tmp.Close()
 	port := tmp.Addr().(*net.TCPAddr).Port
-	tmp.Close()
 	clickPort()
 	clickPort()
 	v.Event(fego.Event{Kind: fego.Text, Text: strconv.Itoa(port)})
@@ -187,10 +249,19 @@ func TestMCPSettingsEditPortAndActivity(t *testing.T) {
 	if a.cfg.MCP.Port != port {
 		t.Fatalf("double-click/enter: got %d want %d", a.cfg.MCP.Port, port)
 	}
-	n := node("启动MCP服务", "switch")
-	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "press"})
-	frame()
+	enable := func() {
+		n := node("启动MCP服务", "switch")
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: n.ID, Action: "press"})
+		frame()
+	}
 	defer a.stopMCP()
+	enable()
+	node(fmt.Sprintf("端口%d已被占用，请更换端口。", port), "text")
+	if a.mcp != nil || a.cfg.MCP.Enabled {
+		t.Fatal("service enabled despite a port conflict")
+	}
+	tmp.Close()
+	enable()
 	m := a.mcp
 	if m == nil || !strings.Contains(m.address, fmt.Sprintf(":%d/", port)) {
 		t.Fatal("listener did not start")
@@ -199,6 +270,7 @@ func TestMCPSettingsEditPortAndActivity(t *testing.T) {
 	clickPort()
 	v.Event(fego.Event{Kind: fego.Text, Text: strconv.Itoa(blocked.Addr().(*net.TCPAddr).Port)})
 	enter()
+	node(fmt.Sprintf("端口%d已被占用，请更换端口。", blocked.Addr().(*net.TCPAddr).Port), "text")
 	if a.mcp != m || a.cfg.MCP.Port != port {
 		t.Fatal("failed port change replaced live service")
 	}

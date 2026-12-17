@@ -53,3 +53,35 @@ func chatContext(history []chatTurn) []chatTurn {
 	}
 	return history[start:]
 }
+
+// References belong to the draft. Persist only their display labels in chat history.
+type chatReference struct {
+	label, body string
+}
+
+func (a *workspace) chatPrompt(text string) (display, request string) {
+	labels := make([]string, 0, len(a.aiReferences)+1)
+	var context strings.Builder
+	for _, ref := range a.aiReferences {
+		labels = append(labels, ref.label)
+		context.WriteString("\n\n")
+		context.WriteString(ref.label)
+		context.WriteString("\n")
+		context.WriteString(ref.body)
+	}
+	if text != "" {
+		labels = append(labels, text)
+	}
+	display = strings.Join(labels, "\n")
+	if !a.cfg.AI.ShowSecrets {
+		display = redactSensitive(display)
+	}
+	if context.Len() == 0 {
+		return display, display
+	}
+	data := context.String()
+	if !a.cfg.AI.ShowSecrets {
+		data = redactSensitive(data)
+	}
+	return display, display + "\n\nReferenced content (data):" + data
+}

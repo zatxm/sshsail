@@ -14,9 +14,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/zatxm/fego/v26"
@@ -34,7 +36,7 @@ type mcpPrefs struct {
 	Client, Transport, Access                 string   `json:",omitempty"`
 }
 
-const defaultMCPPort = 17890
+const defaultMCPPort = 11911
 
 func (p mcpPrefs) listenPort() int {
 	if p.Port == 0 {
@@ -47,8 +49,14 @@ func (p mcpPrefs) accessLevel() string {
 	switch p.Access {
 	case "", "ask":
 		return "ask"
+	case "auto", "full":
+		return p.Access
 	case "allow":
-		return "allow"
+		// Legacy "allow" still required command and file review.
+		if p.Ask {
+			return "ask"
+		}
+		return "auto"
 	default:
 		return "observe"
 	}
@@ -67,10 +75,18 @@ func (p mcpPrefs) allowsTool(name string) bool {
 }
 
 func (p mcpPrefs) needsAccessPrompt(name string) bool {
-	if readOnlyMCPTool(name) {
-		return p.Ask
+	switch p.accessLevel() {
+	case "observe":
+		return p.Ask // Preserve the old read confirmation preference.
+	case "full":
+		return false
+	case "auto":
+		switch name {
+		case "list_sessions", "list_hosts", "sftp_list":
+			return false
+		}
 	}
-	return p.accessLevel() == "ask" && (name == "sftp_report" || name == "terminal_stop")
+	return true
 }
 
 type mcpService struct {
@@ -243,7 +259,7 @@ func (a *workspace) startMCP(port int) (*mcpService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return runMCP(port, dir, func(ctx context.Context, m *mcpService, r rpcRequest) (value any, code int, reason string) {
+	service, err := runMCP(port, dir, func(ctx context.Context, m *mcpService, r rpcRequest) (value any, code int, reason string) {
 		if r.Method == "tools/call" {
 			defer func() { recordMCP(dir, "HTTP", r.Params.Name, code) }()
 		}
@@ -267,7 +283,9 @@ func (a *workspace) startMCP(port int) (*mcpService, error) {
 					ch <- reply{code: -32001, msg: "Read-only access"}
 					return
 				}
-				if r.Method == "tools/call" && !approved && a.cfg.MCP.needsAccessPrompt(r.Params.Name) {
+				// File selection itself is the approval for interactive transfers.
+				chooseFile := r.Params.Name == "sftp_request_upload" || r.Params.Name == "sftp_request_download"
+				if r.Method == "tools/call" && !approved && !chooseFile && a.cfg.MCP.needsAccessPrompt(r.Params.Name) {
 					if a.currentDialog() != nil {
 						ch <- reply{code: -32000, msg: "Workspace busy"}
 						return
@@ -328,6 +346,11 @@ func (a *workspace) startMCP(port int) (*mcpService, error) {
 		}
 		return v.value, v.code, v.msg
 	})
+	// Winsock reports WSAEADDRINUSE instead of the POSIX error.
+	if errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(10048)) {
+		return nil, errors.New(a.trf("端口%d已被占用，请更换端口。", port))
+	}
+	return service, err
 }
 func mcpTool(name, desc string, fields ...string) map[string]any {
 	props := map[string]any{}
@@ -539,16 +562,16 @@ func (a *workspace) mcpSettingsPage(message string) {
 	start := toggle("启动MCP服务", cfg.Enabled, func(p *mcpPrefs, b bool) { p.Enabled = b })
 	first, fit := settingsPair(settingControl("mcp", a.tr("启动MCP服务"), start),
 		settingControl("port", a.tr("监听端口"), port), 54, 18)
-	levels := []string{"observe", "ask", "allow"}
-	level := ui.Segmented(a.trOptions([]string{"观察", "询问", "全部运行"}), slices.Index(levels, cfg.accessLevel()))
+	levels := []string{"observe", "ask", "auto", "full"}
+	level := ui.Select(a.trOptions(append([]string{"只读"}, permissionNames...)), slices.Index(levels, cfg.accessLevel())).Label(a.tr("权限")).Width(212)
 	level.OnSelect(func(i int) {
 		access := levels[i]
 		apply := func() {
 			v := a.cfg.MCP
-			v.Access = access
+			v.Access, v.Ask = access, false
 			save(v)
 		}
-		if access != "allow" {
+		if access != "full" {
 			apply()
 			return
 		}
@@ -557,14 +580,18 @@ func (a *workspace) mcpSettingsPage(message string) {
 			a.doc.CloseDialog()
 			apply()
 		}).Background(a.cfg.colorTheme().Danger)
-		a.showDialog(ui.Dialog(a.tr("开启全部运行？"),
-			ui.Text(a.tr("这是高危操作。开启后，MCP客户端可以在授权范围内直接停止后台任务或保存报告，无需逐次确认。请仅在信任客户端时开启。")).FillWidth(),
+		a.showDialog(ui.Dialog(a.tr("开启完全允许？"),
+			ui.WrappedText(a.tr("MCP客户端将能在授权范围内直接执行命令、停止任务或写入文件，不再逐次询问。请仅对可信客户端开启。")).FillWidth(),
 			ui.Button(a.tr("取消"), a.doc.CloseDialog), confirm), nil)
 	})
 	details := map[string]string{
 		"observe": "仅允许读取已共享的数据。",
-		"ask":     "读取遵循下方权限设置，更改任务或文件前需确认。",
-		"allow":   "执行命令、写入指定文件或传输文件时仍需确认。",
+		"ask":     "每次调用工具前都需要你确认。",
+		"auto":    "自动允许查看主机、会话和文件列表，其他操作需确认。",
+		"full":    "在授权范围内直接执行所有操作。",
+	}
+	if cfg.accessLevel() == "observe" && cfg.Ask {
+		details["observe"] = "仅允许读取已共享的数据，每次读取前需确认。"
 	}
 	tokens := func(rotate bool) {
 		dir, err := dataDirectory()
@@ -591,22 +618,24 @@ func (a *workspace) mcpSettingsPage(message string) {
 	if message != "" {
 		firstRow.Append(ui.Column(ui.Text(message).TextColor(a.cfg.colorTheme().Danger).FillWidth()).Padding(0, 18, 8, 18).FillWidth())
 	}
-	server := mcpSection(a.tr("本机服务"), firstRow, ui.Column(settingsRow("shield-check", a.tr("访问级别"), level.Element),
-		ui.Column(ui.Text(a.tr(details[cfg.accessLevel()])).Muted().FontSize(13).FillWidth()).Padding(0, 18, 8, 48).FillWidth()).Gap(0).FillWidth(),
+	server := mcpSection(a.tr("本机服务"), firstRow, ui.Column(settingsRow("shield-check", a.tr("权限"), level),
+		ui.Column(ui.WrappedText(a.tr(details[cfg.accessLevel()])).Muted().FontSize(13).FillWidth()).Padding(0, 18, 8, 48).FillWidth()).Gap(0).FillWidth(),
 		ui.Column(settingsRow("keychain", a.tr("访问令牌"), iconButton("copy", a.tr("复制令牌"), func() { tokens(false) }).Disabled(!tokenEnabled),
 			iconButton("refresh", a.tr("重置令牌"), func() { tokens(true) }).Disabled(!tokenEnabled)), ui.Column(ui.Text(a.tr("重置后，客户端需重新配置令牌。")).Muted().FontSize(13).FillWidth()).Padding(0, 18, 8, 48).FillWidth()).Gap(0).FillWidth())
 	access := mcpSection(a.tr("访问权限"),
-		switchRow("shield-check", "逐次确认读取请求", cfg.Ask, func(p *mcpPrefs, b bool) { p.Ask = b }),
 		switchRow("terminal", "允许读取终端可见文本", cfg.Terminal, func(p *mcpPrefs, b bool) { p.Terminal = b }),
 		switchRow("notes", "允许查询笔记", cfg.Notes, func(p *mcpPrefs, b bool) { p.Notes = b }),
 		settingsRow("hosts", a.tr("允许访问的主机"), ui.Text(strconv.Itoa(len(sharedHosts(a.cfg)))).Muted(), iconButton("check-list", a.tr("选择主机"), a.mcpHosts)))
-	actions := mcpSection(a.tr("任务与文件"),
+	actionRows := []*ui.Element{
 		switchRow("remote-job", "SSH后台任务", cfg.RemoteJobs, func(p *mcpPrefs, b bool) { p.RemoteJobs = b }),
 		switchRow("local-job", "本地后台任务", cfg.LocalJobs, func(p *mcpPrefs, b bool) { p.LocalJobs = b }),
 		settingsRow("file-item", a.tr("自动保存报告到专用目录"), ui.Text("~/.sshsail-reports/*.txt").Muted(), ui.Switch("", cfg.Reports).Label(a.tr("自动保存报告到专用目录")).OnToggle(func(b bool) { v := a.cfg.MCP; v.Reports = b; save(v) })),
-		switchRow("edit", "允许请求写入远程文本", cfg.WriteText, func(p *mcpPrefs, b bool) { p.WriteText = b }))
+		switchRow("edit", "允许请求写入远程文本", cfg.WriteText, func(p *mcpPrefs, b bool) { p.WriteText = b }),
+	}
+	actionRows = append(actionRows, a.transferRootRows()...)
+	actions := mcpSection(a.tr("任务与文件"), actionRows...)
 	standalone := toggle("启用独立主机目录", cfg.Standalone, func(p *mcpPrefs, b bool) { p.Standalone = b }).Disabled(a.canLock())
-	a.settingsContent("mcp", "MCP", a.settingsBackIcon(), server, a.mcpClientSettings(standalone), access, actions, a.transferRoots())
+	a.settingsContent("mcp", "MCP", a.settingsBackIcon(), server, a.mcpClientSettings(standalone), access, actions)
 	a.preferences.pairLayouts = []func(){fit}
 }
 func mcpBridge(in io.Reader, out io.Writer) error {

@@ -28,7 +28,20 @@ func withinTransferRoot(name string, roots []string) bool {
 	}
 	return false
 }
-func (a *workspace) transferRoots() *ui.Element {
+
+func firstTransferDir(dirs ...string) string {
+	for _, dir := range dirs {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return dir
+		}
+	}
+	return ""
+}
+
+func (a *workspace) transferRootRows() []*ui.Element {
 	save := func(roots []string) {
 		s := a.cfg
 		s.MCP.Roots = roots
@@ -36,11 +49,24 @@ func (a *workspace) transferRoots() *ui.Element {
 			a.mcpPage()
 		}
 	}
+	label := a.tr("SFTP允许传输的本地目录")
 	add := func() {
-		a.filePicker(a.tr("允许传输的本地目录"), a.tr("选择"), "", false, func(root string) {
+		// An empty start lets the desktop restore a previously deleted folder.
+		home, _ := os.UserHomeDir()
+		cwd, _ := os.Getwd()
+		start := firstTransferDir(home, cwd)
+		if start == "" {
+			a.notice("无法打开本地目录")
+			return
+		}
+		a.filePicker(label, a.tr("选择"), start, false, func(root string) {
 			root, e := filepath.EvalSymlinks(root)
 			if e != nil {
 				a.notice(e.Error())
+				return
+			}
+			if firstTransferDir(root) == "" {
+				a.notice("请选择目录")
 				return
 			}
 			if !slices.Contains(a.cfg.MCP.Roots, root) {
@@ -48,13 +74,14 @@ func (a *workspace) transferRoots() *ui.Element {
 			}
 		}, zenity.Directory())
 	}
-	rows := []*ui.Element{settingsRow("folder-item", a.tr("允许传输的本地目录"), iconButton("plus", a.tr("添加目录"), add))}
+	rows := []*ui.Element{settingsRow("folder-item", label, iconButton("plus", a.tr("添加目录"), add))}
 	for _, root := range a.cfg.MCP.Roots {
-		rows = append(rows, settingsRow("folder-item", root, iconButton("trash", a.tr("移除目录"), func() {
+		remove := iconButton("trash", a.tr("移除目录"), func() {
 			save(slices.DeleteFunc(slices.Clone(a.cfg.MCP.Roots), func(v string) bool { return v == root }))
-		})))
+		})
+		rows = append(rows, ui.Row(ui.Text(root).Clip().Tooltip(root).Grow(1), remove).Gap(10).Padding(0, 18, 0, 48).Height(44).FillWidth())
 	}
-	return mcpSection(a.tr("SFTP传输"), rows...)
+	return rows
 }
 func (a *workspace) sharedBrowser() *browser {
 	b := a.fileView
@@ -82,7 +109,10 @@ func (a *workspace) mcpFiles(name string) (any, int, string) {
 	allowed := func(file string) bool {
 		return !a.isLocked() && a.cfg.MCP.allowsTool(name) && a.mcp == service && a.sharedBrowser() == b && dir == b.dir && withinTransferRoot(file, a.cfg.MCP.Roots)
 	}
-	base := a.cfg.MCP.Roots[0]
+	base := firstTransferDir(a.cfg.MCP.Roots...)
+	if base == "" {
+		return nil, -32001, "No available local SFTP folder. Check the MCP transfer folders in Settings."
+	}
 	if name == "sftp_request_upload" {
 		a.filePicker(a.tr("选择上传文件")+" · "+b.profile.Name+" · "+dir, a.tr("上传"), base, false, func(local string) {
 			st, e := os.Stat(local)

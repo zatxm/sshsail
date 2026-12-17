@@ -82,7 +82,7 @@ func (a *workspace) aiSettings() {
 				r := more.Bounds()
 				a.doc.ContextMenu(more, r.X, r.Y+r.H,
 					ui.MenuItem{Label: a.tr("修改"), Action: func() { a.modelForm(i) }},
-					ui.MenuItem{Label: a.tr("模型"), Action: a.settingsChild(a.aiSettings, func() { a.modelCatalog(p.ID) })},
+					ui.MenuItem{Label: a.tr("模型"), Action: func() { a.modelCatalog(p.ID) }},
 					ui.MenuItem{Label: a.tr("设置默认"), Disabled: p.ID == a.cfg.defaultAIProvider(), Action: func() {
 						cfg := a.cfg
 						cfg.AI.DefaultProvider = p.ID
@@ -101,7 +101,8 @@ func (a *workspace) aiSettings() {
 	importButton := iconButton("import", a.tr("导入服务商"), nil)
 	importButton.OnClick(func() { a.importProvider(importButton) })
 	section := settingsSection(a.tr("服务商"), list, a.aiOpenAction, iconButton("plus", a.tr("添加服务商"), func() { a.modelForm(-1) }), importButton)
-	a.settingsContent("ai-settings", a.tr("AI"), a.settingsBackIcon(), section, a.aiBehavior())
+	mcp := settingsCard(a.settingsLink("mcp", "MCP", a.mcpPage))
+	a.settingsContent("ai-settings", a.tr("AI"), a.settingsBackIcon(), section, a.aiBehavior(), mcp)
 	a.preferences.resume = a.aiSettings
 }
 

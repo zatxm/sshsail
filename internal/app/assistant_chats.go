@@ -20,6 +20,7 @@ import (
 
 type savedChat struct {
 	ID, Title, Provider, Model string
+	GeneralChat                bool `json:",omitempty"`
 	Updated                    time.Time
 	Turns                      []chatTurn
 }
@@ -144,11 +145,14 @@ func (a *workspace) chatHistory(initial int) {
 
 func (a *workspace) resumeChat(c savedChat) {
 	a.aiTarget = nil
-	a.aiAgent = false
-	a.aiRisk = nil
+	a.aiGeneralChat = c.GeneralChat
+	a.aiPermission = nil
+	a.aiEffort = nil
+	a.aiReferences = nil
 	a.aiDraft = ""
 	a.aiImages = nil
 	a.aiChat = slices.Clone(c.Turns)
+	a.aiQuestions = nil
 	a.aiProviderID = c.Provider
 	a.aiModel = c.Model
 	a.chatID = c.ID
@@ -156,7 +160,7 @@ func (a *workspace) resumeChat(c savedChat) {
 		blocks := []*ui.Element{ui.Text(a.tr("未找到对应的模型服务商")).Muted()}
 		for _, turn := range c.Turns {
 			if turn.Role == "user" {
-				blocks = append(blocks, ui.WrappedText(turn.Content).SelectableText().FillWidth())
+				blocks = append(blocks, a.chatQuestion(turn))
 			} else {
 				blocks = append(blocks, a.chatReply(turn))
 			}
@@ -166,6 +170,30 @@ func (a *workspace) resumeChat(c savedChat) {
 		return
 	}
 	a.showChat()
+}
+
+type chatBubble struct {
+	body *ui.Element
+	turn chatTurn
+}
+
+func (a *workspace) chatQuestion(turn chatTurn) *ui.Element {
+	body := ui.Column().Background(a.cfg.colorTheme().Raised).Radius(21).Padding(11, 16).Gap(4)
+	q := chatBubble{body: body, turn: turn}
+	q.reflow()
+	a.aiQuestions = append(a.aiQuestions, q)
+	return ui.Column(body).AlignItems(ui.End).Padding(0, 0, 0, 36).FillWidth()
+}
+
+func (q chatBubble) reflow() {
+	labels := make([]*ui.Element, 0, 1+len(q.turn.Images))
+	if q.turn.Content != "" {
+		labels = append(labels, ui.WrappedText(q.turn.Content).SelectableText())
+	}
+	for _, img := range q.turn.Images {
+		labels = append(labels, ui.WrappedText(img.Name).Muted().SelectableText())
+	}
+	q.body.Children(labels...)
 }
 
 // Usage and elapsed time belong to this reply, including after reopening a chat.
@@ -278,34 +306,52 @@ func readSavedChat(ctx context.Context, file, id string) (savedChat, error) {
 	return chat, err
 }
 
-type chatHistoryPopup struct {
+type chatPopup struct {
 	anchor, card *ui.Element
 	cancel       context.CancelFunc
 	geometry     ui.Rect
+	aboveHeight  float32
 }
 
 func (a *workspace) chatHistoryButton() *ui.Element {
 	button := iconButton("history", a.tr("聊天历史记录"), nil)
 	return button.OnClick(func() {
-		if a.aiHistory != nil {
-			a.closeChatHistory()
+		if a.aiPopup != nil {
+			a.closeChatPopup()
 			return
 		}
 		a.openChatHistory(button)
 	})
 }
 
-func (a *workspace) closeChatHistory() {
-	if a.aiHistory == nil {
+func (a *workspace) closeChatPopup() {
+	if a.aiPopup == nil {
 		return
 	}
-	a.aiHistory.cancel()
-	a.aiHistory = nil
-	a.aiHistorySlot.Children().Hidden(true)
+	if a.aiPopup.cancel != nil {
+		a.aiPopup.cancel()
+	}
+	a.aiPopup = nil
+	a.aiPopupSlot.Children().Hidden(true)
 }
 
-func (a *workspace) layoutChatHistory() {
-	p := a.aiHistory
+func (a *workspace) bindChatPicker(button *ui.Element, height float32, content func() *ui.Element) *ui.Element {
+	return button.OnClick(func() {
+		same := a.aiPopup != nil && a.aiPopup.anchor == button
+		a.closeChatPopup()
+		if same {
+			return
+		}
+		theme := a.cfg.colorTheme()
+		card := ui.Stack(ui.Box().Fill().Disabled(true), ui.ScrollView(content()).Fill()).Background(theme.Surface).Radius(14).Border(theme.Border).Clip()
+		a.aiPopup = &chatPopup{anchor: button, card: card, aboveHeight: height}
+		a.aiPopupSlot.Children(card).Hidden(false)
+		a.layoutChatPopup()
+	})
+}
+
+func (a *workspace) layoutChatPopup() {
+	p := a.aiPopup
 	pane, anchor := a.aiPane.Bounds(), p.anchor.Bounds()
 	if anchor.H == 0 || pane.W == 0 {
 		return
@@ -315,31 +361,40 @@ func (a *workspace) layoutChatHistory() {
 	top := anchor.Y + anchor.H - pane.Y + 4
 	w := max(float32(0), min(360, pane.W-right-8))
 	h := max(float32(0), min(396, pane.H-top-8))
+	if p.aboveHeight > 0 {
+		w = min(346, pane.W-16)
+		right = max(8, pane.X+pane.W-anchor.X-w)
+		h = min(p.aboveHeight, anchor.Y-pane.Y-12)
+		top = anchor.Y - pane.Y - h - 4
+	}
 	geometry := ui.Rect{X: right, Y: top, W: w, H: h}
 	if geometry != p.geometry {
 		p.geometry = geometry
-		a.aiHistorySlot.Size(w+right, h+top).Padding(top, right, 0, 0)
+		a.aiPopupSlot.Size(w+right, h+top).Padding(top, right, 0, 0)
 		p.card.Size(w, h)
 	}
 }
 
-func (a *workspace) chatHistoryEvent(e fego.Event) bool {
+func (a *workspace) chatPopupEvent(e fego.Event) bool {
+	if a.doc.OverlayOpen() && (e.Kind == fego.PointerDown || e.Kind == fego.KeyDown) {
+		return false
+	}
 	switch e.Kind {
 	case fego.KeyDown:
 		if e.Key == "Escape" {
-			a.closeChatHistory()
+			a.closeChatPopup()
 			return true
 		}
 	case fego.Focus:
 		if !e.Focused {
-			a.closeChatHistory()
+			a.closeChatPopup()
 		}
 	case fego.PointerDown:
 		scale := a.contentScale()
 		x, y := e.X/scale, e.Y/scale
 		inside := func(r ui.Rect) bool { return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H }
-		if !inside(a.aiHistory.card.Bounds()) && !inside(a.aiHistory.anchor.Bounds()) {
-			a.closeChatHistory()
+		if !inside(a.aiPopup.card.Bounds()) && !inside(a.aiPopup.anchor.Bounds()) {
+			a.closeChatPopup()
 		}
 	}
 	return false
@@ -372,7 +427,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 					message.SetText(a.tr(err.Error())).Hidden(false)
 					return
 				}
-				a.closeChatHistory()
+				a.closeChatPopup()
 				a.resumeChat(chat)
 			})
 		}()
@@ -419,9 +474,9 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 	theme := a.cfg.colorTheme()
 	// The back of the card absorbs hits between rows, leaving the rest of the workspace interactive.
 	card := ui.Stack(ui.Box().Fill().Disabled(true), body).Radius(10).Background(theme.Surface).Border(theme.Border).Clip().Label(a.tr("聊天历史记录"))
-	a.aiHistory = &chatHistoryPopup{anchor: anchor, card: card, cancel: cancel}
-	a.aiHistorySlot.Children(card).Hidden(false)
-	a.layoutChatHistory()
+	a.aiPopup = &chatPopup{anchor: anchor, card: card, cancel: cancel}
+	a.aiPopupSlot.Children(card).Hidden(false)
+	a.layoutChatPopup()
 	pending := a.chatWriteDone
 	go func() {
 		if pending != nil {

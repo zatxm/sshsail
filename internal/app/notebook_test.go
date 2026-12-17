@@ -887,6 +887,71 @@ func TestNotebookTableMenuInsertsOnePlainLine(t *testing.T) {
 	}
 }
 
+func TestNotebookCodeEditingSurface(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: t.Context()}
+	a.build()
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	a.notes = n
+	host := notebookInputHost{historyTestHost: &historyTestHost{Tester: &ui.Tester{
+		Document: a.doc, Width: 1360, Height: 850, Scale: 1,
+	}}, a: a}
+	a.view = a.doc.Mount(host)
+	defer a.view.Close()
+	n.openNotebook(n.newNotebookPage("", nil))
+	c := n.canvas
+	text := "echo hello\n\t" + strings.Repeat("log ", 15) + "\nexit"
+	c.insert(notebookBlock{Kind: "group", X: 28, Y: 30, Width: 320, Items: []notebookBlock{
+		{ID: rand.Text(), Kind: "text", Text: "示例"},
+		{ID: rand.Text(), Kind: "code", Text: text},
+	}}, false)
+	frame := func() {
+		for range 4 {
+			a.view.Event(fego.Event{Kind: fego.Paint})
+			a.layoutNotebook()
+		}
+	}
+	frame()
+	group := c.widgets[c.page.Blocks[0].ID]
+	w := group.items[1]
+	bounds := w.richText.Bounds()
+	normal := host.Snapshot()
+	if len(w.flow.lines) <= 3 || len(w.flow.runs) < 2 || !strings.HasPrefix(w.flow.runs[1].text, "    ") {
+		t.Fatal("missing soft wrap or tab expansion")
+	}
+	for _, theme := range []string{"light", "dark"} {
+		a.cfg.Theme = theme
+		a.applyTheme()
+		a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: host.node("代码块").ID, Action: "setCaret", Text: "4"})
+		frame()
+		if !w.editor.ContainsFocus() || w.richText.Bounds() != bounds || w.flow.caret.offset != 4 {
+			t.Fatalf("%s: focusing code moved the block or lost the caret", theme)
+		}
+		edited := host.Snapshot()
+		r := remotePixelBounds(bounds, 1)
+		caret := w.flow.caretRect(4)
+		for y := 0; y < r.Dy(); y++ {
+			for x := 0; x < r.Dx(); x++ {
+				if math.Abs(float64(x)-float64(caret.X)) <= 2 {
+					continue
+				}
+				pos := r.Min.Add(image.Pt(x, y))
+				if normal.RGBAAt(pos.X, pos.Y) != edited.RGBAAt(pos.X, pos.Y) {
+					t.Fatalf("%s: focus changed code at %v", theme, pos)
+				}
+			}
+		}
+		plain := group.items[0].editor.Bounds()
+		if edited.RGBAAt(int(plain.X+plain.W-18), int(plain.Y+plain.H/2)) != ui.Light.Background {
+			t.Fatal("plain text above the code gained an inner frame")
+		}
+	}
+	a.Event(fego.Event{Kind: fego.Text, Text: "!"})
+	frame()
+	if w.editor.Text() != "echo!"+text[4:] {
+		t.Fatal("text not inserted at the visible caret")
+	}
+}
+
 func TestNotebookTableLinksAndCharacters(t *testing.T) {
 	a := &workspace{w: &fego.Window{}, ctx: t.Context(), cfg: Settings{Theme: "dark"}}
 	a.build()

@@ -65,16 +65,40 @@ func requestAnswer(ctx context.Context, p aiProvider, key string, history []chat
 	return answerProgress(ctx, p, key, history, nil, nil)
 }
 func answerProgress(ctx context.Context, p aiProvider, key string, history []chatTurn, update func(string), usage *tokenUsage) (string, error) {
+	return providerAnswer(ctx, p, key, history, update, usage, false)
+}
+
+func providerAnswer(ctx context.Context, p aiProvider, key string, history []chatTurn, update func(string), usage *tokenUsage, tools bool) (string, error) {
 	if p.cli() {
+		if tools {
+			history = textToolHistory(history)
+		}
 		return cliReply(ctx, p, history)
 	}
+	original := history
+	var system string
+	if p.Kind == "Anthropic" && len(history) > 0 && history[0].Role == "system" {
+		system, history = history[0].Content, history[1:]
+	}
 	suffix := "/chat/completions"
-	body := map[string]any{"model": p.Model, "messages": chatMessages(history, p), "max_tokens": 2048}
+	messages := chatMessages(history, p)
+	body := map[string]any{"model": p.Model, "messages": messages, "max_tokens": 2048}
 	if p.Kind == "Anthropic" {
 		suffix = "/messages"
+		if system != "" {
+			body["system"] = system
+		}
 	} else if p.Format == "Responses" {
 		suffix = "/responses"
-		body = map[string]any{"model": p.Model, "input": chatMessages(history, p), "max_output_tokens": 2048, "store": false}
+		body = map[string]any{"model": p.Model, "input": messages, "max_output_tokens": 2048, "store": false}
+	}
+	if tools {
+		body["tools"] = assistantFunctions(p)
+		if p.Kind == "Anthropic" {
+			body["tool_choice"] = map[string]any{"type": "auto", "disable_parallel_tool_use": true}
+		} else {
+			body["parallel_tool_calls"] = false
+		}
 	}
 	if effort := p.Efforts[p.Model]; effort != "" {
 		if suffix == "/responses" {
@@ -85,7 +109,7 @@ func answerProgress(ctx context.Context, p aiProvider, key string, history []cha
 			body["max_completion_tokens"] = 2048
 		} else if effort != "minimal" {
 			body["max_tokens"] = 4096
-			body["thinking"] = map[string]any{"type": "enabled", "budget_tokens": 2048}
+			body["output_config"] = map[string]string{"effort": effort}
 		}
 	}
 	if update != nil {
@@ -120,22 +144,32 @@ func answerProgress(ctx context.Context, p aiProvider, key string, history []cha
 		return "", httpclient.RedactError(e)
 	}
 	defer res.Body.Close()
+	if tools && (res.StatusCode == 400 || res.StatusCode == 422) {
+		// Some compatible endpoints only support text. Retry rejected schemas
+		// without native tools, never repeat a successful request.
+		detail, _ := io.ReadAll(io.LimitReader(res.Body, 8192))
+		msg := strings.ToLower(string(detail))
+		if strings.Contains(msg, "tool") || strings.Contains(msg, "function") {
+			res.Body.Close()
+			return providerAnswer(ctx, p, key, textToolHistory(original), update, usage, false)
+		}
+	}
 	if res.StatusCode/100 != 2 {
 		return "", fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	if update != nil && strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		return streamedAnswer(res.Body, update, usage)
 	}
-	var result struct {
-		Usage   apiUsage
-		Output  []struct{ Content []struct{ Type, Text string } }
-		Choices []struct{ Message chatTurn }
-		Content []struct{ Type, Text string }
-	}
+	var result modelReply
 	if e = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&result); e != nil {
 		return "", e
 	}
 	usage.add(result.Usage)
+	if tools {
+		if call, err := result.toolRequest(); err != nil || call != "" {
+			return call, err
+		}
+	}
 	var answer string
 	if p.Kind == "Anthropic" {
 		var text []string
@@ -155,6 +189,13 @@ func answerProgress(ctx context.Context, p aiProvider, key string, history []cha
 		}
 	} else if len(result.Choices) > 0 {
 		answer = result.Choices[0].Message.Content
+	}
+	// A provider with native tools must identify calls separately from
+	// ordinary assistant text, including quoted examples of JSON commands.
+	if tools {
+		if call, err := parseAssistantCall(answer); err != nil || call.name != "" {
+			return "", errors.New("模型未发起工具调用，未执行操作")
+		}
 	}
 	if strings.TrimSpace(answer) == "" {
 		return "", errors.New("服务未返回文本")
@@ -386,6 +427,7 @@ func (a *workspace) terminalExcerpt(t *tab) string {
 	return terminalContext(v)
 }
 func (a *workspace) showChat() {
+	a.aiQuestions = nil
 	a.aiPaneContext = nil
 	if a.aiCancel != nil {
 		a.aiCancel()
@@ -432,15 +474,16 @@ func (a *workspace) showChat() {
 		a.aiProviderID = a.cfg.defaultAIProvider()
 	}
 	var providers []aiProvider
-	var providerNames []string
 	for _, v := range a.cfg.Providers {
 		if !v.Disabled && slices.ContainsFunc(models, func(m aiProvider) bool { return m.ID == v.ID }) {
 			providers = append(providers, v)
-			providerNames = append(providerNames, v.Name)
 		}
 	}
 	providerIndex := max(0, slices.IndexFunc(providers, func(v aiProvider) bool { return v.ID == a.aiProviderID }))
 	provider := providers[providerIndex]
+	if provider.ID != a.aiProviderID {
+		a.aiEffort = nil
+	}
 	a.aiProviderID = provider.ID
 	var names []string
 	for _, v := range models {
@@ -454,27 +497,28 @@ func (a *workspace) showChat() {
 	}
 	p := provider
 	p.Model = names[modelIndex]
+	if a.aiModel != p.Model {
+		a.aiEffort = nil
+	}
 	a.aiModel = p.Model
-	selectProvider := ui.Select(providerNames, providerIndex).Label(a.tr("服务商")).Tooltip(provider.Name).Grow(1).Height(32).Clip()
-	selectModel := ui.Select(names, modelIndex).Label(a.tr("模型")).Tooltip(p.Model).Grow(1).Height(32).Clip()
-	selectProvider.OnSelect(func(i int) { a.aiProviderID = providers[i].ID; a.aiModel = ""; a.showChat() })
-	selectModel.OnSelect(func(i int) { a.aiModel = names[i]; a.showChat() })
-	view := ui.Column().FillWidth().Gap(12).Padding(0, 0, ui.CardShadowHeight, 0)
+	theme := a.cfg.colorTheme()
+	modelButton := a.chatModelButton(providers, providerIndex, names, modelIndex)
+	view := ui.Column().FillWidth().Gap(14).Padding(4, 6, 4, 0)
+	hintTitle := ui.Text("").Bold().FontSize(16)
+	hintText := ui.WrappedText("").Muted().FillWidth()
+	welcome := ui.Column(hintTitle, hintText).Gap(7).Padding(16, 8).FillWidth()
 	var draftActions []*ui.Element
 	canSaveDraft := func() bool {
 		t := a.aiTarget
-		return a.validChatTarget(t) && t.profile != nil && t.profile.Protocol == "SSH" && t.term != nil && !t.term.ended
+		return !a.aiGeneralChat && a.validChatTarget(t) && t.profile != nil && t.profile.Protocol == "SSH" && t.term != nil && !t.term.ended
 	}
 	paint := func() {
 		draftActions = nil
+		a.aiQuestions = nil
 		var blocks []*ui.Element
 		for _, m := range a.aiChat {
 			if m.Role == "user" {
-				card := ui.Card(ui.WrappedText(m.Content).SelectableText().FillWidth()).Padding(10).FillWidth()
-				for _, im := range m.Images {
-					card.Append(ui.WrappedText(im.Name).Muted())
-				}
-				blocks = append(blocks, card)
+				blocks = append(blocks, a.chatQuestion(m))
 			} else {
 				reply := a.chatReply(m)
 				actions := ui.Row(iconButton("copy", a.tr("复制回复"), func() { a.w.SetClipboard(m.Content) }))
@@ -488,27 +532,38 @@ func (a *workspace) showChat() {
 				blocks = append(blocks, ui.Column(reply, actions).FillWidth())
 			}
 		}
+		if len(blocks) == 0 {
+			blocks = append(blocks, welcome)
+		}
 		view.Children(blocks...)
 	}
 	paint()
-	edit := ui.TextArea(a.aiDraft).Label(a.tr("问题")).Placeholder(a.tr("输入问题，@添加上下文")).FillWidth().Height(78)
-	style := ui.Select(a.trOptions([]string{"问答", "托管"}), 0).Label(a.tr("回答方式")).Width(110).Height(32)
-	if a.aiAgent {
-		style.SetSelected(1)
-	}
-	risk := ui.Select(a.trOptions([]string{"低风险", "中风险", "高风险"}), a.cfg.AI.riskLevel()).Label(a.tr("风险级别")).Width(90).Height(32).Hidden(!a.aiAgent)
-	if a.aiRisk != nil {
-		risk.SetSelected(*a.aiRisk)
-	}
-	risk.OnSelect(func(i int) { a.aiRisk = &i })
-	style.OnSelect(func(i int) { a.aiAgent = i == 1; risk.Hidden(!a.aiAgent) })
+	edit := ui.WrappedTextArea(a.aiDraft).Label(a.tr("问题")).Placeholder(a.tr("输入问题，@添加上下文")).Height(72)
+	modeName := ui.Text("App").FontSize(13).Muted()
+	mode := ui.Row(sizedGlyph("laptop", 17), modeName, sizedGlyph("down", 12)).Gap(5).Padding(0, 7).Height(28).Radius(8).Label(a.tr("对话模式"))
+	mode.OnClick(func() {
+		r := mode.Bounds()
+		a.doc.ContextMenu(mode, r.X, r.Y+r.H,
+			ui.MenuItem{Label: "App", Action: func() { a.aiGeneralChat = false; a.aiPaneContext() }},
+			ui.MenuItem{Label: a.tr("通用"), Action: func() { a.aiGeneralChat = true; a.aiPaneContext() }})
+	})
+	permission, updatePermission := a.chatPermissionButton()
 	images := slices.Clone(a.aiImages)
-	attachments := ui.Row().Gap(4).Hidden(true)
+	chips := ui.Column().FillWidth().Gap(3)
+	attachments := ui.ScrollView(chips).Padding(0, 8).FillWidth().Hidden(true)
 	var send, stop *ui.Element
+	sendTheme := theme
 	readingAttachment := false
 	updateSend := func() {
 		if send != nil {
-			send.Disabled(a.aiCancel != nil || readingAttachment || strings.TrimSpace(edit.Text()) == "" && len(images) == 0)
+			disabled := a.aiCancel != nil || readingAttachment || strings.TrimSpace(edit.Text()) == "" && len(images) == 0 && len(a.aiReferences) == 0
+			bg := theme.Accent
+			sendTheme.Muted = theme.AccentText
+			if disabled {
+				bg.A = 42
+				sendTheme.Muted = theme.Text
+			}
+			send.Disabled(disabled).Background(bg)
 		}
 	}
 	var refresh func()
@@ -516,35 +571,41 @@ func (a *workspace) showChat() {
 		updateSend()
 		a.aiImages = slices.Clone(images)
 		var items []*ui.Element
-		for i, img := range images {
-			removeLabel := a.tr("移除附件")
-			remove := iconButton("close", removeLabel, func() { images = slices.Delete(images, i, i+1); refresh() }).Tooltip(removeLabel)
-			items = append(items, ui.Row(ui.Text(img.Name).Clip(), remove).Gap(2))
+		chip := func(label string, remove func()) {
+			button := sizedIconButton("close", a.tr("移除附件"), 14, remove).Size(24, 24).Disabled(a.aiCancel != nil)
+			items = append(items, ui.Row(ui.Text(label).FontSize(13).Clip().Grow(1).Tooltip(label), button).Padding(0, 3, 0, 8).FillWidth().Height(26).Background(theme.Raised).Radius(7))
 		}
-		attachments.Children(items...).Hidden(len(items) == 0)
+		for i, ref := range a.aiReferences {
+			chip(ref.label, func() { a.aiReferences = slices.Delete(a.aiReferences, i, i+1); refresh() })
+		}
+		for i, img := range images {
+			chip(img.Name, func() { images = slices.Delete(images, i, i+1); refresh() })
+		}
+		chips.Children(items...)
+		attachments.Height(float32(min(3, len(items)) * 29)).Hidden(len(items) == 0)
 	}
 	refresh()
-	stop = iconButton("stop", a.tr("停止"), func() {
+	actionTheme := theme
+	actionTheme.Muted = theme.AccentText
+	stop = sizedIconButton("stop", a.tr("停止"), 16, func() {
 		if a.aiCancel != nil {
 			a.aiCancel()
 		}
-	}).Disabled(true)
-	send = iconButton("send", a.tr("发送"), func() {
+	}, &actionTheme).Size(34, 34).Radius(17).Background(theme.Accent).Hidden(true)
+	send = sizedIconButton("up", a.tr("发送"), 20, func() {
 		prompt := strings.TrimSpace(edit.Text())
-		if prompt == "" && len(images) == 0 || a.aiCancel != nil {
+		if prompt == "" && len(images) == 0 && len(a.aiReferences) == 0 || a.aiCancel != nil || readingAttachment {
 			return
 		}
-		diagnostics := a.aiAgent
+		provider := p
+		if a.aiEffort != nil {
+			provider.Efforts = map[string]string{p.Model: *a.aiEffort}
+		}
+		appMode := !a.aiGeneralChat
 		target, prefs, lang := a.aiTarget, a.cfg.AI, a.cfg.Language
-		prefs.AutoRisk = risk.Selected()
-		if diagnostics && !a.validChatTarget(target) {
-			feedback(a.tr("请先选择终端连接"))
-			return
-		}
-		if !a.cfg.AI.ShowSecrets {
-			prompt = redactSensitive(prompt)
-		}
-		if len(prompt) > (a.cfg.AI.attachmentLimit()<<20)+65536 {
+		prefs.Permission = a.chatPermission()
+		prompt, expanded := a.chatPrompt(prompt)
+		if len(expanded) > (prefs.attachmentLimit()<<20)+65536 {
 			feedback(a.tr("问题过长"))
 			return
 		}
@@ -552,57 +613,78 @@ func (a *workspace) showChat() {
 		for len(history) > 1 && history[0].Role != "user" {
 			history = history[1:]
 		}
+		turns := slices.Clone(chatContext(history))
+		if len(turns) == 0 {
+			feedback(a.tr("问题过长"))
+			return
+		}
+		turns[len(turns)-1].Content = expanded
 		ctx, cancel := context.WithCancel(a.ctx)
 		a.aiCancel = cancel
 		generation := a.aiGeneration
-		send.Disabled(true).Busy(true)
-		stop.Disabled(false)
-		selectModel.Disabled(true)
-		selectProvider.Disabled(true)
-		style.Disabled(true)
-		risk.Disabled(true)
+		send.Disabled(true)
+		stop.Hidden(false)
+		send.Hidden(true)
+		refresh()
+		modelButton.Disabled(true)
+		mode.Disabled(true)
+		permission.Disabled(true)
 		edit.ReadOnly(true)
 		a.aiPaneContext()
 		feedback("")
 		started := time.Now()
 		partial := ui.WrappedText("").SelectableText().FillWidth()
-		view.Append(ui.WrappedText(prompt).SelectableText().Muted().FillWidth(), partial)
+		if len(a.aiChat) == 0 {
+			view.Children()
+		}
+		view.Append(a.chatQuestion(history[len(history)-1]), partial)
 		var progress chatProgress
 		go func() {
-			if diagnostics {
+			if appMode && target != nil {
 				stopSession := context.AfterFunc(target.term.ctx, cancel)
 				defer stopSession()
 			}
 			key := ""
 			var e error
-			if p.KeyRef != "" {
-				key, e = credentials.Get(p.KeyRef)
+			if provider.KeyRef != "" {
+				key, e = credentials.Get(provider.KeyRef)
 			}
 			answer := ""
 			var usage tokenUsage
-			if e == nil && diagnostics {
+			if e == nil && appMode {
 				request := func(ctx context.Context, turns []chatTurn, count *tokenUsage) (string, error) {
-					return answerProgress(ctx, p, key, turns, nil, count)
+					return providerAnswer(ctx, provider, key, turns, nil, count, true)
 				}
-				confirm := func(label string) error {
-					title := localize(lang, "确认会话诊断")
-					detail := fmt.Sprintf(localize(lang, "允许将「%s」发送给%s？"), localize(lang, label), p.Name)
-					_, _, err := authDialog(context.WithValue(ctx, promptWorkspace{}, a), title, detail, nil, []string{"允许本次访问"})
+				confirm := func(call assistantCall) error {
+					label := call.title(lang)
+					detail := fmt.Sprintf(localize(lang, "允许将「%s」发送给%s？"), label, provider.Name)
+					button := "允许本次访问"
+					if call.name == "restart_app" {
+						button = "重启"
+						detail = localize(lang, "确定重启SshSail？当前会话将关闭。")
+					} else if assistantTools[call.name].action {
+						detail = fmt.Sprintf(localize(lang, "允许执行「%s」？"), label)
+					}
+					_, _, err := authDialog(context.WithValue(ctx, promptWorkspace{}, a), localize(lang, "确认操作"), detail, nil, []string{button})
 					return err
 				}
 				step := 0
-				answer, e = diagnoseSession(ctx, chatContext(history), prefs, request, confirm, func(name string) (string, error) {
+				execute := func(call assistantCall) (string, error) {
 					step++
-					title := fmt.Sprintf(localize(lang, "第%d/%d步 · %s"), step, prefs.stepLimit(), localize(lang, diagnosticTools[name].label))
+					title := fmt.Sprintf(localize(lang, "第%d/%d步 · %s"), step, prefs.stepLimit(), call.title(lang))
+					if prefs.stepLimit() == 0 {
+						title = fmt.Sprintf(localize(lang, "第%d步 · %s"), step, call.title(lang))
+					}
 					a.post(func() {
 						if generation == a.aiGeneration && ctx.Err() == nil {
 							feedback(title)
 						}
 					})
-					return a.readDiagnostic(ctx, target, name)
-				}, &usage)
+					return a.runAssistantTool(ctx, target, call, generation)
+				}
+				answer, e = runAppChat(ctx, turns, prefs, request, confirm, execute, &usage)
 			} else if e == nil {
-				answer, e = answerProgress(ctx, p, key, chatContext(history), func(text string) {
+				answer, e = answerProgress(ctx, provider, key, turns, func(text string) {
 					if !progress.update(text) {
 						return
 					}
@@ -624,12 +706,12 @@ func (a *workspace) showChat() {
 				}
 				cancel()
 				a.aiCancel = nil
-				send.Busy(false).Disabled(false)
-				stop.Disabled(true)
-				selectModel.Disabled(false)
-				selectProvider.Disabled(false)
-				style.Disabled(false)
-				risk.Disabled(false)
+				send.Hidden(false)
+				stop.Hidden(true)
+				refresh()
+				modelButton.Disabled(false)
+				mode.Disabled(false)
+				permission.Disabled(false)
 				edit.ReadOnly(false)
 				defer func() {
 					if !a.aiPaneOpen {
@@ -665,6 +747,7 @@ func (a *workspace) showChat() {
 				a.aiChat = append(history, turn)
 				edit.SetText("")
 				a.aiDraft = ""
+				a.aiReferences = nil
 				images = nil
 				refresh()
 				if a.cfg.AI.savesChats() {
@@ -675,19 +758,19 @@ func (a *workspace) showChat() {
 				} else {
 					feedback("")
 				}
-				if a.aiPaneOpen {
+				if a.aiPaneOpen && (theme != a.cfg.colorTheme() || lang != a.cfg.Language) {
+					a.showChat()
+				} else if a.aiPaneOpen {
 					paint()
 				}
 			})
 		}()
-	})
-	connection := ui.Button("", nil).Label(a.tr("选择连接")).Height(32).Grow(1).Clip()
+	}, &sendTheme).Size(34, 34).Radius(17)
+	targetName := ui.Text("").FontSize(13).Muted().Grow(1).Clip()
+	connection := ui.Row(sizedGlyph("terminal", 16), targetName).Label(a.tr("选择连接")).Height(28).Padding(0, 7).Gap(5).Radius(8).Clip()
 	connection.OnClick(func() {
-		items := []ui.MenuItem{{Label: a.tr("未选择连接（普通问答）"), Action: func() {
+		items := []ui.MenuItem{{Label: a.tr("不关联终端"), Action: func() {
 			a.aiTarget = nil
-			a.aiAgent = false
-			style.SetSelected(0)
-			risk.Hidden(true)
 			a.aiPaneContext()
 		}}}
 		for _, t := range a.tabs {
@@ -698,24 +781,44 @@ func (a *workspace) showChat() {
 		r := connection.Bounds()
 		a.doc.ContextMenu(connection, r.X, r.Y+r.H, items...)
 	})
-	contextBtn := iconButton("mention", a.tr("添加上下文"), func() { a.chatContextDialog(edit) })
 	edit.OnChange(func(s string) {
 		a.aiDraft = s
 		updateSend()
 		if strings.HasSuffix(s, "@") && a.currentDialog() == nil && a.aiCancel == nil && a.aiPaneOpen {
-			a.chatContextDialog(edit)
+			a.chatContextDialog(edit, refresh)
 		}
 	})
-	var attach *ui.Element
-	attach = iconButton("paperclip", a.tr("添加附件"), func() {
-		a.attachChatFile(edit, feedback, func(b bool) {
-			readingAttachment = b
-			attach.Busy(b).Disabled(b || a.aiCancel != nil)
-			updateSend()
-		}, &images, refresh)
+	add := iconButton("plus", a.tr("添加"), nil).Size(32, 32).Radius(16)
+	add.OnClick(func() {
+		items := []ui.MenuItem{
+			{Label: a.tr("添加附件"), Action: func() {
+				a.attachChatFile(feedback, func(b bool) {
+					readingAttachment = b
+					add.Busy(b).Disabled(b || a.aiCancel != nil)
+					updateSend()
+				}, &images, refresh)
+			}},
+			{Label: a.tr("添加上下文"), Action: func() { a.chatContextDialog(edit, refresh) }},
+		}
+		if canSaveDraft() {
+			items = append(items, ui.MenuItem{Label: a.tr("上传文件到SSH主机"), Action: func() { a.chatUpload(a.aiTarget) }})
+		}
+		r := add.Bounds()
+		a.doc.ContextMenu(add, r.X, r.Y+r.H, items...)
 	})
-	upload := iconButton("upload-file", a.tr("上传文件到SSH主机"), func() { a.chatUpload(a.aiTarget) })
+	sessionRow := ui.Row(mode, ui.Column(connection).AlignItems(ui.Start).Grow(1)).Gap(4).FillWidth()
 	a.aiPaneContext = func() {
+		connection.Hidden(a.aiGeneralChat)
+		if a.aiGeneralChat {
+			modeName.SetText(a.tr("通用"))
+			hintTitle.SetText(a.tr("通用"))
+			hintText.SetText(a.tr("直接与模型对话，不调用应用工具。"))
+		} else {
+			modeName.SetText("App")
+			hintTitle.SetText(a.tr("需要我做什么？"))
+			hintText.SetText(a.tr("试试“打开主机列表”，或选择终端后询问磁盘空间。"))
+		}
+		updatePermission()
 		updateSave()
 		if !a.validChatTarget(a.aiTarget) {
 			a.aiTarget = nil
@@ -725,11 +828,10 @@ func (a *workspace) showChat() {
 			title = a.chatTargetName(a.aiTarget)
 		}
 		busy := a.aiCancel != nil
-		connection.SetText(title).Tooltip(title).Disabled(busy)
-		contextBtn.Disabled(busy)
-		attach.Disabled(busy || readingAttachment)
+		targetName.SetText(title)
+		connection.Tooltip(title).Disabled(busy)
+		add.Disabled(busy || readingAttachment)
 		updateSend()
-		upload.Disabled(busy || !canSaveDraft())
 		for _, b := range draftActions {
 			b.Hidden(!canSaveDraft())
 		}
@@ -741,14 +843,17 @@ func (a *workspace) showChat() {
 		a.aiDraft = ""
 		a.aiImages = nil
 		a.aiProviderID, a.aiModel = "", ""
-		a.aiRisk = nil
-		a.aiAgent = false
+		a.aiReferences = nil
+		a.aiPermission = nil
+		a.aiEffort = nil
+		a.aiGeneralChat = false
 		a.aiTarget = nil
 		a.showChat()
 	})
 	head := a.assistantHeader(a.tr("AI"), clear, saveButton, historyButton, iconButton("settings", a.tr("模型服务商"), a.aiSettings))
-	pickers := ui.Row(selectProvider, selectModel).Gap(6).FillWidth()
-	tools := ui.Row(style, ui.Box().Grow(1), attach.Size(26, 30), upload.Size(26, 30), stop.Size(26, 30), send.Size(26, 30)).Gap(2).FillWidth()
-	composer := ui.Card(ui.Row(connection, risk, contextBtn.Size(28, 30)).Gap(4).FillWidth(), attachments, edit, pickers, tools).Padding(6).Gap(5).FillWidth()
-	a.setAssistantPanel("chat", ui.Column(head, ui.Separator(), ui.ScrollView(view).Grow(1).FillWidth(), composer, status).Padding(8).Gap(6).Fill())
+	tools := ui.Row(add, permission, ui.Column(modelButton).AlignItems(ui.End).Grow(1), stop, send).Gap(3).Padding(0, 5).FillWidth()
+	field := ui.InputGroup(edit, nil, nil).FillWidth().Border(theme.Surface).Background(theme.Surface).Radius(18)
+	composer := ui.Column(attachments, field, tools).Padding(6, 5, 10, 5).Gap(2).FillWidth().Radius(24).Border(theme.Border).Background(theme.Surface)
+	footer := ui.Column(sessionRow, composer).Gap(5).FillWidth()
+	a.setAssistantPanel("chat", ui.Column(head, ui.ScrollView(view).Grow(1).FillWidth(), status, footer).Padding(10).Gap(8).Fill())
 }

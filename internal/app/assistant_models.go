@@ -18,7 +18,8 @@ import (
 )
 
 type aiPrefs struct {
-	AutoRisk, MaxSteps          int `json:",omitempty"`
+	Permission                  int
+	MaxSteps                    *int `json:",omitempty"`
 	DefaultProvider             string
 	ContextLines, AttachmentMiB int
 	ShowSecrets                 bool
@@ -35,9 +36,9 @@ func (p aiPrefs) lines() int {
 }
 func (p aiPrefs) attachmentLimit() int {
 	if p.AttachmentMiB <= 0 {
-		return 1
+		return 2
 	}
-	return min(p.AttachmentMiB, 8)
+	return min(p.AttachmentMiB, 10)
 }
 func (p aiProvider) names() []string {
 	names := slices.Clone(p.Models)
@@ -377,7 +378,7 @@ func (a *workspace) modelCatalog(id string) {
 				result := results[name]
 				a.doc.ContextMenu(more, r.X, r.Y+r.H,
 					ui.MenuItem{Label: a.tr("测试模型"), Disabled: cancelBatch != nil || result != nil && result.running, Action: func() { probe(catalog, name, nil) }},
-					ui.MenuItem{Label: a.tr("推理强度"), Action: func() { a.modelEffortDialog(name, p.Efforts[name], save) }},
+					ui.MenuItem{Label: a.tr("推理强度"), Disabled: p.cli(), Action: func() { a.modelEffortDialog(p, name, save) }},
 					ui.MenuItem{Label: a.tr("设置默认"), Disabled: name == defaultName && active, Action: func() {
 						save(func(v *aiProvider) {
 							v.Models = v.names()
@@ -535,9 +536,23 @@ func testProviderModel(ctx context.Context, p aiProvider, name string) (time.Dur
 	return time.Since(start), err
 }
 
-func (a *workspace) modelEffortDialog(name, current string, save func(func(*aiProvider)) bool) {
-	levels := []string{"", "low", "medium", "high", "minimal", "xhigh", "max"}
-	choice := ui.Select(append([]string{a.tr("服务默认")}, levels[1:]...), max(0, slices.Index(levels, current))).FloatingLabel(a.tr("推理强度")).FillWidth()
+func (a *workspace) effortOptions(p aiProvider, current string, compact bool) ([]string, []string, int) {
+	levels := []string{"", "minimal", "low", "medium", "high", "xhigh", "max"}
+	labels := []string{"服务默认", "极低", "低", "中", "高", "极高", "最高"}
+	if compact {
+		labels[0] = "默认"
+	}
+	if p.Kind == "Anthropic" {
+		levels = slices.Delete(levels, 1, 2)
+		labels = slices.Delete(labels, 1, 2)
+	}
+	return a.trOptions(labels), levels, max(0, slices.Index(levels, current))
+}
+
+func (a *workspace) modelEffortDialog(p aiProvider, name string, save func(func(*aiProvider)) bool) {
+	labels, levels, index := a.effortOptions(p, p.Efforts[name], false)
+	choice := ui.Select(labels, index).Label(a.tr("推理强度"))
+	choice.FloatingLabel(a.tr("推理强度")).FillWidth()
 	apply := func() {
 		if save(func(v *aiProvider) {
 			v.Efforts = cloneEfforts(v.Efforts)
@@ -603,24 +618,23 @@ func (a *workspace) aiBehavior() *ui.Element {
 			a.doc.CloseDialog()
 		})), nil)
 	}
-	risk := ui.Segmented(a.trOptions([]string{"低", "中", "高"}), cfg.riskLevel())
-	risk.Width(controlWidth)
-	risk.OnSelect(func(i int) {
+	permission := ui.Select(a.trOptions(permissionNames), cfg.permission()).Label(a.tr("权限")).Width(controlWidth)
+	permission.OnSelect(func(i int) {
 		s := a.cfg
-		s.AI.AutoRisk = i
+		s.AI.Permission = i
 		if !a.savePreferences(s) {
-			risk.SetSelected(a.cfg.AI.riskLevel())
+			permission.SetSelected(a.cfg.AI.permission())
 		}
 	})
-	steps := ui.TextInput(strconv.Itoa(cfg.stepLimit())).Label(a.tr("最大步数")).Width(controlWidth)
-	stepError := ui.Text(a.tr("请输入1到500的整数")).TextColor(a.cfg.colorTheme().Danger).Hidden(true)
+	steps := ui.TextInput(strconv.Itoa(cfg.stepLimit())).Label(a.tr("工具调用上限")).Width(controlWidth)
+	stepError := ui.Text(a.tr("请输入0到1000的整数")).TextColor(a.cfg.colorTheme().Danger).Hidden(true)
 	steps.OnChange(func(text string) {
 		n, err := strconv.Atoi(strings.TrimSpace(text))
-		valid := err == nil && n >= 1 && n <= 500
+		valid := err == nil && n >= 0 && n <= maxToolCalls
 		stepError.Hidden(valid)
 		if valid && n != a.cfg.AI.stepLimit() {
 			s := a.cfg
-			s.AI.MaxSteps = n
+			s.AI.MaxSteps = new(n)
 			if !a.savePreferences(s) {
 				steps.SetText(strconv.Itoa(a.cfg.AI.stepLimit()))
 			}
@@ -632,14 +646,66 @@ func (a *workspace) aiBehavior() *ui.Element {
 	detail := func(icon, title, hint string, control *ui.Element) *ui.Element {
 		return ui.Row(glyph(icon), ui.Column(ui.Text(a.tr(title)), ui.WrappedText(a.tr(hint)).Muted()).Gap(3).Grow(1), control).Gap(10).Padding(10, 18).FillWidth()
 	}
-	return settingsSection(a.tr("助手行为"), settingsCard(
-		detail("shield-check", "无需确认直接执行", "会话诊断按风险等级调用只读工具。读取终端可见文本始终询问。", risk.Element),
-		detail("check-list", "最大步数", "每次回答最多可调用的工具次数。", ui.Column(steps, stepError).Width(controlWidth).Gap(3)),
+	return settingsSection(a.tr("行为"), settingsCard(
+		settingsRow("shield-check", a.tr("权限"), permission),
+		detail("check-list", "工具调用上限", "每次回答可调用工具的次数（0–1000），0表示不限制。", ui.Column(steps, stepError).Width(controlWidth).Gap(3)),
 		choices("context-lines", "终端上下文行数", []int{20, 40, 80, 160, 320}, cfg.lines(), func(p *aiPrefs, n int) { p.ContextLines = n }),
-		choices("paperclip", "文本附件上限（MiB）", []int{1, 2, 4, 8}, cfg.attachmentLimit(), func(p *aiPrefs, n int) { p.AttachmentMiB = n }),
+		choices("paperclip", "附件大小上限（MiB）", []int{1, 2, 4, 8, 10}, cfg.attachmentLimit(), func(p *aiPrefs, n int) { p.AttachmentMiB = n }),
 		toggle("eye-off", "隐藏敏感信息", !cfg.ShowSecrets, func(p *aiPrefs, b bool) { p.ShowSecrets = !b }),
 		toggle("save", "保存对话", cfg.savesChats(), func(p *aiPrefs, b bool) { p.KeepHistory = &b }),
 		settingsRow("chat", a.tr("对话历史"),
-			iconButton("history", a.tr("对话历史"), a.settingsChild(a.aiSettings, a.savedChats)).Tooltip(""),
+			iconButton("history", a.tr("对话历史"), a.savedChats).Tooltip(""),
 			iconButton("trash", a.tr("清空对话记录"), clearHistory))))
+}
+
+func (a *workspace) chatModelButton(providers []aiProvider, providerIndex int, names []string, modelIndex int) *ui.Element {
+	p := providers[providerIndex]
+	modelName := names[modelIndex]
+	current := p.Efforts[modelName]
+	if a.aiEffort != nil {
+		current = *a.aiEffort
+	}
+	labels, levels, index := a.effortOptions(p, current, true)
+	strength := ui.Text(labels[index]).FontSize(13).Muted().Hidden(p.cli())
+	model := ui.Text(modelName).FontSize(13).Muted().Grow(1).Clip()
+	button := ui.Row(model, strength, sizedGlyph("down", 12)).Height(32).Gap(5).Padding(0, 6).Radius(12).Clip().Label(a.tr("选择模型")).Tooltip(p.Name + " · " + modelName)
+	height := float32(124)
+	if !p.cli() {
+		height += 54
+	}
+	return a.bindChatPicker(button, height, func() *ui.Element {
+		var providerNames []string
+		for _, provider := range providers {
+			providerNames = append(providerNames, provider.Name)
+		}
+		field := func(title string, options []string, selected int, choose func(int)) *ui.Element {
+			return ui.Select(options, selected).Label(a.tr(title)).FloatingLabel(a.tr(title)).FillWidth().Height(42).OnSelect(choose)
+		}
+		list := ui.Column(
+			field("服务商", providerNames, providerIndex, func(i int) {
+				if i != providerIndex {
+					a.aiProviderID = providers[i].ID
+					a.aiModel = ""
+					a.aiEffort = nil
+					a.showChat()
+				}
+			}),
+			field("模型", names, modelIndex, func(i int) {
+				if i != modelIndex {
+					a.aiModel = names[i]
+					a.aiEffort = nil
+					a.showChat()
+				}
+			}),
+		).Gap(12).Padding(14).FillWidth()
+		if !p.cli() {
+			list.Append(field("推理强度", labels, index, func(i int) {
+				index = i
+				a.aiEffort = new(levels[i])
+				strength.SetText(labels[i])
+				a.closeChatPopup()
+			}))
+		}
+		return list
+	})
 }

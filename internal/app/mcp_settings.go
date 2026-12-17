@@ -203,7 +203,7 @@ func (a *workspace) mcpClientSettings(standalone *ui.Element) *ui.Element {
 		settingsRow("window", a.tr("客户端"), clients),
 		ui.Column(settingsRow("sync", a.tr("传输方式"), transport), dirRow).Gap(0).FillWidth(),
 		ui.Column(ui.Row(description.Grow(1), copyConfig).Gap(10).FillWidth(), preview, ui.Text(a.tr("预览已隐藏令牌，复制的配置包含访问令牌。")).Muted().FontSize(13).FillWidth()).Padding(8, 18).Gap(6).FillWidth(),
-		settingsRow("history", a.tr("工具调用记录"), iconButton("eye", a.tr("查看记录"), a.settingsChild(a.mcpPage, a.mcpActivityPage))))
+		settingsRow("history", a.tr("工具调用记录"), iconButton("eye", a.tr("查看记录"), a.mcpActivityPage)))
 }
 
 func mcpDirectory(in io.Reader, out io.Writer) error {

@@ -218,6 +218,9 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			line(5, 5.5, 7, 5.5)
 			path(10, 11, 2, 11, 2, 16, 9, 16)
 			path(13, 10.5, 18.5, 14, 13, 17.5, 13, 10.5)
+		case "laptop":
+			path(3, 14, 3, 4, 17, 4, 17, 14)
+			path(1, 16, 3, 14, 17, 14, 19, 16, 18, 17, 2, 17, 1, 16)
 		case "local-job":
 			path(2, 3, 18, 3, 18, 14, 2, 14, 2, 3)
 			path(8, 5.5, 12.5, 8.5, 8, 11.5, 8, 5.5)
@@ -540,6 +543,13 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(7, 2.5, 13, 2.5, 13, 6, 7, 6, 7, 2.5)
 			line(7, 10, 13, 10)
 			line(7, 13, 13, 13)
+		case "tick":
+			path(4, 10, 8, 14, 16, 6)
+		case "unlock":
+			path(4, 9, 16, 9, 16, 17, 4, 17, 4, 9)
+			path(7, 9, 7, 6)
+			arcTo(10, 6, 3, 180, 360)
+			line(10, 12, 10, 14.5)
 		case "lock", "copy-private":
 			path(4, 9, 16, 9, 16, 17, 4, 17, 4, 9)
 			path(7, 9, 7, 6.5)
