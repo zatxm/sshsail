@@ -625,7 +625,8 @@ func TestReplyDetailsSurviveHistory(t *testing.T) {
 func TestChatQuestionAlignment(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	const short, file = "查看日志", "日志截图.png"
-	long := strings.Repeat("请查看最近的日志", 5)
+	// Keep the question multiline even when CI uses narrow fallback glyphs for Chinese.
+	long := strings.Repeat("请查看最近的日志 Check the latest logs. ", 4)
 	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
 	a.cfg.Providers = []aiProvider{{ID: "demo", Kind: "OpenAI", Name: "Example", Models: []string{"example"}}}
 	a.aiChat = []chatTurn{
