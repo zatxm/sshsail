@@ -38,13 +38,21 @@ try {
 
     $app = Start-Process $bin -WorkingDirectory $temp -PassThru
     try {
+        # The first log entry is written after the window is created.
+        $logDir = Join-Path $data 'logs'
+        $log = $null
         for ($i = 0; $i -lt 80; $i++) {
             $app.Refresh()
-            if ($app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+            if ($app.HasExited) { throw "Portable application exited during startup (exit code $($app.ExitCode))" }
+            if ($app.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path -LiteralPath $logDir -PathType Container)) {
+                $log = Get-ChildItem -LiteralPath $logDir -File -Filter 'sshsail-????-??-??.log' |
+                    Where-Object { $_.Length -gt 0 } | Select-Object -First 1
+                if ($log) { break }
+            }
             Start-Sleep -Milliseconds 250
         }
-        if ($app.HasExited -or $app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No portable application window opened' }
-        if (!(Get-ChildItem -LiteralPath (Join-Path $data 'logs') -File -Filter 'sshsail-????-??-??.log')) { throw 'Portable log was written outside its user directory' }
+        if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No portable application window opened within 20 seconds' }
+        if (!$log) { throw "No non-empty daily log appeared in '$logDir' within 20 seconds" }
     } finally {
         if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
     }
