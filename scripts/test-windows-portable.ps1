@@ -40,19 +40,26 @@ try {
     try {
         # The first log entry is written after the window is created.
         $logDir = Join-Path $data 'logs'
-        $log = $null
+        $logReady = $false
         for ($i = 0; $i -lt 80; $i++) {
             $app.Refresh()
             if ($app.HasExited) { throw "Portable application exited during startup (exit code $($app.ExitCode))" }
             if ($app.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path -LiteralPath $logDir -PathType Container)) {
-                $log = Get-ChildItem -LiteralPath $logDir -File -Filter 'sshsail-????-??-??.log' |
-                    Where-Object { $_.Length -gt 0 } | Select-Object -First 1
-                if ($log) { break }
+                $log = Get-ChildItem -LiteralPath $logDir -File -Filter 'sshsail-????-??-??.log' | Select-Object -First 1
+                if ($log) {
+                    # Directory listings can report a stale length while the writer is open.
+                    $stream = [IO.File]::Open($log.FullName, 'Open', 'Read', 'ReadWrite')
+                    try { $logReady = $stream.ReadByte() -ge 0 } finally { $stream.Dispose() }
+                    if ($logReady) {
+                        Write-Host "Verified $($log.Name) (directory listing: $($log.Length) bytes)"
+                        break
+                    }
+                }
             }
             Start-Sleep -Milliseconds 250
         }
         if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No portable application window opened within 20 seconds' }
-        if (!$log) { throw "No non-empty daily log appeared in '$logDir' within 20 seconds" }
+        if (!$logReady) { throw "No non-empty daily log appeared in '$logDir' within 20 seconds" }
     } finally {
         if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
     }
