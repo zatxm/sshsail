@@ -309,6 +309,12 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			}
 			path(12, 12, 12, 17, 15, 17)
 			path(15, 12, 17, 12, 17, 17)
+		case "logs":
+			path(4, 2, 16, 2, 16, 18, 4, 18, 4, 2)
+			for _, y := range []float32{6, 10, 14} {
+				line(6, y, 7, y)
+				line(9, y, 14, y)
+			}
 		case "file-item":
 			ink = tone(ui.RGB(60, 143, 210))
 			path(4, 2, 12, 2, 16, 6, 16, 17, 4, 17, 4, 2)

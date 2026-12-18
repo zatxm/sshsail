@@ -41,9 +41,11 @@ type settingsTab struct {
 	pairLayouts []func()
 
 	refreshUpdate func()
+	refreshLogs   func()
 }
 
 type workspace struct {
+	logs                                           *appLogs
 	titleBar                                       *ui.Element
 	titleMove                                      func(int, int, int)
 	titleMinimize                                  func()
@@ -863,7 +865,7 @@ func (a *workspace) selectTab(t *tab) {
 }
 func (a *workspace) add(t *tab) { a.startVisit(t); a.tabs = append(a.tabs, t); a.selectTab(t) }
 func (a *workspace) problem(err error) {
-	zap.L().Warn("工作区操作失败", zap.Error(err))
+	zap.L().Warn("工作区操作失败", logError(err))
 	a.noticeError(err.Error())
 	if len(a.tabs) == 0 {
 		a.showPage("error", ui.Column(ui.Text(a.tr("无法打开终端")).Bold().TextColor(a.cfg.colorTheme().Danger), ui.Text(a.tr(err.Error())).TextColor(a.cfg.colorTheme().Danger), ui.Button(a.tr("重试"), func() { a.openTerm(nil) })).Padding(24))

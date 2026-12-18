@@ -611,7 +611,7 @@ func (n *notesView) close() {
 			err = errors.Join(e, f.Close())
 		}
 	}
-	zap.L().Error("笔记保存失败，已尝试保留草稿", zap.Error(err))
+	zap.L().Error("笔记保存失败，已尝试保留草稿", logError(err))
 }
 
 func (n *notesView) selectID(id string) {

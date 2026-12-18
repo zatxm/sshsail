@@ -200,6 +200,19 @@ func TestAssistantProviderContinuation(t *testing.T) {
 				}
 				name, args := "create_note", map[string]any{"title": "memo", "content": "private note body", "more": true}
 				if strings.Contains(string(raw), "created memo") {
+					var body struct{ Messages, Input []chatTurn }
+					if err := json.Unmarshal(raw, &body); err != nil {
+						t.Error(err)
+						return
+					}
+					turns := append(body.Messages, body.Input...)
+					n := len(turns)
+					if n < 3 || turns[n-3].Content != "save and open" ||
+						turns[n-2].Role != "assistant" || !strings.Contains(turns[n-2].Content, "create_note") ||
+						turns[n-1].Role != "user" || !strings.Contains(turns[n-1].Content, "created memo") ||
+						strings.Contains(turns[n-1].Content, "save and open") {
+						t.Error("expected the original request, completed tool and result as separate turns")
+					}
 					name, args = "open_note", map[string]any{"title": "memo"}
 				}
 				data, _ := json.Marshal(args)

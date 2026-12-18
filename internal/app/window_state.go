@@ -82,6 +82,6 @@ func (a *workspace) saveWindowState() {
 		err = writeAtomic(filepath.Join(runningDataDir, "window.json"), bytes.NewReader(data))
 	}
 	if err != nil {
-		zap.L().Warn("保存窗口状态失败", zap.Error(err))
+		zap.L().Warn("保存窗口状态失败", logError(err))
 	}
 }

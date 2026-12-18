@@ -69,7 +69,7 @@ func Run(buildVersion string) {
 	if printDir {
 		dir, err := configuredDataDirectory()
 		if err != nil {
-			zap.Must(zap.NewProduction()).Fatal("读取用户数据目录失败", zap.Error(err))
+			zap.Must(zap.NewProduction()).Fatal("读取用户数据目录失败", logError(err))
 		}
 		fmt.Println(dir)
 		return
@@ -77,7 +77,7 @@ func Run(buildVersion string) {
 	previous := previousWorkspace()
 	lock, err := prepareStorage(setDir)
 	if err != nil {
-		zap.Must(zap.NewProduction()).Fatal("准备用户数据目录失败", zap.Error(err))
+		zap.Must(zap.NewProduction()).Fatal("准备用户数据目录失败", logError(err))
 	}
 	defer lock.Close()
 	if setDir != "" {
@@ -85,24 +85,24 @@ func Run(buildVersion string) {
 	}
 	runningDataDir, err = configuredDataDirectory()
 	if err != nil {
-		zap.Must(zap.NewProduction()).Fatal("读取用户数据目录失败", zap.Error(err))
+		zap.Must(zap.NewProduction()).Fatal("读取用户数据目录失败", logError(err))
 	}
 	initCredentialStore(runningDataDir)
-	closeLog := initLogging()
-	defer closeLog()
+	logs := initLogging(runningDataDir)
+	defer logs.close()
 	logger := zap.L()
 	if e := recoverRestore(runningDataDir); e != nil {
-		logger.Fatal("恢复数据失败", zap.Error(e))
+		logger.Fatal("恢复数据失败", logError(e))
 	}
 	s, err := loadSettings()
 	if err != nil {
-		logger.Fatal("读取设置失败", zap.Error(err))
+		logger.Fatal("读取设置失败", logError(err))
 	}
 	logo, err := png.Decode(strings.NewReader(assets.IconPNG))
 	if err != nil {
-		logger.Fatal("读取应用图标失败", zap.Error(err))
+		logger.Fatal("读取应用图标失败", logError(err))
 	}
-	a := &workspace{logo: logo, cfg: s, focused: true}
+	a := &workspace{logo: logo, cfg: s, focused: true, logs: logs}
 	defer func() {
 		if a.restartPipe != nil {
 			_ = a.restartPipe.Close()
@@ -112,9 +112,17 @@ func Run(buildVersion string) {
 	a.promptGate = make(chan struct{}, 1)
 	a.ctx, a.cancel = context.WithCancel(context.WithValue(context.Background(), promptWorkspace{}, a))
 	a.app = fego.NewAppWithOptions(fego.AppOptions{ID: "io.github.zatxm.SshSail", Name: appName, Icon: logo})
+	logs.notify = func() {
+		a.post(func() {
+			if p := a.preferences; a.page == "logs" && p != nil && p.refreshLogs != nil {
+				p.refreshLogs()
+			}
+		})
+	}
+	logs.configure(s.Logs)
 	a.guard, err = newGuard(runningDataDir)
 	if err != nil {
-		logger.Fatal("读取应用锁失败", zap.Error(err))
+		logger.Fatal("读取应用锁失败", logError(err))
 	}
 	a.guard.windows[a] = struct{}{}
 	a.build()
@@ -187,16 +195,17 @@ func Run(buildVersion string) {
 			launch()
 		}
 		a.guardTick()
-		logger.Info("桌面已启动", zap.String("version", version))
+		logger.Info("桌面已启动", zap.String("version", version), zap.String("os", runtime.GOOS), zap.String("arch", runtime.GOARCH))
 	})
 	err = a.app.Run()
 	if err = errors.Join(startErr, err); err != nil {
-		logger.Fatal("运行桌面失败", zap.Error(err))
+		logger.Fatal("运行桌面失败", logError(err))
 	}
+	logger.Info("桌面已退出", zap.Bool("restart", a.restartPath != ""))
 	if a.restartPath != "" {
 		cmd := exec.Command(a.restartPath, os.Args[1:]...)
 		if err := cmd.Start(); err != nil {
-			logger.Fatal("重启应用失败", zap.Error(err))
+			logger.Fatal("重启应用失败", logError(err))
 		}
 		_ = cmd.Process.Release()
 	}

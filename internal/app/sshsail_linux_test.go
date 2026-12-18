@@ -107,7 +107,7 @@ func TestUnifiedDataDirectoryMigration(t *testing.T) {
 	}
 	defer live.Close()
 	for name, want := range map[string]string{
-		"known_hosts": "newer pins", "keys/key.json": "keys/key.json", "identities/pin": "identities/pin", "sshsail.log": "old log\n",
+		"known_hosts": "newer pins", "keys/key.json": "keys/key.json", "identities/pin": "identities/pin",
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || string(data) != want {
@@ -117,14 +117,11 @@ func TestUnifiedDataDirectoryMigration(t *testing.T) {
 	if _, err := os.Stat(sshTrustPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("old trust was imported, stat: %v", err)
 	}
-	logFile, err := openLogFile()
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(dir, "sshsail.log")); !os.IsNotExist(err) {
+		t.Fatal("legacy log imported", err)
 	}
-	logFile.Close()
-	if logFile.Name() != filepath.Join(dir, "sshsail.log") {
-		t.Fatal(logFile.Name())
-	}
+	name := time.Now().Format(logLayout)
+	put(filepath.Join(dir, logsFolder, name), "daily log\n")
 	other := filepath.Join(t.TempDir(), "数据", "custom")
 	if lock, err := prepareStorage(other); err == nil {
 		lock.Close()
@@ -144,7 +141,7 @@ func TestUnifiedDataDirectoryMigration(t *testing.T) {
 			t.Fatalf("deleted key was re-imported in %s: %v", path, err)
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(other, "sshsail.log")); err != nil || string(data) != "old log\n" {
+	if data, err := os.ReadFile(filepath.Join(other, logsFolder, name)); err != nil || string(data) != "daily log\n" {
 		t.Fatal("previous log missing after relocation", err)
 	}
 }

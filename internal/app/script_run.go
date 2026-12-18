@@ -18,6 +18,7 @@ import (
 	"github.com/zatxm/sshsail/internal/charset"
 	"github.com/zatxm/sshsail/internal/sshconn"
 	"github.com/zatxm/sshsail/internal/term"
+	"go.uber.org/zap"
 )
 
 const scriptRunCols, scriptRunRows = 56, 16
@@ -487,6 +488,12 @@ func (a *workspace) finishScript(panel *scriptRunPanel, err error, stopped, uplo
 func (a *workspace) completeScript(panel *scriptRunPanel, err error, stopped, upload bool) {
 	run := &panel.run
 	run.summary = scriptCompletion(err, stopped, upload)
+	// Never record the command, terminal output or interactive input.
+	if !stopped && err != nil {
+		zap.L().Error("脚本运行失败", zap.String("stage", run.summary.State), zap.Bool("batch", run.target.batch), zap.Intp("exit_code", run.summary.ExitCode))
+	} else {
+		zap.L().Debug("脚本运行结束", zap.String("state", run.summary.State), zap.Bool("batch", run.target.batch))
+	}
 	if run.cancel != nil {
 		run.cancel()
 	}

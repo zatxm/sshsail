@@ -215,6 +215,7 @@ func (p Profile) command() ([]string, error) {
 }
 
 type Settings struct {
+	Logs           logPrefs            `json:",omitzero"`
 	Terminal       terminalDisplay     `json:",omitzero"`
 	BackupScope    backupScope         `json:",omitzero"`
 	AI             aiPrefs             `json:",omitzero"`

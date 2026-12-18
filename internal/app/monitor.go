@@ -196,7 +196,7 @@ func (a *workspace) startMonitorWorker(p *monitorPanel) {
 				default:
 					p.failure = "无法获取监控数据"
 				}
-				zap.L().Debug("主机监控已停止", zap.Error(err))
+				zap.L().Debug("主机监控已停止", logError(err))
 				p.refreshStatus()
 			}
 			a.syncMonitor()

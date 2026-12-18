@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"github.com/zatxm/fego/v26/ui"
+	"go.uber.org/zap"
 )
 
 func (a *workspace) savePreferences(s Settings) bool {
 	s.AI.DefaultProvider = s.defaultAIProvider()
 	if err := saveSettings(s); err != nil {
+		zap.L().Error("保存设置失败", logError(err))
 		a.noticeError(a.tr(err.Error()))
 		return false
 	}
@@ -55,6 +57,9 @@ func (a *workspace) applyPreferences(s Settings) {
 		}
 		a.syncStatus, a.syncFailed = "", false
 		a.nextSync = time.Time{}
+	}
+	if a.logs != nil && a.cfg.Logs != s.Logs {
+		a.logs.configure(s.Logs)
 	}
 	a.cfg = s
 	if presetChanged && a.bar != nil {
@@ -227,9 +232,12 @@ func (a *workspace) showSettingsPage(id string, content *ui.Element) {
 	p := a.preferences
 	p.pairLayouts = nil
 	p.refreshUpdate = nil
+	p.refreshLogs = nil
 	p.page = id
 	p.resume = func() { a.showPage(id, content) }
 	switch id {
+	case "logs":
+		p.resume = a.logsPage
 	case "security":
 		p.resume = a.securityPage
 	case "backup":
@@ -386,6 +394,7 @@ func (a *workspace) settings() {
 		link("keychain", "安全", a.securityPage),
 		link("cloud-sync", "备份和同步", a.backupPage),
 		link("keys", "键盘快捷键", a.shortcutSettings),
+		link("logs", "日志", a.logsPage),
 		settingsRow("info", about, ui.Text(version).Muted(), glyph("right")).Label(about).OnClick(a.about))
 	tools := settingsGroup(a.tr("工具"),
 		recordingRow.OnClick(func() { a.openRecording(recordingRow) }),

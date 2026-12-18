@@ -19,6 +19,7 @@ import (
 	"github.com/zatxm/sshsail/internal/telnet"
 	"github.com/zatxm/sshsail/internal/term"
 	"github.com/zatxm/sshsail/internal/termsize"
+	"go.uber.org/zap"
 )
 
 const termPad = 8
@@ -203,6 +204,7 @@ func (t *terminalTab) feed(b []byte) {
 	t.repaint(false)
 }
 func (t *terminalTab) connectNetwork(p Profile) {
+	start := time.Now()
 	wake := make(chan struct{}, 1)
 	ctx, cancel := context.WithTimeout(t.ctx, 90*time.Second)
 	notify := func() {
@@ -239,9 +241,13 @@ func (t *terminalTab) connectNetwork(p Profile) {
 	}
 	cancel()
 	if err != nil {
+		if t.ctx.Err() == nil {
+			zap.L().Warn("终端连接失败", zap.String("protocol", p.Protocol), zap.Int64("elapsed_ms", time.Since(start).Milliseconds()), logError(err))
+		}
 		t.onUI(func() { t.finish(err) })
 		return
 	}
+	zap.L().Debug("终端已连接", zap.String("protocol", p.Protocol), zap.Int64("elapsed_ms", time.Since(start).Milliseconds()))
 	defer client.close()
 	if !t.onUI(func() {
 		t.link = client

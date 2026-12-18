@@ -46,7 +46,7 @@ func mcpLogLines(file string) ([]string, error) {
 
 func pruneMCPActivity(dir string) {
 	if _, err := mcpLogLines(filepath.Join(dir, "mcp-activity.log")); err != nil {
-		zap.L().Warn("清理MCP调用记录失败", zap.Error(err))
+		zap.L().Warn("清理MCP调用记录失败", logError(err))
 	}
 }
 
@@ -79,7 +79,7 @@ func recordMCP(dir, source, name string, code int) {
 	}
 	line := time.Now().Format(time.DateTime) + "   " + source + "   " + name + "   " + strconv.Itoa(code)
 	if err := editMCPLog(dir, line); err != nil {
-		zap.L().Warn("写入MCP活动记录失败", zap.Error(err))
+		zap.L().Warn("写入MCP活动记录失败", logError(err))
 	}
 }
 

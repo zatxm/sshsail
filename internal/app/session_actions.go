@@ -159,7 +159,7 @@ func (t *terminalTab) finishRecording(receipt *operationReceipt) {
 					}
 				}
 			}
-			zap.L().Error("保存终端录制失败", zap.Error(err))
+			zap.L().Error("保存终端录制失败", logError(err))
 		}
 		receipt.finish(label, err != nil)
 		a.post(func() {

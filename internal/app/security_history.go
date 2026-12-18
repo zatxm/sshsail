@@ -80,7 +80,7 @@ func (a *workspace) queueVisit(edit visitEdit) {
 			defer close(j.done)
 			for job := range j.jobs {
 				if e := editVisits(file, job); e != nil {
-					zap.L().Warn("写入会话历史失败", zap.Error(e))
+					zap.L().Warn("写入会话历史失败", logError(e))
 				}
 			}
 		}()

@@ -44,7 +44,7 @@ try {
             Start-Sleep -Milliseconds 250
         }
         if ($app.HasExited -or $app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No portable application window opened' }
-        if (!(Test-Path -LiteralPath (Join-Path $data 'sshsail.log'))) { throw 'Portable log was written outside its user directory' }
+        if (!(Get-ChildItem -LiteralPath (Join-Path $data 'logs') -File -Filter 'sshsail-????-??-??.log')) { throw 'Portable log was written outside its user directory' }
     } finally {
         if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
     }

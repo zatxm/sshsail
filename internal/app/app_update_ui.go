@@ -207,7 +207,7 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 			result, err = fetchAppUpdate(a.ctx, client, updateLatestAPI, version, runtime.GOOS, runtime.GOARCH, format)
 		}
 		if err != nil && a.ctx.Err() == nil {
-			zap.L().Warn("检查应用更新失败", zap.Error(err))
+			zap.L().Warn("检查应用更新失败", logError(err))
 		}
 		a.post(func() {
 			u := &a.update
@@ -350,7 +350,7 @@ func (a *workspace) appUpdateFailed(err error) {
 	u := &a.update
 	u.progress.hide()
 	u.phase, u.installErr = updateIdle, err
-	zap.L().Warn("应用更新失败", zap.Error(err))
+	zap.L().Warn("应用更新失败", logError(err))
 	a.refreshAppUpdate()
 	a.showNotice(a.tr("更新失败，请在通用设置中查看。"), true)
 }

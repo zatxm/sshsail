@@ -101,7 +101,7 @@ func (d *desktop) events(post func(func()), expose func(x.Window), windowStateCh
 			return
 		}
 		if err != nil {
-			zap.L().Warn("X11事件错误", zap.Error(err))
+			zap.L().Warn("X11事件错误", logError(err))
 			continue
 		}
 		switch e := ev.(type) {
@@ -171,7 +171,7 @@ func (a *workspace) deferStart(launch func()) bool {
 	a.w.OnReady(func() {
 		go func() {
 			if err := handOff(parent); err != nil {
-				zap.L().Warn("等待旧窗口退出失败", zap.Error(err))
+				zap.L().Warn("等待旧窗口退出失败", logError(err))
 			}
 			a.post(func() {
 				a.restartHandoff = nil

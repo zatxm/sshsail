@@ -133,14 +133,14 @@ func pruneSnippetScripts(dir string, needed map[string]bool) {
 		return
 	}
 	if err != nil {
-		zap.L().Warn("读取指令集脚本目录失败", zap.Error(err))
+		zap.L().Warn("读取指令集脚本目录失败", logError(err))
 		return
 	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if !needed[name] && entry.Type().IsRegular() && managedScriptFilename(name) {
 			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				zap.L().Warn("清理指令集脚本失败", zap.Error(err))
+				zap.L().Warn("清理指令集脚本失败", logError(err))
 			}
 		}
 	}

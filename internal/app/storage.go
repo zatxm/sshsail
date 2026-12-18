@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/zatxm/sshsail/internal/filelock"
 )
@@ -152,13 +154,6 @@ func initializeDirectory(dir, previous string) error {
 		if err := importData(old, dir); err != nil {
 			return err
 		}
-		cache, err := os.UserCacheDir()
-		if err != nil {
-			return err
-		}
-		if err := importFile(filepath.Join(cache, "sshsail", "sshsail.log"), filepath.Join(dir, "sshsail.log")); err != nil {
-			return err
-		}
 	} else if err != nil {
 		return err
 	}
@@ -166,7 +161,7 @@ func initializeDirectory(dir, previous string) error {
 }
 
 func importData(src, dst string) error {
-	for _, name := range []string{"settings.json", notebookIndex, "app-lock.json", "session-history.json", "assistant-chats.json", "sshsail.log"} {
+	for _, name := range []string{"settings.json", notebookIndex, "app-lock.json", "session-history.json", "assistant-chats.json"} {
 		if err := importFile(filepath.Join(src, name), filepath.Join(dst, name)); err != nil {
 			return err
 		}
@@ -183,7 +178,7 @@ func importData(src, dst string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	for _, name := range []string{"keys", "identities", notebookPages, notebookImages, notebookFiles, scriptsDirectory} {
+	for _, name := range []string{"keys", "identities", notebookPages, notebookImages, notebookFiles, scriptsDirectory, logsFolder} {
 		source := filepath.Join(src, name)
 		entries, err := os.ReadDir(source)
 		if errors.Is(err, os.ErrNotExist) {
@@ -197,6 +192,12 @@ func importData(src, dst string) error {
 			return err
 		}
 		for _, entry := range entries {
+			if name == logsFolder {
+				base := strings.TrimSuffix(entry.Name(), ".gz")
+				if _, err := time.Parse(logLayout, base); err != nil || !entry.Type().IsRegular() {
+					continue
+				}
+			}
 			if !entry.IsDir() {
 				if err := importFile(filepath.Join(source, entry.Name()), filepath.Join(dest, entry.Name())); err != nil {
 					return err

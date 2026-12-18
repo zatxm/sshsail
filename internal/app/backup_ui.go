@@ -52,7 +52,7 @@ func logBackupFailure(operation, stage, provider string, err error) {
 		stage = failure.stage
 	}
 	zap.L().Warn("备份和同步操作失败", zap.String("operation", operation), zap.String("stage", stage),
-		zap.String("provider", provider), zap.String("error", redactSensitive(httpclient.RedactError(err).Error())))
+		zap.String("provider", provider), logError(err))
 }
 
 func (a *workspace) backupProblem(mode, stage string, p syncPrefs, err error) {

@@ -216,7 +216,7 @@ func (r *remoteTab) failed(err error) {
 		r.releaseDisplay()
 
 		p := *r.tab.profile
-		zap.L().Warn("远程桌面连接中断", zap.String("protocol", p.Protocol), zap.Error(err))
+		zap.L().Warn("远程桌面连接中断", zap.String("protocol", p.Protocol), logError(err))
 		r.a.endVisit(r.tab, "连接中断")
 		r.failure = err.Error()
 		r.connecting = nil
@@ -346,7 +346,7 @@ func (r *remoteTab) resizeRemoteDesktop() {
 		scale := r.a.contentScale()
 		r.send(func(ds.Session) error {
 			if err := s.Resize(size.X, size.Y, scale); err != nil && r.ctx.Err() == nil {
-				zap.L().Debug("RDP分辨率调整失败", zap.Error(err))
+				zap.L().Debug("RDP分辨率调整失败", logError(err))
 			}
 			return nil
 		})
