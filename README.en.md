@@ -2,9 +2,11 @@
 
 [简体中文](README.md) · **English**
 
-SshSail is a very lightweight desktop terminal. The Ubuntu amd64 installer is about 7 MiB. Switch between local terminals and remote sessions, transfer files, use remote desktops, and take notes without leaving the window.
+SshSail is a lightweight desktop terminal for Linux, Windows, and macOS. The Ubuntu amd64 package is about 8 MiB. Connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
 
-[LINUX DO community](https://linux.do)
+[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [LINUX DO community](https://linux.do)
+
+![Classic White with hosts grouped into folders on the left, an SSH terminal in the center, and CPU, memory, disk, and network metrics on the right](docs/screenshots/terminal-classic-white.png)
 
 ## Download and install
 
@@ -73,6 +75,8 @@ Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to move between tabs, or `Ctrl+1` through `C
 
 ## Use notebooks
 
+![A Classic White notebook page with health check commands, a checklist, a deployment table, and handover notes](docs/screenshots/notebook-classic-white.png)
+
 1. Choose **Notes** in the sidebar, then **Open notebooks** to edit in the **Notebooks** tab. Organize your notes into notebooks, sections, and pages. Use the search box in the control panel to find notes by title or contents.
 2. Click an empty spot on the page to start typing. While editing, use the toolbar to insert code blocks, tasks, images, or files at the caret. Press `Ctrl+V` (`⌘V` on Mac) to paste text or a screenshot. Use the handle at the top of a block to move it, or drag the right edge to resize it. Text wraps automatically, and changes are saved as you work.
 3. Choose **Link hosts or folders** next to the page title to link a note to a host, a host folder, or the local terminal. Select **Notes** in the session toolbar to open and edit linked pages in the sidebar. If there are none, SshSail creates one. You can widen the sidebar, zoom, or scroll horizontally.
@@ -98,3 +102,9 @@ For Google Drive, add `https://www.googleapis.com/auth/drive.file` in Google Clo
 An existing Google Drive profile can still access its hidden backup. To keep that access, leave the existing profile in place and add a new Google Drive profile. Enable the new profile to start syncing to a visible folder.
 
 **Sync now** and **Restore from cloud** use the enabled service. Automatic sync runs when the workspace is unlocked and idle, then checks again every 5 minutes. If a sync fails, look next to **Sync actions** for the reason. To replace the entire cloud backup with this device’s data, select **Overwrite cloud backup** and confirm. The replacement contains only the items you selected on this device.
+
+## Change the theme
+
+Choose from 20 themes in **Settings → General → Theme**. Here’s the same sample workspace shown at the top of this page, now in **Dream Blue**.
+
+![The same host folders, SSH terminal, and monitoring panel in Dream Blue](docs/screenshots/terminal-dream-blue.png)
