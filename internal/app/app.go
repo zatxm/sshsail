@@ -251,6 +251,17 @@ func (h workspaceUIHost) TextInput(active bool, caret image.Rectangle) {
 	h.workspace.setUIInput(h.Window, active, caret)
 }
 
+// Notebook overlays and toolbar actions use Fego's input nodes even when
+// the OS has never requested accessibility information.
+func (a *workspace) needsNotebookSelection() bool {
+	c := a.editingNotebookCanvas()
+	return c != nil && (c.layer.ContainsFocus() || c.caret.item != "") || a.noteReaderFocus() != nil
+}
+
+func (h workspaceUIHost) AccessibilityActive() bool {
+	return h.Window.AccessibilityActive() || h.workspace.needsNotebookSelection()
+}
+
 func (h workspaceUIHost) SetAccessibility(nodes []fego.AccessNode) {
 	a := h.workspace
 	a.captureNotebookCaret(nodes)
@@ -263,7 +274,9 @@ func (h workspaceUIHost) SetAccessibility(nodes []fego.AccessNode) {
 			}
 		}
 	}
-	h.Window.SetAccessibility(nodes)
+	if h.Window.AccessibilityActive() {
+		h.Window.SetAccessibility(nodes)
+	}
 }
 
 func (h workspaceUIHost) SetClipboard(text string) {

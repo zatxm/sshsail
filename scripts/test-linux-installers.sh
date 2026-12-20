@@ -44,7 +44,7 @@ if [[ $kind == portable ]]; then
  runuser -u tester -- ./install.sh
  runuser -u tester -- ./install.sh
  [[ $(runuser -u tester -- /home/tester/.local/bin/sshsail --version) == "$expected" ]]
- test -s "/home/tester/.local/share/applications/$id.desktop"
+ grep -Fxq 'Exec="/home/tester/.local/bin/sshsail"' "/home/tester/.local/share/applications/$id.desktop"
  runuser -u tester -- ./uninstall.sh
  test ! -e /home/tester/.local/bin/sshsail
  test -f /home/tester/.sshsail/release-test
@@ -82,7 +82,8 @@ case "$image" in
   ;;
 esac
 [[ $(sshsail --version) == "$expected" ]]
-test -s "/usr/share/applications/$id.desktop"
+# GNOME Resources falls back to matching the full executable path.
+grep -Fxq 'Exec=/usr/bin/sshsail' "/usr/share/applications/$id.desktop"
 test -s "/usr/share/icons/hicolor/scalable/apps/$id.svg"
 test -s /usr/share/polkit-1/actions/io.github.zatxm.sshsail.unlock.policy
 # Minimal distro images may deliberately omit installed documentation.

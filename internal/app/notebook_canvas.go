@@ -167,7 +167,7 @@ func (c *notebookCanvas) close() {
 	}
 	c.closed = true
 	if c.emojiFont != nil {
-		c.emojiFont.file.Close()
+		c.emojiFont.close()
 		c.emojiFont = nil
 	}
 	c.layer.Children()

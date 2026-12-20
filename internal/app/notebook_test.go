@@ -707,6 +707,96 @@ func (h notebookInputHost) TextInput(active bool, caret image.Rectangle) {
 	h.a.setUIInput(h.Tester, active, caret)
 }
 
+// Simulate a desktop where no screen reader has requested the native tree.
+type notebookLazyHost struct{ notebookInputHost }
+
+func (h notebookLazyHost) AccessibilityActive() bool {
+	return h.a.needsNotebookSelection()
+}
+
+func TestNotebookCaretWithoutScreenReader(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sidebar bool
+		scale   int
+	}{
+		{"tab", false, 1}, {"sidebar", true, 1},
+		{"tab 2x", false, 2}, {"sidebar 2x", true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scale := float32(tc.scale)
+			a := &workspace{w: &fego.Window{}, ctx: t.Context(), windowContentScale: scale}
+			a.build()
+			n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+			a.notes = n
+			id := n.newNotebookPage("", nil)
+			b := notebookBlock{ID: rand.Text(), Kind: "text", X: 20, Y: 20, Width: 280, Height: 112, Text: "第一行\n甲🙂乙"}
+			plain := notebookBlock{ID: rand.Text(), Kind: "text", X: 20, Y: 160, Width: 280, Height: 112, Text: "甲乙\n丙丁"}
+			if _, err := saveNotebookPage(n.file, id, notebookPage{Blocks: []notebookBlock{b, plain}}); err != nil {
+				t.Fatal(err)
+			}
+			host := notebookLazyHost{notebookInputHost{historyTestHost: &historyTestHost{Tester: &ui.Tester{
+				Document: a.doc, Width: 1440 * tc.scale, Height: 920 * tc.scale, Scale: scale,
+			}}, a: a}}
+			a.view = a.doc.Mount(host)
+			defer a.view.Close()
+			if tc.sidebar {
+				a.active = &tab{}
+				a.noteOwner = a.active
+				n.openCompactCanvas(n.lib.Notes[n.lib.index(id)])
+			} else {
+				n.openNotebook(id)
+			}
+			c := a.editingNotebookCanvas()
+			defer c.close()
+			frame := func() {
+				for range 4 {
+					a.Event(fego.Event{Kind: fego.Paint})
+				}
+			}
+			click := func(x, y float32) {
+				e := fego.Event{Kind: fego.PointerDown, Button: 1, X: x, Y: y}
+				a.Event(e)
+				frame()
+				e.Kind = fego.PointerUp
+				a.Event(e)
+				frame()
+			}
+			frame()
+			if host.AccessibilityActive() {
+				t.Fatal("idle notebook requested the accessibility tree")
+			}
+			row := c.widgets[plain.ID].editor.Bounds()
+			click((row.X+row.W-20)*scale, (row.Y+row.H-12)*scale)
+			if c.caret.item != plain.ID || c.caret.offset != 5 {
+				t.Fatalf("plain text click lost its caret: %+v", c.caret)
+			}
+			w := c.widgets[b.ID]
+			field := w.richText.Bounds()
+			pos := w.flow.caretRect(6)
+			click((field.X+pos.X)*scale, (field.Y+pos.Y+pos.H/2)*scale)
+			if c.caret.item != b.ID || w.flow.caret.offset != 6 || w.accessID == 0 {
+				t.Fatalf("second-line click lost its caret: %+v", c.caret)
+			}
+			for _, label := range []string{"表情符号", "😀"} {
+				r := host.node(label).Bounds
+				if r.Empty() {
+					t.Fatalf("missing %s", label)
+				}
+				click(float32(r.Min.X+r.Dx()/2), float32(r.Min.Y+r.Dy()/2))
+			}
+			if w.editor.Text() != "第一行\n甲🙂😀乙" || w.flow.caret.offset != 7 || !w.editor.ContainsFocus() {
+				t.Fatalf("emoji inserted at wrong position: %+v", c.caret)
+			}
+			a.Event(fego.Event{Kind: fego.Text, Text: "好"})
+			frame()
+			if got := c.block(b.ID).Text; got != "第一行\n甲🙂😀好乙" {
+				t.Fatalf("typing after emoji: %q", got)
+			}
+		})
+	}
+}
+
 func TestNotebookDeletesBlankRowBesideInlineAttachment(t *testing.T) {
 	a := &workspace{w: &fego.Window{}, ctx: t.Context()}
 	a.build()

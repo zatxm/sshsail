@@ -6,37 +6,34 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"strings"
 
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font/sfnt"
 )
 
+type notebookEmojiSource interface {
+	readGlyph(rune) image.Image
+	close()
+}
+
 type notebookEmojiFont struct {
-	file   *os.File
-	font   *sfnt.Font
-	index  []byte
-	bitmap int64
-	length int64
-	cache  map[rune]image.Image
+	notebookEmojiSource
+	cache map[rune]image.Image
 }
 
-func openNotebookEmojiFont() *notebookEmojiFont {
-	for _, path := range []string{
-		"/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
-		"/usr/share/fonts/noto/NotoColorEmoji.ttf",
-		"/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
-	} {
-		if file, err := os.Open(path); err == nil {
-			if font := readNotebookEmojiFont(file); font != nil {
-				return font
-			}
-			file.Close()
-		}
-	}
-	return nil
+type notebookEmojiFile struct {
+	file       *os.File
+	font       *sfnt.Font
+	index      []byte
+	colr, cpal []byte
+	bitmap     int64
+	length     int64
 }
 
-func readNotebookEmojiFont(file *os.File) *notebookEmojiFont {
+func (font *notebookEmojiFile) close() { font.file.Close() }
+
+func readNotebookEmojiFont(file *os.File) *notebookEmojiFile {
 	font, err := sfnt.ParseReaderAt(file)
 	if err != nil {
 		return nil
@@ -45,7 +42,7 @@ func readNotebookEmojiFont(file *os.File) *notebookEmojiFont {
 	if _, err := file.ReadAt(header[:], 0); err != nil {
 		return nil
 	}
-	src := &notebookEmojiFont{file: file, font: font, cache: make(map[rune]image.Image)}
+	src := &notebookEmojiFile{file: file, font: font}
 	u16, u32 := binary.BigEndian.Uint16, binary.BigEndian.Uint32
 	for i := int64(0); i < int64(u16(header[4:])); i++ {
 		var entry [16]byte
@@ -53,20 +50,28 @@ func readNotebookEmojiFont(file *os.File) *notebookEmojiFont {
 			return nil
 		}
 		offset, size := int64(u32(entry[8:])), int64(u32(entry[12:]))
-		switch string(entry[:4]) {
-		case "CBLC":
-			if size < 8 || size > 1<<20 {
+		switch tag := string(entry[:4]); tag {
+		case "CBLC", "COLR", "CPAL":
+			if size < 8 || size > 4<<20 {
 				return nil
 			}
-			src.index = make([]byte, size)
-			if _, err := file.ReadAt(src.index, offset); err != nil {
+			data := make([]byte, size)
+			if _, err := file.ReadAt(data, offset); err != nil {
 				return nil
+			}
+			switch tag {
+			case "CBLC":
+				src.index = data
+			case "COLR":
+				src.colr = data
+			case "CPAL":
+				src.cpal = data
 			}
 		case "CBDT":
 			src.bitmap, src.length = offset, size
 		}
 	}
-	if len(src.index) < 8 || src.length == 0 {
+	if (len(src.index) < 8 || src.length == 0) && (len(src.colr) < 14 || len(src.cpal) < 14) {
 		return nil
 	}
 	return src
@@ -84,10 +89,13 @@ func (font *notebookEmojiFont) glyph(r rune) image.Image {
 	return glyph
 }
 
-func (font *notebookEmojiFont) readGlyph(r rune) image.Image {
+func (font *notebookEmojiFile) readGlyph(r rune) image.Image {
 	glyph, err := font.font.GlyphIndex(nil, r)
 	if err != nil || glyph == 0 {
 		return nil
+	}
+	if len(font.colr) >= 14 && len(font.cpal) >= 14 {
+		return font.layeredGlyph(glyph)
 	}
 	u16, u32 := binary.BigEndian.Uint16, binary.BigEndian.Uint32
 	data := font.index
@@ -131,7 +139,7 @@ func (font *notebookEmojiFont) readGlyph(r rune) image.Image {
 	return nil
 }
 
-func (font *notebookEmojiFont) decodeGlyph(start, length int64, format uint16) image.Image {
+func (font *notebookEmojiFile) decodeGlyph(start, length int64, format uint16) image.Image {
 	var metrics int64
 	switch format {
 	case 17:
@@ -163,12 +171,15 @@ func (font *notebookEmojiFont) decodeGlyph(start, length int64, format uint16) i
 }
 
 func isNotebookEmoji(r rune) bool {
-	return r >= 0x1F300 && r <= 0x1FAFF
+	return r >= 0x1F300 && r <= 0x1FAFF ||
+		r >= 0x2000 && r < 0x3000 && strings.ContainsRune("‼ℹ⌚⌨⏰☎☕♟⚙⚠⚡⚪⚫⚽⚾⛔⛰⛳⛵✅✈✏✨❄❌❓❗⭐", r)
 }
 
 func (c *notebookCanvas) emojiGlyph(r rune) image.Image {
 	if !c.emojiChecked {
-		c.emojiFont = openNotebookEmojiFont()
+		if src := openNotebookEmojiSource(); src != nil {
+			c.emojiFont = &notebookEmojiFont{notebookEmojiSource: src, cache: make(map[rune]image.Image)}
+		}
 		c.emojiChecked = true
 	}
 	if c.emojiFont == nil {
