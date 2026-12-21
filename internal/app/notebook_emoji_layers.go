@@ -12,7 +12,8 @@ import (
 )
 
 // Segoe UI Emoji stores colored outlines in COLR with BGRA colors in CPAL.
-// Use the default palette and the v0 layer records (also available in v1).
+// Use the default palette and v0 layer records when present. Fonts with
+// only v1 paint graphs use the bundled bitmap fallback.
 func (font *notebookEmojiFile) layeredGlyph(glyph sfnt.GlyphIndex) image.Image {
 	u16, u32 := binary.BigEndian.Uint16, binary.BigEndian.Uint32
 	c, p := font.colr, font.cpal

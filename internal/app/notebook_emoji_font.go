@@ -5,9 +5,9 @@ import (
 	"image"
 	"image/png"
 	"io"
-	"os"
 	"strings"
 
+	"github.com/zatxm/sshsail/assets"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font/sfnt"
 )
@@ -18,12 +18,13 @@ type notebookEmojiSource interface {
 }
 
 type notebookEmojiFont struct {
-	notebookEmojiSource
-	cache map[rune]image.Image
+	system   notebookEmojiSource
+	fallback *notebookEmojiFile
+	cache    map[rune]image.Image
 }
 
 type notebookEmojiFile struct {
-	file       *os.File
+	file       io.ReaderAt
 	font       *sfnt.Font
 	index      []byte
 	colr, cpal []byte
@@ -31,9 +32,13 @@ type notebookEmojiFile struct {
 	length     int64
 }
 
-func (font *notebookEmojiFile) close() { font.file.Close() }
+func (font *notebookEmojiFile) close() {
+	if file, ok := font.file.(io.Closer); ok {
+		file.Close()
+	}
+}
 
-func readNotebookEmojiFont(file *os.File) *notebookEmojiFile {
+func readNotebookEmojiFont(file io.ReaderAt) *notebookEmojiFile {
 	font, err := sfnt.ParseReaderAt(file)
 	if err != nil {
 		return nil
@@ -84,9 +89,41 @@ func (font *notebookEmojiFont) glyph(r rune) image.Image {
 	if len(font.cache) >= 128 {
 		clear(font.cache)
 	}
-	glyph := font.readGlyph(r)
+	var glyph image.Image
+	if font.system != nil {
+		glyph = font.system.readGlyph(r)
+	}
+	// Some native fonts return an outline even when the color layers are
+	// unavailable. Check the pixels once per cache miss, not on every paint.
+	if !notebookEmojiHasColor(glyph) {
+		if font.fallback == nil {
+			font.fallback = readNotebookEmojiFont(strings.NewReader(assets.NotebookEmoji))
+		}
+		if font.fallback != nil {
+			if alt := font.fallback.readGlyph(r); alt != nil {
+				glyph = alt
+			}
+		}
+	}
 	font.cache[r] = glyph
 	return glyph
+}
+
+func notebookEmojiHasColor(img image.Image) bool {
+	pixels, ok := img.(image.RGBA64Image)
+	if !ok {
+		return false
+	}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := pixels.RGBA64At(x, y)
+			if c.A > 0 && max(c.R, c.G, c.B)-min(c.R, c.G, c.B) > 8*257 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (font *notebookEmojiFile) readGlyph(r rune) image.Image {
@@ -176,14 +213,8 @@ func isNotebookEmoji(r rune) bool {
 }
 
 func (c *notebookCanvas) emojiGlyph(r rune) image.Image {
-	if !c.emojiChecked {
-		if src := openNotebookEmojiSource(); src != nil {
-			c.emojiFont = &notebookEmojiFont{notebookEmojiSource: src, cache: make(map[rune]image.Image)}
-		}
-		c.emojiChecked = true
-	}
 	if c.emojiFont == nil {
-		return nil
+		c.emojiFont = &notebookEmojiFont{system: openNotebookEmojiSource(), cache: make(map[rune]image.Image)}
 	}
 	return c.emojiFont.glyph(r)
 }

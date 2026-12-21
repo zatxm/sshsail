@@ -11,3 +11,6 @@ var OriginalPalettes string
 
 //go:embed classic-palettes.txt
 var ClassicPalettes string
+
+//go:embed notebook-emoji.ttf
+var NotebookEmoji string

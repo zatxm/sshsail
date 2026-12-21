@@ -66,7 +66,6 @@ type notebookCanvas struct {
 	popup                       *notebookPopup
 	pageArea, paper             *ui.Element
 	emojiFont                   *notebookEmojiFont
-	emojiChecked                bool
 	pending                     notebookTypingStyle
 	textDrag                    *notebookWidget
 	objectTip                   *ui.Element
@@ -167,7 +166,9 @@ func (c *notebookCanvas) close() {
 	}
 	c.closed = true
 	if c.emojiFont != nil {
-		c.emojiFont.close()
+		if c.emojiFont.system != nil {
+			c.emojiFont.system.close()
+		}
 		c.emojiFont = nil
 	}
 	c.layer.Children()

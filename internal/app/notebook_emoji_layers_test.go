@@ -3,6 +3,8 @@ package app
 import (
 	"encoding/binary"
 	"image"
+	"image/color"
+	"strings"
 	"testing"
 
 	"golang.org/x/image/font/gofont/goregular"
@@ -34,7 +36,7 @@ func TestNotebookEmojiLayers(t *testing.T) {
 		}
 		binary.BigEndian.PutUint16(src.colr[offset:], uint16(g))
 	}
-	font := notebookEmojiFont{notebookEmojiSource: src, cache: map[rune]image.Image{}}
+	font := notebookEmojiFont{system: src, cache: map[rune]image.Image{}}
 	img := font.glyph('A')
 	if img == nil || max(img.Bounds().Dx(), img.Bounds().Dy()) != 44 || img != font.glyph('A') {
 		t.Fatal("layered glyph was not rendered and cached")
@@ -51,17 +53,58 @@ func TestNotebookEmojiLayers(t *testing.T) {
 		t.Fatal("missing glyph layers")
 	}
 	src.colr = src.colr[:26]
-	if font.readGlyph('A') != nil {
+	if src.readGlyph('A') != nil {
 		t.Fatal("accepted a truncated layer table")
 	}
 }
 
+type notebookTestEmojiSource struct{ img image.Image }
+
+func (s notebookTestEmojiSource) readGlyph(rune) image.Image { return s.img }
+func (notebookTestEmojiSource) close()                       {}
+
+func TestNotebookEmojiFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		pixel        color.RGBA
+		wantFallback bool
+	}{
+		{"blank", color.RGBA{}, true},
+		{"gray", color.RGBA{80, 80, 80, 255}, true},
+		{"native", color.RGBA{230, 160, 0, 255}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			system := image.NewRGBA(image.Rect(3, 5, 10, 10))
+			system.SetRGBA(4, 6, tc.pixel)
+			font := notebookEmojiFont{system: notebookTestEmojiSource{system}, cache: map[rune]image.Image{}}
+			img := font.glyph('😀')
+			if !notebookEmojiHasColor(img) || img != font.glyph('😀') {
+				t.Fatal("missing cached color glyph")
+			}
+			if usedFallback := img != system; usedFallback != tc.wantFallback {
+				t.Fatalf("used fallback = %v, want %v", usedFallback, tc.wantFallback)
+			}
+		})
+	}
+}
+
 func TestNotebookPickerEmojiUseSameLayout(t *testing.T) {
+	font := notebookEmojiFont{cache: map[rune]image.Image{}}
+	var count int
 	for _, group := range notebookEmojiGroups {
 		for _, r := range group.glyphs {
+			img := font.glyph(r)
+			if img == nil || img.Bounds().Empty() {
+				t.Fatalf("missing bundled glyph %c", r)
+			}
+			if !notebookEmojiHasColor(img) && !strings.ContainsRune("🎬🖱🎧📞🔌💭⚫⚪🤍🖤🏴", r) {
+				t.Errorf("unexpectedly monochrome bundled glyph %c", r)
+			}
+			count++
 			if !isNotebookEmoji(r) {
 				t.Fatalf("picker character %c would use a different font in the note", r)
 			}
 		}
 	}
+	t.Logf("verified %d picker glyphs", count)
 }

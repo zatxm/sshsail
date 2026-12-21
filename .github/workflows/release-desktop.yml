@@ -76,9 +76,12 @@ jobs:
           name: desktop-${{ inputs.os }}-${{ inputs.arch }}
           path: build/desktop/
       - uses: actions/setup-go@v6
-        if: matrix.package == 'portable'
+        if: matrix.package != 'setup'
         with:
           go-version-file: go.mod
+      - name: Check notebook caret and emoji colors on the target OS
+        if: matrix.package != 'setup'
+        run: go test -mod=readonly ./internal/app -run '^TestNotebookCaretWithoutScreenReader$' -count=1 -v
       - name: Test Windows setup
         if: matrix.package == 'setup'
         shell: pwsh

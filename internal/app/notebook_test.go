@@ -714,6 +714,20 @@ func (h notebookLazyHost) AccessibilityActive() bool {
 	return h.a.needsNotebookSelection()
 }
 
+// Look for the face itself, ignoring the blue caret and focus outline.
+func notebookHasSmiley(img *image.RGBA, bounds image.Rectangle) bool {
+	b := bounds.Intersect(img.Rect)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if int(c.R) > int(c.B)+40 && int(c.G) > int(c.B)+20 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func TestNotebookCaretWithoutScreenReader(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -749,6 +763,13 @@ func TestNotebookCaretWithoutScreenReader(t *testing.T) {
 			}
 			c := a.editingNotebookCanvas()
 			defer c.close()
+			if tc.scale == 2 {
+				// Force a screen with a grayscale-only font in the high-DPI cases.
+				c.emojiFont = &notebookEmojiFont{
+					system: notebookTestEmojiSource{image.NewGray(image.Rect(0, 0, 20, 20))},
+					cache:  make(map[rune]image.Image),
+				}
+			}
 			frame := func() {
 				for range 4 {
 					a.Event(fego.Event{Kind: fego.Paint})
@@ -783,7 +804,16 @@ func TestNotebookCaretWithoutScreenReader(t *testing.T) {
 				if r.Empty() {
 					t.Fatalf("missing %s", label)
 				}
+				if label == "😀" && !notebookHasSmiley(host.Snapshot(), r) {
+					t.Fatal("monochrome emoji in picker")
+				}
 				click(float32(r.Min.X+r.Dx()/2), float32(r.Min.Y+r.Dy()/2))
+			}
+			start, end := w.flow.caretRect(6), w.flow.caretRect(7)
+			emojiRect := image.Rect(int((field.X+start.X)*scale), int((field.Y+start.Y)*scale),
+				int((field.X+end.X)*scale), int((field.Y+start.Y+start.H)*scale))
+			if !notebookHasSmiley(host.Snapshot(), emojiRect) {
+				t.Fatal("monochrome emoji in note text")
 			}
 			if w.editor.Text() != "第一行\n甲🙂😀乙" || w.flow.caret.offset != 7 || !w.editor.ContainsFocus() {
 				t.Fatalf("emoji inserted at wrong position: %+v", c.caret)
@@ -1221,11 +1251,9 @@ func TestNotebookTableLinksAndCharacters(t *testing.T) {
 	if got := a.filterNotebookClipboard(part.Text, true); got != "后文₹🐸" {
 		t.Fatalf("the link or characters did not copy as text: %q", got)
 	}
-	if c.emojiFont != nil {
-		runs := c.widgets[group.ID].items[4].flow.runs
-		if !slices.ContainsFunc(runs, func(run notebookTextRun) bool { return run.emoji != nil }) {
-			t.Fatal("the installed emoji font did not paint the inserted character")
-		}
+	runs := c.widgets[group.ID].items[4].flow.runs
+	if !slices.ContainsFunc(runs, func(run notebookTextRun) bool { return notebookEmojiHasColor(run.emoji) }) {
+		t.Fatal("the inserted frog was not rendered in color")
 	}
 
 	click("页面颜色")
