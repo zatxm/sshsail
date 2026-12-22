@@ -2,15 +2,46 @@
 
 [简体中文](README.md) · **English**
 
-SshSail is a lightweight desktop terminal for Linux, Windows, and macOS. The Ubuntu amd64 package is about 8 MiB. Connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
+SshSail is a lightweight desktop terminal for Linux, Windows, and macOS with a built-in **AI assistant** and **[ZCode](#zcode)**. Ask the assistant to open an SSH connection by nickname or check server load. Use ZCode to bring several AI coding agents into the same project.
 
-[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [LINUX DO community](https://linux.do)
+[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [Installation guide](#download-and-install) · [First connection](#connect-for-the-first-time) · [LINUX DO community](https://linux.do)
 
-![Classic White with hosts grouped into folders on the left, an SSH terminal in the center, and CPU, memory, disk, and network metrics on the right](docs/screenshots/terminal-classic-white.png)
+## ZCode
+
+**Give several coding agents a task and follow their progress in one chat.** You choose the lead and which other agents it can call. The lead can work alone, split the task, follow up with individual agents, and bring their findings back to the conversation.
+
+For example, open a project with uncommitted changes, make **Codex** the lead, select **Claude Code** and **OpenCode**, and try this review.
+
+> Review my uncommitted changes. Ask Claude Code to look for regressions and OpenCode to find gaps in test coverage. Cross-check their findings and list the issues by severity, with file names and line numbers. Leave the files unchanged for now.
+
+### Start your first task
+
+1. **Install and sign in.** Install one or more supported command-line tools (CLIs) on your computer and sign in from a terminal. ZCode supports **Codex, Claude Code, OpenCode, Antigravity CLI, Pi, and Qoder CLI**. You can use ZCode without adding an AI provider in SshSail.
+2. **Enable ZCode.** Open **Settings → AI**, enable **ZCode**, and click the gear to see which CLIs SshSail found. If one is missing, enter its executable path. Each CLI has its own model, reasoning effort, permissions, and proxy settings.
+3. **Choose a project and agents.** Open AI chat, switch to **ZCode**, and choose a project folder. Open **Select CLIs**, pick a lead, and select any other agents you want it to use. Send your task. Changes made with the gear in this picker apply only to the current chat.
+
+### Follow the work
+
+- **Check progress.** Expand a subtask or command to see assignments, output, and elapsed time. You can stop an individual queued or running subtask.
+- **Add instructions.** While the task is running, type a follow-up such as “Focus on sign-in and file uploads” and click **Add task**. The lead picks it up on its next turn.
+- **Resume after an interruption.** Keep the same project and CLIs selected and send “continue” in the original chat. With **Save conversation** enabled, reopen the task under **Chat history → ZCode** after restarting SshSail.
+
+CLIs run on your computer and may contact online models, read or write files, and run commands. Start with **Ask** permissions and use only projects you trust.
+
+<details>
+<summary>Parallel work, project files, and permissions</summary>
+
+When you select the root of a Git repository with at least one commit, ZCode runs up to four subtasks in parallel by default. Each gets a separate Git worktree that includes your uncommitted changes. ZCode applies successful changes in assignment order and skips conflicting patches. In other folders, including repository subdirectories, or when Git is unavailable, subtasks run one at a time.
+
+In **ZCode settings**, you can limit parallel tasks, automatic reports, worker sessions, and the time each CLI call can take. Leave a field blank for no limit.
+
+The lead’s permissions limit what other agents can do. **Always allow** covers identical actions in the same session for this task only. The lead works directly in your project folder. Stopping a task does not undo changes already written.
+
+</details>
 
 ## Download and install
 
-Choose a package for your system and processor. Most Intel and AMD computers use `amd64` or `x86_64`. ARM computers use `arm64` or `aarch64`. On a Mac, check **About This Mac** and choose `arm64` for Apple silicon or `amd64` for Intel. [Download SshSail](https://github.com/zatxm/sshsail/releases/latest)
+The Ubuntu amd64 package is about 8.6 MiB. Choose a package for your system and processor. Most Intel and AMD computers use `amd64` or `x86_64`. ARM computers use `arm64` or `aarch64`. On a Mac, check **About This Mac** and choose `arm64` for Apple silicon or `amd64` for Intel. [Download SshSail](https://github.com/zatxm/sshsail/releases/latest)
 
 | System | File | How to install |
 | --- | --- | --- |
@@ -27,6 +58,10 @@ Move `user-data` along with the portable app. Saved passwords and private keys a
 To update SshSail, go to **Settings → General → App updates** and select **Check for updates**. When automatic updates are on, SshSail checks when you turn them on, at each launch, and every 6 hours while the app is open. Choose **Update** to see the download progress. The update closes open sessions and restarts the app after installation.
 
 ## Connect for the first time
+
+Connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
+
+![Classic White with hosts grouped into folders on the left, an SSH terminal in the center, and CPU, memory, disk, and network metrics on the right](docs/screenshots/terminal-classic-white.png)
 
 The interface starts in Simplified Chinese. To switch to English, click the settings gear at the lower left, open **通用** (General) and choose **English** under **语言** (Language).
 
@@ -55,10 +90,7 @@ For Android connections, install Android SDK Platform-Tools. In an **ADB** host,
 | Resume an interrupted chat | In General mode, click **Continue** below a partial reply. If no text arrived, you can switch models and click **Edit again** to review the original question and attachments before sending. These actions are disabled while you have another draft. |
 | Review AI actions | Expand **Activity** below an App reply to see the last 30 steps. “Started” means a local form opened or a task began. Check the relevant window for the result. Tightening permissions or enabling sensitive data masking stops subsequent steps. |
 | Set up a proxy | Enter a proxy address such as `socks5://127.0.0.1:1081` in **Settings → General** and press Enter or click Save. Hosts, app updates, AI providers and each ZCode CLI have separate proxy switches, all off by default. |
-| Work with ZCode | Enable **ZCode** in **Settings → AI**. Use the gear to check paths and sign in to the CLIs from your terminal. ZCode supports Codex, Claude Code, OpenCode, Antigravity CLI, Pi and Qoder CLI. In **ZCode** chat, choose a project, set the lead and select the other CLIs it may call. The lead can work alone, delegate, follow up with workers and summarize results. Use the gear next to a CLI in ZCode settings to choose its model, reasoning effort, permissions and proxy preference. The gear in the chat’s CLI picker changes just that chat. Approve once, always allow or deny a request in chat. Always allow covers identical actions in the same session for this task only. |
-| Follow a ZCode task | Watch progress, elapsed time and tool counts in chat. Enter a follow-up and choose **Add task** to queue it for the lead’s next turn. Send **continue** in the same chat to resume interrupted work. Enable chat history to reopen it after restarting SshSail. |
-| Manage ZCode tasks | Expand a worker session to see its assignments and results or stop a queued or running task. As workers finish, the lead can assign more work or follow up in an existing session. Git project roots run up to four workers by default. Other folders run tasks one at a time. Set limits on parallel workers, automatic reports, worker sessions and time per CLI call in settings. Leave any field blank for no limit. |
-| Project files | For a Git repository root with a commit, workers run in parallel in separate worktrees that include uncommitted changes. Successful changes apply in assignment order. Conflicting patches are skipped. Other folders, subdirectories and systems without Git run workers sequentially. The lead works in the project itself. Stopping does not undo existing edits. CLIs may contact online models. Use trusted projects only. |
+| Work with ZCode | Switch to [ZCode](#zcode) in AI chat and choose a local project and coding agents. Each mode has its own chat history. |
 | Use Antigravity CLI | [Install Antigravity CLI](https://antigravity.google/docs/install/), then choose **Antigravity CLI** under **Settings → AI → Add provider**. Enter the full path to `agy` if needed. Save, open the model list, check your sign-in, and sign in if needed. Fetch models or keep `default` to use the CLI default. Text chat only. |
 | Check host load with AI | In **App** mode, select a local Linux terminal or a Linux host using built-in SSH. Ask “How busy are the CPU and disk?” or “Which processes use the most memory?” SshSail samples on demand. Process reports include names, PIDs, and usage without command arguments. |
 | Connect and continue with AI | Ask “Connect to Lab and check memory usage” or “Connect to SG and open the file panel.” With built-in SSH, chat links to the new terminal after the shell opens. If the connection fails or you cancel host selection, follow-up steps stop. Asking only to connect leaves the chat linked to its previous terminal. You can also ask which sessions are still connecting. |
