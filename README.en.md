@@ -16,15 +16,25 @@ For example, open a project with uncommitted changes, make **Codex** the lead, s
 
 ### Start your first task
 
-1. **Install and sign in.** Install one or more supported command-line tools (CLIs) on your computer and sign in from a terminal. ZCode supports **Codex, Claude Code, OpenCode, Antigravity CLI, Pi, and Qoder CLI**. You can use ZCode without adding an AI provider in SshSail.
-2. **Enable ZCode.** Open **Settings → AI**, enable **ZCode**, and click the gear to see which CLIs SshSail found. If one is missing, enter its executable path. Each CLI has its own model, reasoning effort, permissions, and proxy settings.
-3. **Choose a project and agents.** Open AI chat, switch to **ZCode**, and choose a project folder. Open **Select CLIs**, pick a lead, and select any other agents you want it to use. Send your task. Changes made with the gear in this picker apply only to the current chat.
+1. **Install and sign in.** Install one or more supported command-line tools (CLIs) on your computer and sign in from a terminal. ZCode supports **Codex, Claude Code, DeepSeek Harness (dsh), OpenCode, Antigravity CLI, Pi, and Qoder CLI**. You can use ZCode without adding an AI provider in SshSail.
+2. **Enable ZCode.** Open **Settings → AI**, enable **ZCode**, and click the gear to open ZCode settings. Click the pencil next to an assistant, then the magnifying glass to **Auto-detect** its program. You can also enter a path or use the folder button to select a program. Check the path and click **Save**. Each CLI has its own model, reasoning effort, permissions, and proxy settings.
+3. **Choose an agent.** Open AI chat, switch to **ZCode**, and pick one assistant under **Select CLIs** to start asking questions. With no project selected, files stay in `zcode/` inside your SshSail user data folder. To work on an existing project or use multiple agents, select the project folder, pick a lead, and check the other agents you want it to use. Changes made with the gear in this picker apply only to the current chat.
 
 ### Follow the work
 
 - **Check progress.** Expand a subtask or command to see assignments, output, and elapsed time. You can stop an individual queued or running subtask.
 - **Add instructions.** While the task is running, type a follow-up such as “Focus on sign-in and file uploads” and click **Add task**. The lead picks it up on its next turn.
-- **Resume after an interruption.** Keep the same project and CLIs selected and send “continue” in the original chat. With **Save conversation** enabled, reopen the task under **Chat history → ZCode** after restarting SshSail.
+- **Switch assistants.** Changing the lead or team in the same project keeps the conversation together. The new lead receives relevant chat history. When you switch back, a lead that can resume its own session receives only the exchanges it missed. Choose **New chat** to start a separate conversation.
+- **Resume after an interruption.** Send “continue” in the original project chat. With **Save conversation** enabled, reopen the task under **Chat history → ZCode** after restarting SshSail.
+- **Choose skills.** Type `$` or click **$** in the composer to search for skills and see local plugins. Remove a selected skill by clicking its × before sending. Each CLI decides which plugins are active.
+
+### Skills and caching
+
+ZCode uses five built-in skills for project work as needed. They help agents conserve tokens, reuse cached context, delegate tasks, summarize results and resume interrupted work. Open **ZCode settings → Shared skills**, create a folder for each skill and add a `SKILL.md` file. You can select it with any CLI. Only select trusted skills because their instructions go to the agents working on your task.
+
+Enable **Save conversation** and send follow-ups in the same project and chat. Changing a worker’s model or reasoning effort preserves the lead session. As the context fills up, ZCode keeps the original goal, recent messages and task outcomes in a compact local summary. The conversation stays available.
+
+ZCode flags drops of at least 10 percentage points in the lead’s cache hit rate. The countdown uses the cache lifetime reported by the lead. If unavailable, set **Estimated cache lifetime (minutes)** in ZCode settings or leave it blank to hide the timer. The timer sends no requests.
 
 CLIs run on your computer and may contact online models, read or write files, and run commands. Start with **Ask** permissions and use only projects you trust.
 
@@ -33,7 +43,11 @@ CLIs run on your computer and may contact online models, read or write files, an
 
 When you select the root of a Git repository with at least one commit, ZCode runs up to four subtasks in parallel by default. Each gets a separate Git worktree that includes your uncommitted changes. ZCode applies successful changes in assignment order and skips conflicting patches. In other folders, including repository subdirectories, or when Git is unavailable, subtasks run one at a time.
 
-In **ZCode settings**, you can limit parallel tasks, automatic reports, worker sessions, and the time each CLI call can take. Leave a field blank for no limit.
+In **ZCode settings**, you can limit parallel tasks, automatic reports, worker sessions, tokens per task, and the time each CLI call can take. Leave a field blank for no limit. Click an assistant’s gear to choose a model and reasoning effort for each role.
+
+With **Save conversation** enabled, ZCode reuses each agent’s own session when available. It batches nearby reports and sends summaries first. The lead can request details.
+
+Usage includes input and output reported by all agents. The cache hit rate covers only inputs with cache data. Once reported usage reaches the task limit, ZCode stops starting new calls. Active calls can finish. Some CLIs delay or omit usage reports, so actual usage may exceed the limit.
 
 The lead’s permissions limit what other agents can do. **Always allow** covers identical actions in the same session for this task only. The lead works directly in your project folder. Stopping a task does not undo changes already written.
 

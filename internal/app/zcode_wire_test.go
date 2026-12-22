@@ -80,9 +80,17 @@ func TestZCodeShim(t *testing.T) {
 			check(p["model"] == "test" && p["sandbox"] == "read-only" && p["approvalPolicy"] == "untrusted")
 		}
 		if resume != "" {
-			check(m["method"] == "thread/resume" && zChild(m, "params")["threadId"] == "session" && zChild(m, "params")["sandbox"] == "read-only")
+			want := "session"
+			if resume == "again" {
+				want = "thread"
+			}
+			check(m["method"] == "thread/resume" && zChild(m, "params")["threadId"] == want && zChild(m, "params")["sandbox"] == "read-only")
 		}
-		result(m, zObj{"thread": zObj{"id": "thread"}})
+		threadID := "thread"
+		if m["method"] == "thread/resume" {
+			threadID = zStr(zChild(m, "params"), "threadId")
+		}
+		result(m, zObj{"thread": zObj{"id": threadID}})
 		m = read()
 		p := zChild(m, "params")
 		if review {
@@ -98,6 +106,12 @@ func TestZCodeShim(t *testing.T) {
 		write(zObj{"method": "item/agentMessage/delta", "params": zObj{"delta": "live update"}})
 		out := run(zStr(zMap(zList(p["input"])[0]), "text"))
 		write(zObj{"method": "item/completed", "params": zObj{"item": zObj{"type": "agentMessage", "text": out}}})
+		if os.Getenv("ZCODE_TEST_USAGE") != "" {
+			count := zObj{"inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 10}
+			for range 2 {
+				write(zObj{"method": "thread/tokenUsage/updated", "params": zObj{"threadId": threadID, "tokenUsage": zObj{"last": count, "total": count, "modelContextWindow": 1000}}})
+			}
+		}
 		write(zObj{"method": "turn/completed", "params": zObj{"turn": zObj{"status": "completed"}}})
 	case "--print":
 		req := read()
@@ -117,7 +131,11 @@ func TestZCodeShim(t *testing.T) {
 		write(zObj{"type": "assistant", "message": zObj{"content": []zObj{{"type": "tool_use", "name": "Bash", "id": "one", "input": zObj{"command": "pwd"}}}}})
 		write(zObj{"type": "user", "message": zObj{"content": []zObj{{"type": "tool_result", "tool_use_id": "one", "content": "/project"}}}})
 		write(zObj{"type": "stream_event", "event": zObj{"type": "content_block_delta", "delta": zObj{"type": "text_delta", "text": "progress"}}})
-		write(zObj{"type": "result", "result": run(zStr(zChild(m, "message"), "content"))})
+		reply := zObj{"type": "result", "result": run(zStr(zChild(m, "message"), "content"))}
+		if os.Getenv("ZCODE_TEST_USAGE") != "" {
+			reply["usage"] = zObj{"input_tokens": 30, "output_tokens": 10, "cache_read_input_tokens": 60, "cache_creation_input_tokens": 10}
+		}
+		write(reply)
 	case "--mode":
 		check(read()["type"] == "get_state")
 		if resume != "" {
@@ -141,10 +159,26 @@ func TestZCodeShim(t *testing.T) {
 		write(zObj{"type": "tool_execution_start", "toolName": "bash", "toolCallId": "one", "args": zObj{"command": "pwd"}})
 		write(zObj{"type": "tool_execution_end", "toolCallId": "one", "result": zObj{"content": []zObj{{"type": "text", "text": "/project"}}}})
 		write(zObj{"type": "message_update", "assistantMessageEvent": zObj{"type": "text_delta", "delta": "progress"}})
-		write(zObj{"type": "message_end", "message": zObj{"role": "assistant", "content": []zObj{{"type": "text", "text": run(zStr(m, "message"))}}}})
+		msg := zObj{"role": "assistant", "content": []zObj{{"type": "text", "text": run(zStr(m, "message"))}}}
+		if os.Getenv("ZCODE_TEST_USAGE") != "" {
+			msg["usage"] = zObj{"input": 30, "output": 10, "cacheRead": 60, "cacheWrite": 10}
+		}
+		write(zObj{"type": "message_end", "message": msg})
 		write(zObj{"type": "agent_settled"})
-	case "acp", "--acp":
-		result(read(), zObj{"protocolVersion": 1, "agentCapabilities": zObj{"loadSession": true}})
+	case "acp", "--acp", "--profile":
+		caps := zObj{"loadSession": true}
+		resumeMethod := "session/load"
+		modelValue := "test"
+		effort := zObj{"id": "reason", "category": "thought_level"}
+		if args[0] == "--profile" {
+			check(slices.Equal(args, []string{"--profile", "acp"}))
+			caps = zObj{"sessionCapabilities": zObj{"resume": zObj{}}}
+			resumeMethod = "session/resume"
+			modelValue = `["deepseek-official","test"]`
+			effort = zObj{"id": "reasoning_effort"}
+		}
+		effort["options"] = []zObj{{"value": "high"}}
+		result(read(), zObj{"protocolVersion": 1, "agentCapabilities": caps})
 		open := read()
 		if resume != "" {
 			if resume == "legacy" || resume == "mismatch" {
@@ -152,7 +186,7 @@ func TestZCodeShim(t *testing.T) {
 				result(open, zObj{"sessions": []zObj{{"cwd": zChild(open, "params")["cwd"], "updatedAt": time.Now().Add(-time.Minute).Format(time.RFC3339), "sessionId": "session"}}})
 				open = read()
 			}
-			check(open["method"] == "session/load" && zChild(open, "params")["sessionId"] == "session")
+			check(open["method"] == resumeMethod && zChild(open, "params")["sessionId"] == "session")
 			write(zObj{"method": "session/update", "params": zObj{"update": zObj{"sessionUpdate": "agent_message_chunk", "content": zObj{"type": "text", "text": "old message"}}}})
 			write(zObj{"method": "session/update", "params": zObj{"update": zObj{"sessionUpdate": "user_message_chunk", "content": zObj{"type": "text", "text": "Original user request:\nfix issue\n"}}}})
 			if resume == "mismatch" {
@@ -162,10 +196,10 @@ func TestZCodeShim(t *testing.T) {
 			}
 		}
 		result(open, zObj{"sessionId": "session", "configOptions": []zObj{
-			{"id": "model", "currentValue": "old", "options": []any{zObj{"group": "group", "options": []zObj{{"value": "test"}}}}},
-			{"id": "reason", "category": "thought_level", "options": []zObj{{"value": "high"}}},
+			{"id": "model", "currentValue": "old", "options": []any{zObj{"group": "group", "options": []zObj{{"value": modelValue}}}}},
+			effort,
 		}})
-		for _, val := range []string{"test", "high"} {
+		for _, val := range []string{modelValue, "high"} {
 			m := read()
 			check(m["method"] == "session/set_config_option" && zChild(m, "params")["value"] == val)
 			result(m, zObj{})
@@ -178,7 +212,11 @@ func TestZCodeShim(t *testing.T) {
 		write(zObj{"method": "session/update", "params": zObj{"update": zObj{"sessionUpdate": "tool_call_update", "toolCallId": "one", "status": "completed", "content": []zObj{{"type": "content", "content": zObj{"type": "text", "text": "/project"}}}}}})
 		out := run(zStr(zMap(zList(zChild(m, "params")["prompt"])[0]), "text"))
 		write(zObj{"method": "session/update", "params": zObj{"update": zObj{"sessionUpdate": "agent_message_chunk", "content": zObj{"type": "text", "text": out}}}})
-		result(m, zObj{"stopReason": "end_turn"})
+		response := zObj{"stopReason": "end_turn"}
+		if os.Getenv("ZCODE_TEST_USAGE") != "" {
+			response["usage"] = zObj{"inputTokens": 100, "outputTokens": 10, "cachedReadTokens": 60, "totalTokens": 110}
+		}
+		result(m, response)
 	default:
 		os.Exit(7)
 	}
@@ -210,7 +248,7 @@ func TestZCodeAdapters(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
-			got, err := agent.execute(ctx, dir, "QUESTION", approvals, 7, nil)
+			got, err := agent.executeTurn(ctx, dir, zCodePrompt{full: "QUESTION"}, approvals, 7, nil)
 			if err != nil || got != "OK" || count != 1 {
 				t.Fatal(got, err, count)
 			}

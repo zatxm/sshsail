@@ -43,17 +43,26 @@ func TestZCodeDiscoveryAndIsolation(t *testing.T) {
 	zCodeFixture(t, filepath.Join(bin, "claude"), "exit 1")
 	cfg := Settings{ZCode: zCodePrefs{Enabled: true, Directory: home, Paths: map[string]string{"opencode": override, "claude": filepath.Join(bin, "missing")}}}
 	found := map[string]string{}
-	for _, c := range cfg.ZCode.discover() {
+	for _, c := range cfg.ZCode.agents() {
 		found[c.program] = c.path
 	}
-	if _, retired := found["gemini"]; retired || found["agy"] != agy || found["codex"] != codex || found["opencode"] != override || found["pi"] != pi || found["claude"] != "" {
+	if _, retired := found["gemini"]; retired || found["agy"] != "" || found["codex"] != "" || found["opencode"] != override || found["pi"] != "" || found["claude"] != "" {
 		t.Fatal(found)
 	}
 	b, err := json.Marshal((backupScope{}).part(portable(cfg, noteLibrary{}, true), true))
 	if err != nil || strings.Contains(string(b), home) || strings.Contains(string(b), "ZCode") {
 		t.Fatalf("exported local executable preferences: %v", err)
 	}
-	agents := cfg.ZCode.discover()
+	if _, err := cfg.ZCode.task(zCodeSelection{home, []string{"pi"}}, cfg.ZCode.agents(), nil); err == nil {
+		t.Fatal("unconfigured CLI on PATH was available")
+	}
+	for program, want := range map[string]string{"codex": codex, "pi": pi, "agy": agy} {
+		if got := findZCodeCLI(t.Context(), program); got != want {
+			t.Fatalf("detect %s: got %q, want %q", program, got, want)
+		}
+	}
+	cfg.ZCode.Paths["pi"] = pi
+	agents := cfg.ZCode.agents()
 	for _, invalid := range [][]string{nil, {"gemini"}, {"missing"}, {"pi", "pi"}, {"claude"}} {
 		if _, err := cfg.ZCode.task(zCodeSelection{home, invalid}, agents, nil); err == nil {
 			t.Fatal("accepted", invalid)
@@ -108,11 +117,20 @@ func TestZCodeModeAndSettings(t *testing.T) {
 	runningDataDir = t.TempDir()
 	t.Cleanup(func() { runningDataDir = old })
 	root := t.TempDir()
+	t.Setenv("PATH", root)
+	t.Setenv("HOME", root)
+	dsh := filepath.Join(root, "dsh")
+	if runtime.GOOS == "windows" {
+		dsh += ".exe"
+	}
+	if err := os.WriteFile(dsh, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &workspace{ctx: t.Context(), w: &fego.Window{}, cfg: Settings{Theme: "dream-blue", ZCode: zCodePrefs{Directory: root, Paths: map[string]string{"claude": exe, "codex": exe}}}}
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}, cfg: Settings{Theme: "dream-blue", ZCode: zCodePrefs{Directory: root, Paths: map[string]string{"claude": exe}}}}
 	a.build()
 	a.aiSettings()
 	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 790, Height: 640, Scale: 1}}
@@ -149,10 +167,46 @@ func TestZCodeModeAndSettings(t *testing.T) {
 	act("ZCode设置", "press", "")
 	h.Height = 1500
 	frame()
+	if h.node("自动查找").ID != 0 || h.node(dsh).ID != 0 || h.node("未设置").ID == 0 {
+		t.Fatal("opening settings should not discover programs or show search actions in the list")
+	}
+	act("查找或选择 DeepSeek Harness", "press", "")
+	if h.node("程序路径").Value != "" || h.node("选择程序").ID == 0 {
+		t.Fatal("path dialog must start blank and allow manual selection")
+	}
+	field, button, folder := h.node("程序路径").Bounds, h.node("自动查找").Bounds, h.node("选择程序").Bounds
+	// At 1× the floating label reserves 10 px above the visible input.
+	if field.Min.Y+10+field.Max.Y != button.Min.Y+button.Max.Y || button.Min.Y != folder.Min.Y || button.Max.Y != folder.Max.Y {
+		t.Fatalf("misaligned path controls: %v %v %v", field, button, folder)
+	}
+	act("自动查找", "press", "")
+	if h.node("程序路径").Value != dsh || a.cfg.ZCode.Paths["dsh"] != "" {
+		t.Fatal("detection should only fill the path input")
+	}
+	act("取消", "press", "")
+	act("查找或选择 DeepSeek Harness", "press", "")
+	if h.node("程序路径").Value != "" {
+		t.Fatal("cancelled path restored")
+	}
+	act("自动查找", "press", "")
+	act("保存", "press", "")
+	detected, err := loadSettings()
+	if err != nil || detected.ZCode.Paths["dsh"] != dsh || len(detected.ZCode.Paths) != 2 || !detected.ZCode.validBackup() {
+		t.Fatal("did not persist only the selected CLI", err)
+	}
+	act("查找或选择 DeepSeek Harness", "press", "")
+	act("程序路径", "setValue", "")
+	act("保存", "press", "")
+	cleared, err := loadSettings()
+	if err != nil || cleared.ZCode.Paths["dsh"] != "" || h.node(dsh).ID != 0 {
+		t.Fatal("cleared path was rediscovered", err)
+	}
 	for _, field := range []struct{ label, initial, value string }{
 		{"最大并行数", "4", "100"},
 		{"自动回报次数上限", "", "12"},
 		{"子会话数量上限", "", "1"},
+		{"单次任务Token上限", "", "300000"},
+		{"缓存时间估算（分钟）", "", "5"},
 		{"单步超时（分钟）", "", "180"},
 	} {
 		found := false
@@ -178,25 +232,25 @@ func TestZCodeModeAndSettings(t *testing.T) {
 		t.Fatal("bad timeout was not rejected")
 	}
 	saved, err := loadSettings()
-	if err != nil || saved.ZCode.parallel() != 100 || saved.ZCode.Reports != 12 || saved.ZCode.Sessions != 1 || saved.ZCode.minutes() != 180 {
+	if err != nil || saved.ZCode.parallel() != 100 || saved.ZCode.Reports != 12 || saved.ZCode.Sessions != 1 || saved.ZCode.minutes() != 180 || saved.ZCode.TokenLimit != 300000 || saved.ZCode.CacheMinutes != 5 {
 		t.Fatal(err, saved.ZCode)
 	}
-	for _, label := range []string{"最大并行数", "自动回报次数上限", "子会话数量上限", "单步超时（分钟）"} {
+	for _, label := range []string{"最大并行数", "自动回报次数上限", "子会话数量上限", "单次任务Token上限", "缓存时间估算（分钟）", "单步超时（分钟）"} {
 		act(label, "setValue", "")
 	}
 	saved, err = loadSettings()
-	if err != nil || saved.ZCode.parallel() != 0 || saved.ZCode.Reports != 0 || saved.ZCode.Sessions != 0 || saved.ZCode.minutes() != 0 {
+	if err != nil || saved.ZCode.parallel() != 0 || saved.ZCode.Reports != 0 || saved.ZCode.Sessions != 0 || saved.ZCode.minutes() != 0 || saved.ZCode.TokenLimit != 0 || saved.ZCode.CacheMinutes != 0 {
 		t.Fatal(err, saved.ZCode)
 	}
 	h.Height = 640
 	frame()
-	act("设置Codex路径", "press", "")
-	act("CLI可执行文件", "setValue", "relative/file")
+	act("查找或选择 Codex", "press", "")
+	act("程序路径", "setValue", "relative/file")
 	act("保存", "press", "")
-	if h.node("请输入可执行文件的绝对路径").ID == 0 {
+	if h.node("这个路径不可用，请检查路径或重新选择程序。").ID == 0 {
 		t.Fatal("invalid path accepted")
 	}
-	act("CLI可执行文件", "setValue", exe)
+	act("程序路径", "setValue", exe)
 	act("保存", "press", "")
 	cfg, err := loadSettings()
 	if err != nil || !cfg.ZCode.Enabled || cfg.ZCode.Paths["codex"] != exe {
@@ -215,6 +269,11 @@ func TestZCodeModeAndSettings(t *testing.T) {
 	frame()
 	act("选择CLI", "press", "")
 
+	if !slices.ContainsFunc(h.nodes, func(n fego.AccessNode) bool {
+		return n.Label == "DeepSeek Harness" && n.Role == "checkbox" && n.Disabled
+	}) {
+		t.Fatal("unconfigured DeepSeek CLI still available in chat")
+	}
 	act("Claude Code", "press", "")
 	act("Codex", "press", "")
 	if a.aiPopup == nil || a.aiPopup.card.Bounds().W > a.aiPane.Bounds().W || a.aiPopup.card.Bounds().Y+a.aiPopup.card.Bounds().H > a.aiPopup.anchor.Bounds().Y {
@@ -270,6 +329,62 @@ func TestZCodeModeAndSettings(t *testing.T) {
 	}
 }
 
+func TestZCodeSameCLIConversation(t *testing.T) {
+	old := runningDataDir
+	t.Cleanup(func() { runningDataDir = old })
+	for i, cli := range zCodeCLIs {
+		t.Run(cli.program, func(t *testing.T) {
+			runningDataDir = t.TempDir()
+			bin := zWireFixture(t, t.TempDir(), cli.program, "cat")
+			cfg := zCodePrefs{Enabled: true, Paths: map[string]string{cli.program: bin},
+				Defaults: map[string]zCodeOptions{cli.program: {Model: "test", Effort: "high"}}}
+			a := &workspace{ctx: t.Context(), w: &fego.Window{}, cfg: Settings{ZCode: cfg}}
+			a.build()
+			a.zCode.Programs = []string{cli.program}
+			if i%2 == 0 {
+				a.zCode.Directory = t.TempDir()
+			}
+			var chatID, session string
+			for n, question := range []string{"first request", "follow up", "after reopening"} {
+				if n > 0 {
+					t.Setenv("SSHSAIL_EXPECT_RESUME", "again")
+				}
+				z := &a.zCode
+				task, err := cfg.task(z.zCodeSelection, cfg.agents(), z.overrides)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n == 0 {
+					z.source = task.source()
+				}
+				task.question = question
+				task.approvals = newZCodeApprovals(func(context.Context, zCodeRequest) zDecision { return zOnce })
+				task.live = &zCodeLive{persist: true, start: time.Now()}
+				task.recoverTurn(z)
+				res, err := task.run(t.Context(), func(zCodeEvent) {})
+				if err != nil || n > 0 && res.answer != question {
+					t.Fatalf("turn %d did not resume with only the new question: %v", n+1, err)
+				}
+				record, _, _, _ := task.live.snapshot(0)
+				z.turns = append(z.turns, chatTurn{Role: "user", Content: question}, chatTurn{Role: "assistant", Content: res.answer, ZCodeRun: &record})
+				a.saveZCode(nil)
+				<-a.chatWriteDone
+				if n == 0 {
+					chatID, session = z.chatID, record.Session
+				}
+				chats, err := readChats(chatFile())
+				if err != nil || len(chats) != 1 || chats[0].ID != chatID || len(chats[0].Turns) != (n+1)*2 || session == "" || record.Session != session {
+					t.Fatalf("turn %d split the conversation: %v", n+1, err)
+				}
+				if n == 1 {
+					a.zCode = zCodeSession{}
+					a.resumeChat(chats[0])
+				}
+			}
+		})
+	}
+}
+
 func TestZCodeHistory(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
@@ -291,6 +406,25 @@ func TestZCodeHistory(t *testing.T) {
 	a.resumeChat(c)
 	if !a.zCodeMode || a.aiCancel != nil || a.zCode.draft != "" || a.zCode.source != "test-source" || a.zCode.turns[1].Content != "done" || a.aiDraft != "model draft" || a.aiChat[0].Content != "model only" {
 		t.Fatal("history restored to wrong conversation")
+	}
+	// Older chats were keyed by project and CLI paths. Those programs may
+	// no longer be installed when the user switches to a new lead.
+	a.cfg.ZCode.Paths = map[string]string{"claude": filepath.Join(runningDataDir, "claude"), "pi": filepath.Join(runningDataDir, "pi")}
+	oldTask := zCodeTask{directory: c.ZCode.Directory, agents: []zCodeAgent{
+		{program: "claude", path: a.cfg.ZCode.Paths["claude"]}, {program: "pi", path: a.cfg.ZCode.Paths["pi"]},
+	}}
+	c.Source = oldTask.nativeSource()
+	c.Turns[1].ZCodeRun = &zCodeRecord{Session: "old"}
+	a.resumeChat(c)
+	next := zCodeTask{directory: oldTask.directory, agents: []zCodeAgent{{program: "codex"}}, live: &zCodeLive{persist: true}}
+	next.recoverTurn(&a.zCode)
+	if a.zCode.chatID != c.ID || len(next.history) != 2 || next.live.resume != "" || next.history[1].ZCodeRun.Lead != "claude" || c.Turns[1].ZCodeRun.Lead != "" {
+		t.Fatal("did not preserve older chat when switching CLI")
+	}
+	next.directory = t.TempDir()
+	next.recoverTurn(&a.zCode)
+	if len(next.history) != 0 || len(next.missed) != 0 {
+		t.Fatal("project switch leaked history")
 	}
 	c.ZCode.Programs = []string{"gemini", "agy", "pi"}
 	a.resumeChat(c)
@@ -362,9 +496,14 @@ func TestZCodeSettingsAndChatOverrides(t *testing.T) {
 		t.Fatal("missing effort after reopening")
 	}
 	act("推理强度", "select", "7")
+	act("协作Agent模型", "press", "")
+	act("模型", "select", "1")
+	act("模型ID", "setValue", "small")
+	act("推理强度", "select", "1")
+	act("主Agent模型", "press", "")
 	act("权限", "select", "3")
 	act("保存", "press", "")
-	if a.cfg.ZCode.Defaults["codex"].Effort != "xhigh" || a.zCode.overrides["codex"].Effort != "persistent" || a.cfg.ZCode.Defaults["codex"].Permission != zEdit || a.zCode.overrides["codex"].Permission != zFull {
+	if a.cfg.ZCode.Defaults["codex"].Effort != "xhigh" || a.zCode.overrides["codex"].WorkerModel != "small" || a.zCode.overrides["codex"].WorkerEffort != "low" || a.zCode.overrides["codex"].Effort != "persistent" || a.cfg.ZCode.Defaults["codex"].Permission != zEdit || a.zCode.overrides["codex"].Permission != zFull {
 		t.Fatal("temporary permission leaked")
 	}
 	open(true)
@@ -385,15 +524,7 @@ func TestZCodeCodexDiscovery(t *testing.T) {
 		t.Skip("no bundled CLI for this platform")
 	}
 	extension := zCodeFixture(t, filepath.Join(root, "openai.chatgpt-26.0", "bin", runtime.GOOS+"-"+arch, "codex"), "echo codex-cli 0.179.0-alpha.5.1")
-	w := &workspace{ctx: t.Context()}
-	selected := func() string {
-		for _, agent := range w.zCodeAgents(nil) {
-			if agent.program == "codex" {
-				return agent.path
-			}
-		}
-		return ""
-	}
+	selected := func() string { return findZCodeCLI(t.Context(), "codex") }
 	if selected() != primary {
 		t.Fatal("unregistered extension")
 	}
@@ -403,11 +534,10 @@ func TestZCodeCodexDiscovery(t *testing.T) {
 	if selected() != extension {
 		t.Fatal("newer extension ignored")
 	}
-	w.cfg.ZCode.Paths = map[string]string{"codex": primary}
-	if selected() != primary {
+	p := zCodePrefs{Paths: map[string]string{"codex": primary}}
+	if p.agents()[0].path != primary {
 		t.Fatal("manual path overridden")
 	}
-	w.cfg.ZCode.Paths = nil
 	zCodeFixture(t, primary, "echo codex-cli 0.180.0")
 	if selected() != primary {
 		t.Fatal("newer standalone CLI ignored")

@@ -18,7 +18,7 @@ const zPiGuard = `export default function (pi) {
 
 func (s *zCodeWire) runPi(prompt string) error {
 	args := []string{"--mode", "rpc"}
-	if !s.persistentLead() {
+	if !s.persistent() {
 		args = append(args, "--no-session")
 	} else if s.resume != "" {
 		s.activity("正在恢复原会话", "")
@@ -73,15 +73,15 @@ func (s *zCodeWire) pi(prompt string) error {
 				} else if !ready {
 					return errZCLI
 				} else {
+					s.piWindow, _ = zCount(zChild(data, "model"), "contextWindow")
 					id := zStr(data, "sessionId")
-					if s.resume != "" && s.persistentLead() && id != s.resume {
+					if s.resume != "" && s.persistent() && id != s.resume {
 						return errZCLI
 					}
-					if s.persistentLead() {
+					if s.persistent() {
 						s.remember(id)
 					}
-					s.submitted = true
-					err = s.send(zObj{"type": "prompt", "message": prompt})
+					err = s.send(zObj{"type": "prompt", "message": s.delivery(prompt)})
 					s.activity("已发送任务，等待响应", "")
 				}
 			case "get_available_models":
@@ -146,6 +146,12 @@ func (s *zCodeWire) pi(prompt string) error {
 			msg := zChild(m, "message")
 			if msg["role"] != "assistant" {
 				continue
+			}
+			if u, ok := zReadTokens(zChild(msg, "usage"), "input", "output", "cacheRead", "cacheWrite"); ok {
+				s.window(u.tokens(), s.piWindow)
+				sum := s.meter
+				sum.add(u)
+				s.usage(sum)
 			}
 			s.answer.Reset()
 			for _, raw := range zList(msg["content"]) {

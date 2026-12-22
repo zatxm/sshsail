@@ -56,22 +56,28 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 	effort := ui.Column().FillWidth()
 	status := ui.WrappedText("").FontSize(12).FillWidth().Hidden(true)
 	message := ui.WrappedText("").TextColor(theme.Danger).FillWidth().Hidden(true)
-	manual := ui.TextInput(opts.Model).FloatingLabel(a.tr("模型ID")).FillWidth().Hidden(true)
+	worker := zCodeOptions{Model: opts.WorkerModel, Effort: opts.WorkerEffort}
+	selected := &opts
+	manual := ui.TextInput(selected.Model).FloatingLabel(a.tr("模型ID")).FillWidth().Hidden(true)
 	showEffort := func() {
-		model := opts.Model
+		model := selected.Model
+		if selected == &worker && model == "" {
+			effort.Children().Hidden(true)
+			return
+		}
 		if model == "" {
 			model = catalog.current
 		}
 		levels, listed := catalog.efforts[model]
 		levels = slices.Clone(levels)
-		customLevels := id == "codex" && opts.Model != "" && !listed
+		customLevels := id == "codex" && selected.Model != "" && !listed
 		if customLevels {
 			// Custom provider IDs need not occur in model/list. Offer manual
 			// overrides without presenting them as advertised capabilities.
 			levels = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 		}
-		if opts.Effort != "" && !slices.Contains(levels, opts.Effort) {
-			levels = append(levels, opts.Effort)
+		if selected.Effort != "" && !slices.Contains(levels, selected.Effort) {
+			levels = append(levels, selected.Effort)
 		}
 		effort.Children().Hidden(len(levels) == 0)
 		if len(levels) == 0 {
@@ -82,8 +88,8 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 		for i, level := range levels {
 			labels[i] = a.zEffortLabel(level)
 		}
-		choice := ui.Select(labels, slices.Index(levels, opts.Effort)).FloatingLabel(a.tr("推理强度")).FillWidth()
-		choice.OnSelect(func(i int) { opts.Effort = levels[i] })
+		choice := ui.Select(labels, slices.Index(levels, selected.Effort)).FloatingLabel(a.tr("推理强度")).FillWidth()
+		choice.OnSelect(func(i int) { selected.Effort = levels[i] })
 		effort.Append(choice)
 		if customLevels && len(catalog.models) > 0 {
 			effort.Gap(5).Append(ui.WrappedText(a.tr("自定义模型支持的推理强度以CLI为准。")).Muted().FontSize(12).FillWidth())
@@ -91,9 +97,9 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 	}
 	manual.OnChange(func(text string) {
 		model := strings.TrimSpace(text)
-		if opts.Model != model {
-			opts.Model = model
-			opts.Effort = ""
+		if selected.Model != model {
+			selected.Model = model
+			selected.Effort = ""
 			showEffort()
 		}
 	})
@@ -101,13 +107,17 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 	var load, showPermissions func()
 	custom := false
 	showModels := func() {
-		names := append([]string{a.tr("CLI默认")}, catalog.models...)
+		first := a.tr("CLI默认")
+		if selected == &worker {
+			first = a.tr("沿用此CLI的主Agent设置")
+		}
+		names := append([]string{first}, catalog.models...)
 		index := 0
-		if opts.Model != "" {
-			index = slices.Index(catalog.models, opts.Model) + 1
+		if selected.Model != "" {
+			index = slices.Index(catalog.models, selected.Model) + 1
 			if index == 0 {
 				index = len(names)
-				names = append(names, opts.Model)
+				names = append(names, selected.Model)
 			}
 		}
 		if custom {
@@ -116,19 +126,19 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 		names = append(names, a.tr("自定义"))
 		picker := ui.Select(names, index).FloatingLabel(a.tr("模型")).FillWidth()
 		picker.OnSelect(func(i int) {
-			previous := opts.Model
+			previous := selected.Model
 			custom = i == len(names)-1
 			manual.Hidden(!custom)
 			switch {
 			case custom:
-				manual.SetText(opts.Model)
+				manual.SetText(selected.Model)
 			case i == 0:
-				opts.Model = ""
+				selected.Model = ""
 			default:
-				opts.Model = names[i]
+				selected.Model = names[i]
 			}
-			if opts.Model != previous {
-				opts.Effort = ""
+			if selected.Model != previous {
+				selected.Effort = ""
 			}
 			showEffort()
 			// ACP and Pi expose reasoning choices only for the active model.
@@ -154,6 +164,7 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 		status.SetText(a.tr("正在读取模型…")).TextColor(theme.Muted).Hidden(false)
 		probe := agent
 		probe.options = opts
+		probe.options.Model, probe.options.Effort = selected.Model, selected.Effort
 		go func() {
 			result, err := probe.catalog(request)
 			if request.Err() != nil {
@@ -181,6 +192,23 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 	}
 	refresh.OnClick(load)
 	showModels()
+	role := ui.Segmented(a.trOptions([]string{"主Agent模型", "协作Agent模型"}), 0).OnSelect(func(i int) {
+		if stop != nil {
+			stop()
+		}
+		selected = &opts
+		if i == 1 {
+			selected = &worker
+		}
+		custom = false
+		manual.Hidden(true).SetText(selected.Model)
+		status.Hidden(true)
+		message.Hidden(true)
+		showModels()
+		if agent.path != "" {
+			load()
+		}
+	}).Width(416)
 	permissionSlot := ui.Column().FillWidth()
 	showPermissions = func() {
 		permissions := []zPermission{zAsk, zEdit}
@@ -214,13 +242,14 @@ func (a *workspace) zCodeConfigure(agent zCodeAgent, chat bool, changed func()) 
 			load()
 		}
 	})
-	body := ui.Column(ui.Row(models, refresh).Gap(6).FillWidth(), manual, status, effort, permissionSlot,
+	body := ui.Column(role, ui.Row(models, refresh).Gap(6).FillWidth(), manual, status, effort, permissionSlot,
 		ui.WrappedText(a.tr("协作Agent的权限受主Agent限制。")).Muted().FontSize(12).FillWidth(), proxy, message).Gap(10).FillWidth()
 	save := func() {
 		if _, err := selectedProxy(opts.UseProxy, agent.proxyURL); err != nil {
 			message.SetText(a.tr(err.Error())).Hidden(false)
 			return
 		}
+		opts.WorkerModel, opts.WorkerEffort = worker.Model, worker.Effort
 		agent.options = opts
 		if err := agent.validate(); err != nil {
 			message.SetText(a.tr(err.Error())).Hidden(false)

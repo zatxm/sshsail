@@ -14,9 +14,19 @@ import (
 // are transient UI data, never part of a saved chat or the resume prompt.
 // Session belongs to the lead in this exact project, never to a worker.
 type zCodeRecord struct {
+	Lead                             string `json:",omitempty"`
 	Commands, Searches, Reads, Edits int
-	Session                          string          `json:",omitempty"`
-	Events                           []zCodeActivity `json:",omitempty"`
+	ByCLI                            []zCodeAgentUsage `json:",omitempty"`
+	Usage                            zCodeUsage        `json:",omitzero"`
+	Cache                            zCodeCache        `json:",omitzero"`
+	Limit                            int               `json:",omitempty"`
+	CodexTotal                       zCodeUsage        `json:",omitzero"`
+	Compact                          bool              `json:",omitempty"`
+	Bytes                            int               `json:",omitempty"`
+	ReuseKey                         string            `json:",omitempty"`
+	SkillKey                         string            `json:",omitempty"`
+	Session                          string            `json:",omitempty"`
+	Events                           []zCodeActivity   `json:",omitempty"`
 }
 
 type zCodeActivity struct {
@@ -55,6 +65,10 @@ type zCodeLive struct {
 	legacyBefore   time.Time
 	legacyQuestion string
 	persist        bool
+	limit          int
+	threads        map[int]zNativeThread
+	previous       zCodeCache
+	cacheMinutes   int
 }
 
 func (s *zCodeWire) activity(stage, detail string) {
@@ -113,13 +127,26 @@ func (s *zCodeWire) logActivity(event zCodeActivity, tool bool) {
 
 func (s *zCodeWire) remember(id string) {
 	l := s.live
-	if l == nil || s.session != 0 || !validZCodeID(id) {
+	if !s.persistent() || !validZCodeID(id) {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.record.Session = id
-	l.revision++
+	if l.threads == nil {
+		l.threads = make(map[int]zNativeThread)
+	}
+	if id != s.resume {
+		s.native = zNativeThread{bytes: s.promptBytes}
+	}
+	s.native.id, s.native.dir = id, s.dir
+	l.threads[s.session] = s.native
+	if s.session == 0 {
+		l.record.Session = id
+		l.record.CodexTotal = s.native.codexTotal
+		l.record.Compact = s.native.compact
+		l.record.Bytes = s.native.bytes
+		l.revision++
+	}
 }
 func validZCodeID(id string) bool {
 	if id == "" || len(id) > 256 || id[0] == '-' {
@@ -162,6 +189,7 @@ func (l *zCodeLive) snapshot(since uint64) (zCodeRecord, string, uint64, time.Ti
 	}
 	r := l.record
 	r.Events = slices.Clone(r.Events)
+	r.ByCLI = slices.Clone(r.ByCLI)
 	text := l.preview.String()
 	l.mu.Unlock()
 	return r, zCodePublicText(text), rev, last
@@ -305,6 +333,10 @@ func (s *zCodeWire) planProgress(entries []any) {
 
 func (s *zCodeWire) acpProgress(u zObj) {
 	switch u["sessionUpdate"] {
+	case "usage_update":
+		used, _ := zCount(u, "used")
+		size, _ := zCount(u, "size")
+		s.window(used, size)
 	case "agent_thought_chunk":
 		s.activity("正在思考", "")
 	case "plan":

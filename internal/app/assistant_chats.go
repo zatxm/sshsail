@@ -225,6 +225,7 @@ func (a *workspace) resumeChat(c savedChat) {
 			return !slices.ContainsFunc(zCodeCLIs, func(agent zCodeAgent) bool { return agent.program == id })
 		})
 		a.zCode = zCodeSession{zCodeSelection: selection, chatID: c.ID, source: c.Source, updated: c.Updated, turns: slices.Clone(c.Turns)}
+		a.zCode.restoreProject(a.cfg.ZCode.Paths)
 		a.zCodeMode = true
 		a.showChat()
 		return
@@ -338,6 +339,17 @@ func (a *workspace) chatReply(turn chatTurn) *ui.Element {
 		reply = ui.Column(reply, a.chatStepList(turn.Steps)).Gap(4).FillWidth()
 	}
 	var details []string
+	if r := turn.ZCodeRun; r != nil {
+		if r.Lead != "" {
+			details = append(details, zCodeName(r.Lead))
+		}
+		if label := a.zUsageText(r.Usage, r.Limit); label != "" {
+			details = append(details, label)
+		}
+		if c := r.Cache; c.Drop != "" {
+			details = append(details, a.trf("主助手缓存命中率下降 %.1f 个百分点", c.Points)+" · "+a.tr(c.Drop))
+		}
+	}
 	if u := turn.Usage; u != nil {
 		details = append(details, a.trf("Token用量 · 输入%d · 输出%d", u.Input, u.Output))
 	}
@@ -356,7 +368,11 @@ func (a *workspace) chatReply(turn chatTurn) *ui.Element {
 	if len(details) == 0 {
 		return reply
 	}
-	return ui.Column(reply, ui.WrappedText(strings.Join(details, " · ")).FontSize(12).Muted().FillWidth()).Gap(4).FillWidth()
+	summary := ui.WrappedText(strings.Join(details, " · ")).FontSize(12).Muted().FillWidth()
+	if r := turn.ZCodeRun; r != nil && r.Limit > 0 && r.Usage.tokens() >= int64(r.Limit) {
+		summary.TextColor(a.cfg.colorTheme().Danger)
+	}
+	return ui.Column(reply, summary).Gap(4).FillWidth()
 }
 
 type chatSummary struct {
@@ -495,12 +511,16 @@ func (a *workspace) bindChatPicker(button *ui.Element, height float32, content f
 		if same {
 			return
 		}
-		theme := a.cfg.colorTheme()
-		card := ui.Stack(ui.Box().Fill().Disabled(true), ui.ScrollView(content()).Fill()).Background(theme.Surface).Radius(14).Border(theme.Border).Clip()
-		a.aiPopup = &chatPopup{anchor: button, card: card, aboveHeight: height}
-		a.aiPopupSlot.Children(card).Hidden(false)
-		a.layoutChatPopup()
+		a.showChatPicker(button, height, ui.ScrollView(content()).Fill())
 	})
+}
+
+func (a *workspace) showChatPicker(button *ui.Element, height float32, content *ui.Element) {
+	theme := a.cfg.colorTheme()
+	card := ui.Stack(ui.Box().Fill().Disabled(true), content).Background(theme.Surface).Radius(14).Border(theme.Border).Clip()
+	a.aiPopup = &chatPopup{anchor: button, card: card, aboveHeight: height}
+	a.aiPopupSlot.Children(card).Hidden(false)
+	a.layoutChatPopup()
 }
 
 func (a *workspace) layoutChatPopup() {

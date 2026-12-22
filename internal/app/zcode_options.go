@@ -11,11 +11,21 @@ import (
 // Zero values inherit the CLI's model and reasoning settings. Permission
 // requests are always routed to the user unless explicitly delegated.
 type zCodeOptions struct {
-	UseProxy   bool        `json:",omitempty"`
-	Model      string      `json:",omitempty"`
-	Effort     string      `json:",omitempty"`
-	Permission zPermission `json:",omitempty"`
+	WorkerModel  string      `json:",omitempty"`
+	WorkerEffort string      `json:",omitempty"`
+	UseProxy     bool        `json:",omitempty"`
+	Model        string      `json:",omitempty"`
+	Effort       string      `json:",omitempty"`
+	Permission   zPermission `json:",omitempty"`
 }
+
+func (o zCodeOptions) worker() zCodeOptions {
+	if o.WorkerModel != "" || o.WorkerEffort != "" {
+		o.Model, o.Effort = o.WorkerModel, o.WorkerEffort
+	}
+	return o
+}
+
 type zPermission int
 
 const (
@@ -47,11 +57,15 @@ func (p zPermission) capped(lead zPermission, program string) zPermission {
 }
 func (a zCodeAgent) validate() error {
 	v := a.options
-	if v.Model != "" && (!validModelName(v.Model) || strings.HasPrefix(v.Model, "-")) {
-		return errors.New("请输入有效的模型ID")
+	for _, model := range []string{v.Model, v.WorkerModel} {
+		if model != "" && (!validModelName(model) || strings.HasPrefix(model, "-")) {
+			return errors.New("请输入有效的模型ID")
+		}
 	}
-	if v.Effort != "" && (!validModelName(v.Effort) || strings.HasPrefix(v.Effort, "-")) {
-		return errors.New("请选择可用的推理强度")
+	for _, effort := range []string{v.Effort, v.WorkerEffort} {
+		if effort != "" && (!validModelName(effort) || strings.HasPrefix(effort, "-")) {
+			return errors.New("请选择可用的推理强度")
+		}
 	}
 	if v.Permission < zAsk || v.Permission > zFull || v.Permission == zAuto && a.program != "codex" && a.program != "claude" && a.program != "agy" {
 		return errors.New("请选择可用的权限")

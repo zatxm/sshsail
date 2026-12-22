@@ -40,7 +40,7 @@ func (a *workspace) zCodePicker(agents []zCodeAgent, changed func()) *ui.Element
 		changed()
 	}
 	for _, agent := range agents {
-		box := ui.Checkbox(agent.name, false).Grow(1).Clip().Tooltip(agent.name)
+		box := ui.Checkbox(agent.name, false).Grow(1).Clip()
 		summary := ui.Text("").FontSize(12).Muted().Clip().FillWidth().Hidden(agent.path == "")
 		role := ui.Text("").FontSize(12)
 		button := ui.Row(role).Padding(0, 9).Height(26).Radius(10)
@@ -55,17 +55,18 @@ func (a *workspace) zCodePicker(agents []zCodeAgent, changed func()) *ui.Element
 			effective := a.cfg.ZCode.options(agent.program, a.zCode.overrides)
 			if pos > 0 {
 				lead := a.cfg.ZCode.options(a.zCode.Programs[0], a.zCode.overrides)
+				effective = effective.worker()
 				effective.Permission = effective.Permission.capped(lead.Permission, agent.program)
 			}
 			label := a.zSummary(effective)
-			summary.SetText(label).Tooltip(label).TextColor(a.cfg.statusColor(effective.Permission == zFull))
+			summary.SetText(label).TextColor(a.cfg.statusColor(effective.Permission == zFull))
 			box.SetChecked(pos >= 0).Disabled(agent.path == "" && pos < 0)
 			button.Disabled(agent.path == "" || pos == 0).Background(theme.Raised)
 			role.TextColor(theme.Muted)
 			switch {
 			case agent.path == "":
 				button.Background(theme.Surface)
-				role.SetText(a.tr("未找到"))
+				role.SetText(a.zCodePathStatus(agent))
 			case pos == 0:
 				button.Background(theme.Accent)
 				role.SetText(a.tr("主Agent")).TextColor(theme.AccentText)
@@ -82,9 +83,9 @@ func (a *workspace) zCodePicker(agents []zCodeAgent, changed func()) *ui.Element
 			}
 			refresh()
 		})
-		gear := iconButton("settings", a.trf("配置%s", agent.name), func() { a.zCodeConfigure(agent, true, changed) }).Disabled(agent.path == "")
+		gear := iconButton("settings", a.trf("配置%s", agent.name), func() { a.zCodeConfigure(agent, true, changed) }).Tooltip("").Disabled(agent.path == "")
 		line := ui.Row(box, button, gear).Gap(4).Height(32).FillWidth()
-		list.Append(ui.Column(line, summary).Gap(1).Padding(2, 4).FillWidth().Tooltip(agent.path))
+		list.Append(ui.Column(line, summary).Gap(1).Padding(2, 4).FillWidth())
 	}
 	refresh()
 	return list
@@ -103,7 +104,7 @@ func (a *workspace) confirmZCode(t zCodeTask, start func()) {
 	}
 	body := ui.Column(ui.WrappedText(t.directory).Bold().FillWidth().SelectableText(),
 		ui.ScrollView(steps).Height(float32(min(4, len(t.agents))*65)).FillWidth(),
-		ui.WrappedText(a.tr("所选CLI将共享任务和执行结果，可能调用在线模型、修改文件或运行命令。仅在信任此项目时继续。")).Muted().FontSize(13).FillWidth()).Gap(14).FillWidth()
+		ui.WrappedText(a.tr("主助手会收到相关对话内容，所选CLI将共享任务和执行结果，可能调用在线模型、修改文件或运行命令。仅在信任此项目时继续。")).Muted().FontSize(13).FillWidth()).Gap(14).FillWidth()
 	a.showDialog(ui.Dialog(a.tr("运行ZCode任务"), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("运行"), func() {
 		a.doc.CloseDialog()
 		start()
@@ -112,7 +113,7 @@ func (a *workspace) confirmZCode(t zCodeTask, start func()) {
 
 func (a *workspace) showZCode() {
 	z := &a.zCode
-	if z.Directory == "" {
+	if z.Directory == "" && len(z.turns) == 0 && z.chatID == "" {
 		z.Directory = a.cfg.ZCode.Directory
 	}
 	generation := a.aiGeneration
@@ -137,7 +138,7 @@ func (a *workspace) showZCode() {
 	scroll := ui.VirtualList(ui.VirtualListOptions{Count: 1, Selectable: func(int) bool { return false }}, func(int) *ui.Element { return view })
 	scroll.ScrollToEnd()
 	welcome := ui.Column(ui.Row(sizedGlyph("format-code", 20), ui.Text("ZCode").Bold().FontSize(18)).Gap(8),
-		ui.WrappedText(a.tr("选择本地项目和CLI，描述要完成的任务。")).FillWidth(),
+		ui.WrappedText(a.tr("选择一个CLI就能提问。多助手协作时，请先选择项目目录。")).FillWidth(),
 		ui.WrappedText(a.tr("主Agent可直接完成任务，也可分派子任务并汇总结果。")).Muted().FontSize(13).FillWidth()).Gap(9).Padding(16).Radius(16).Background(theme.Raised).FillWidth()
 	appendTurns := func(parent *ui.Element, turns []chatTurn) {
 		for _, m := range turns {
@@ -177,12 +178,14 @@ func (a *workspace) showZCode() {
 		}
 	}, &stopTheme).Size(34, 34).Radius(17).Background(theme.Accent).Hidden(true)
 	info := ui.WrappedText("").Muted().FontSize(12).FillWidth().Hidden(true)
+	cache := ui.Text("").Muted().FontSize(12).Hidden(true)
+	var cacheTimer func()
 	ready := false
 	var extras *ui.Element
 	var checkpoint func()
 	var queued []*ui.Element
 	updateSend := func() {
-		disabled := !ready || a.aiCancel != nil || strings.TrimSpace(edit.Text()) == ""
+		disabled := !ready || a.aiCancel != nil || strings.TrimSpace(edit.Text()) == "" && len(z.skills) == 0
 		bg := theme.Accent
 		sendTheme.Muted = theme.AccentText
 		if disabled {
@@ -192,16 +195,24 @@ func (a *workspace) showZCode() {
 		send.Disabled(disabled).Background(bg)
 		add.Disabled(active == nil)
 	}
+	skills, chips, onEdit := a.zSkillPicker(edit, notify, updateSend)
+	clearSkills := func() {
+		z.skills = nil
+		chips.Children().Hidden(true)
+	}
 	update := func() {
 		for i := range agents {
 			agents[i].proxyURL = a.cfg.ProxyURL
 		}
 		busy := a.aiCancel != nil
+		if cacheTimer != nil {
+			cacheTimer()
+			cacheTimer = nil
+		}
+		cache.Hidden(true)
 		for _, button := range []*ui.Element{mode, team, folder, fresh, history, settings} {
 			button.Disabled(busy)
 		}
-		checking := slices.ContainsFunc(agents, func(agent zCodeAgent) bool { return agent.checking })
-		team.Disabled(busy || checking)
 		stop.Hidden(!busy)
 		add.Hidden(!busy)
 		if busy {
@@ -212,6 +223,9 @@ func (a *workspace) showZCode() {
 		send.Hidden(busy)
 		save.Hidden(a.cfg.AI.savesChats()).Disabled(saving || busy || len(z.turns) == 0).Busy(saving)
 		dir := a.tr("选择项目目录")
+		if len(z.Programs) == 1 {
+			dir = a.tr("ZCode工作目录")
+		}
 		if z.Directory != "" {
 			dir = filepath.Base(z.Directory)
 		}
@@ -237,28 +251,36 @@ func (a *workspace) showZCode() {
 		teamName.SetText(label)
 		task, err := a.cfg.ZCode.task(z.zCodeSelection, agents, z.overrides)
 		ready = err == nil
+		if ready && task.defaultDir {
+			folder.Tooltip(task.directory)
+		}
 		updateSend()
 		hint := ""
 		switch {
-		case checking:
-			hint = a.tr("正在比较CLI版本…")
 		case !slices.ContainsFunc(agents, func(agent zCodeAgent) bool { return agent.path != "" }):
-			hint = a.tr("未找到本机CLI，请在ZCode设置中指定路径。")
+			hint = a.tr("请在 ZCode 设置中点击助手旁的铅笔，查找或选择程序。")
 		case err != nil && len(z.Programs) > 0:
 			hint = a.tr(err.Error())
 		case ready && len(z.turns) > 0 && z.source != task.source():
-			hint = a.tr("项目或CLI已更改，下次发送将开始新对话。")
-
+			hint = a.tr("项目已更改，下次发送将开始新对话。")
+		case ready && !busy && len(z.turns) > 0:
+			task.showSecrets = a.cfg.AI.ShowSecrets
+			r, _ := z.lastLead(task.agents[0].program)
+			if r != nil && r.Cache.Until > 0 && r.ReuseKey == task.reuseKey() {
+				cacheTimer = a.zCacheClock(cache, r.Cache.Until, generation)
+			}
+			if last := z.turns[len(z.turns)-1].ZCodeRun; last != nil && last.Lead != "" && last.Lead != task.agents[0].program {
+				hint = a.trf("切换到%s后，将共享本对话的相关内容。", task.agents[0].name)
+			}
 		}
 		info.Hidden(hint == "" || busy).SetText(hint)
 	}
 	a.aiPaneContext = update
-	var discover func()
-	discover = func() {
-		if a.aiGeneration != generation {
+	refreshAgents := func() {
+		if generation != a.aiGeneration {
 			return
 		}
-		agents = a.zCodeAgents(discover)
+		agents = a.cfg.ZCode.agents()
 		height := float32(97 + 39*len(agents))
 		for _, agent := range agents {
 			if agent.path != "" {
@@ -270,11 +292,12 @@ func (a *workspace) showZCode() {
 		})
 		update()
 	}
-	discover()
+	refreshAgents()
 	folder.OnClick(func() {
 		a.pickZCodeFolder(z.Directory, func(dir string) {
 			if generation == a.aiGeneration && a.aiCancel == nil {
-				if dir != z.Directory && len(z.turns) > 0 {
+				if dir != z.Directory {
+					clearSkills()
 					z.overrides = nil
 				}
 				z.Directory = dir
@@ -302,9 +325,9 @@ func (a *workspace) showZCode() {
 			}
 		})
 	})
-	edit.OnChange(func(s string) { z.draft = s; updateSend() })
+	edit.OnChange(onEdit)
 	add.OnClick(func() {
-		text := strings.TrimSpace(edit.Text())
+		text, skill := zSkillPrompt(z.skills, strings.TrimSpace(edit.Text()))
 		if active == nil || a.aiCancel == nil || generation != a.aiGeneration {
 			return
 		}
@@ -319,7 +342,7 @@ func (a *workspace) showZCode() {
 		if !a.cfg.AI.ShowSecrets {
 			text = redactSensitive(text)
 		}
-		if !active.add(text) {
+		if !active.addWithSkill(text, skill) {
 			notify(a.tr("暂时无法追加，请在本次任务结束后发送"), true)
 			return
 		}
@@ -328,6 +351,7 @@ func (a *workspace) showZCode() {
 		extras.Append(a.chatQuestion(chatTurn{Role: "user", Content: text}), state)
 		scroll.ScrollToEnd()
 		checkpoint()
+		clearSkills()
 		edit.SetText("")
 		z.draft = ""
 		updateSend()
@@ -343,7 +367,7 @@ func (a *workspace) showZCode() {
 			notify(a.tr(err.Error()), true)
 			return
 		}
-		task.question = strings.TrimSpace(edit.Text())
+		task.question, task.skillText = zSkillPrompt(z.skills, strings.TrimSpace(edit.Text()))
 		if task.question == "" {
 			return
 		}
@@ -360,27 +384,27 @@ func (a *workspace) showZCode() {
 			if generation != a.aiGeneration || a.aiCancel != nil || a.isLocked() || !a.cfg.ZCode.Enabled {
 				return
 			}
-			if !isZCodeDir(task.directory) {
+			if !task.defaultDir && !isZCodeDir(task.directory) {
 				notify(a.tr("项目目录不可用，请重新选择"), true)
 				return
 			}
 			source := task.source()
 			if source != z.source {
 				if len(z.turns) > 0 && zResumeRequest(task.question) {
-					notify(a.tr("项目或CLI已更改，请切回原配置后继续"), true)
+					notify(a.tr("项目已更改，请切回原项目后继续"), true)
 					return
 				}
 				z.turns = nil
 				z.chatID = ""
+				z.legacySource = ""
 				z.source = source
 			}
 			question := chatTurn{Role: "user", Content: task.question}
 			task.approvals = a.zCodeApprovalCard(approval, generation)
 			now := time.Now()
-			task.live = &zCodeLive{start: now, last: now, persist: a.cfg.AI.savesChats()}
+			task.live = &zCodeLive{start: now, last: now, persist: a.cfg.AI.savesChats(), cacheMinutes: a.cfg.ZCode.CacheMinutes}
 			task.recoverTurn(z)
-			task.history = chatContext(append(slices.Clone(z.turns), question))
-			task.history = task.history[:len(task.history)-1]
+			clearSkills()
 			edit.SetText("")
 			z.draft = ""
 			notify("", false)
@@ -427,7 +451,7 @@ func (a *workspace) showZCode() {
 				if follow {
 					scroll.ScrollToEnd()
 				}
-				discover()
+				refreshAgents()
 			})
 		}
 		if a.cfg.ZCode.SkipConfirmation {
@@ -436,12 +460,12 @@ func (a *workspace) showZCode() {
 			a.confirmZCode(task, start)
 		}
 	})
-	update()
 	field := ui.InputGroup(edit, nil, nil).FillWidth().Border(theme.Surface).Background(theme.Surface).Radius(18)
-	tools := ui.Row(team, add, stop, send).Gap(6).Padding(0, 5).FillWidth()
-	composer := ui.Column(field, tools).Padding(6, 5, 10, 5).Gap(2).Radius(24).FillWidth().Border(theme.Border).Background(theme.Surface)
-	footer := ui.Column(info, ui.Row(mode, folder).Gap(5).FillWidth(), composer).Gap(5).FillWidth()
+	tools := ui.Row(team, skills, add, stop, send).Gap(6).Padding(0, 5).FillWidth()
+	composer := ui.Column(chips, field, tools).Padding(6, 5, 10, 5).Gap(2).Radius(24).FillWidth().Border(theme.Border).Background(theme.Surface)
+	footer := ui.Column(info, ui.Row(mode, folder, cache).Gap(5).FillWidth(), composer).Gap(5).FillWidth()
 	a.setAssistantPanel("chat", ui.Column(head, scroll.Element.Grow(1).FillWidth(), status, approval, footer).Padding(10).Gap(8).Fill())
+	update()
 }
 
 // UI updates are scoped to the pane that started this task. The worker only
@@ -453,7 +477,8 @@ func (a *workspace) runZCodeTask(task zCodeTask, question chatTurn, live *ui.Ele
 	a.aiPaneContext()
 	generation := a.aiGeneration
 	started := task.live.start
-	pending := chatTurn{Role: "assistant", Interrupted: true, Notice: a.tr("任务已中断，发送「继续」可接着执行")}
+	initial := task.live.record
+	pending := chatTurn{Role: "assistant", Interrupted: true, ZCodeRun: &initial, Notice: a.tr("任务已中断，发送「继续」可接着执行")}
 	a.zCode.turns = append(a.zCode.turns, question, pending)
 	save := func() {
 		q := question

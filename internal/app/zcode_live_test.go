@@ -67,7 +67,7 @@ func TestZCodeVisibleActivity(t *testing.T) {
 }
 
 func TestZCodeResume(t *testing.T) {
-	for _, mode := range []string{"agy", "opencode", "qodercli", "claude", "pi", "codex", "legacy", "mismatch"} {
+	for _, mode := range []string{"agy", "opencode", "qodercli", "dsh", "claude", "pi", "codex", "legacy", "mismatch"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("SSHSAIL_EXPECT_RESUME", mode)
 			dir := t.TempDir()
@@ -86,7 +86,7 @@ func TestZCodeResume(t *testing.T) {
 			if mode == "mismatch" {
 				q = "different request"
 			}
-			z := &zCodeSession{source: task.source(), updated: time.Now(), turns: []chatTurn{{Role: "user", Content: q}, {Role: "assistant", Failed: true, ZCodeRun: record}}}
+			z := &zCodeSession{source: task.source(), legacySource: task.nativeSource(), updated: time.Now(), turns: []chatTurn{{Role: "user", Content: q}, {Role: "assistant", Failed: true, ZCodeRun: record}}}
 			task.recoverTurn(z)
 			got, err := task.run(t.Context(), func(zCodeEvent) {})
 			if err != nil || got.answer != "resumed" {
@@ -159,7 +159,7 @@ func TestZCodeResumeFallbackBeforeDeliveryOnly(t *testing.T) {
 		path := zCodeFixture(t, filepath.Join(dir, "launcher"), launcher+"exec \"$TEST_ZCODE_SHIM\" \"$@\"")
 		l := &zCodeLive{persist: true, start: time.Now(), resume: "session"}
 		a := zCodeAgent{path: path, program: "claude"}
-		got, err := a.execute(t.Context(), dir, "saved request", nil, 0, l)
+		got, err := a.executeTurn(t.Context(), dir, zCodePrompt{full: "saved request", delta: "new only"}, nil, 0, l)
 		data, _ := os.ReadFile(filepath.Join(dir, "starts"))
 		launches := strings.Count(string(data), "launch")
 		if delivered {
@@ -169,6 +169,24 @@ func TestZCodeResumeFallbackBeforeDeliveryOnly(t *testing.T) {
 		} else if err != nil || got != "OK" || launches != 2 {
 			t.Fatalf("did not recover: %d %v", launches, err)
 		}
+	}
+}
+
+func TestZCodeFlushSessionOnSuccess(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEST_ZCODE_SHIM", zWireFixture(t, dir, "codex", "echo done"))
+	// A CLI may only flush its session after the last response and stdin EOF.
+	path := zCodeFixture(t, filepath.Join(dir, "launcher"), `"$TEST_ZCODE_SHIM" "$@"
+cat >/dev/null
+echo saved > journal`)
+	a := zCodeAgent{program: "codex", path: path}
+	l := &zCodeLive{persist: true, start: time.Now()}
+	out, err := a.executeTurn(t.Context(), dir, zCodePrompt{full: "first"}, nil, 0, l)
+	if err != nil || out != "done" {
+		t.Fatal(out, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "journal")); err != nil {
+		t.Fatal("CLI was stopped before it could save the session", err)
 	}
 }
 
@@ -204,7 +222,7 @@ func TestZCodeParallelShellActivity(t *testing.T) {
 
 func TestZCodeRepeatedContinue(t *testing.T) {
 	task := zCodeTask{directory: t.TempDir(), question: "继续", live: &zCodeLive{persist: true}}
-	z := &zCodeSession{source: task.source(), turns: []chatTurn{
+	z := &zCodeSession{source: task.source(), legacySource: task.nativeSource(), turns: []chatTurn{
 		{Role: "user", Content: "original request"}, {Role: "assistant", Failed: true},
 		{Role: "user", Content: "继续"}, {Role: "assistant", Interrupted: true, ZCodeRun: &zCodeRecord{Session: "current"}},
 		{Role: "user", Content: "continue."}, {Role: "assistant", Interrupted: true, ZCodeRun: &zCodeRecord{Session: "latest"}},
@@ -212,5 +230,69 @@ func TestZCodeRepeatedContinue(t *testing.T) {
 	task.recoverTurn(z)
 	if task.live.resume != "latest" || !strings.Contains(task.recovery, "original request") {
 		t.Fatal("lost original request across stops", task.recovery)
+	}
+}
+
+func TestZCodeSwitchLead(t *testing.T) {
+	dir := t.TempDir()
+	a, b := zCodeCLIs[0], zCodeCLIs[1]
+	z := &zCodeSession{source: zCodeTask{directory: dir}.source()}
+	ask := func(question string, agents ...zCodeAgent) *zCodeScheduler {
+		t.Helper()
+		s := zCodeScheduler{zCodeTask: zCodeTask{directory: dir, question: question, agents: agents, live: &zCodeLive{persist: true}}}
+		if s.source() != z.source {
+			t.Fatal("switching CLI or team started a different conversation")
+		}
+		s.recoverTurn(z)
+		return &s
+	}
+	answer := func(s *zCodeScheduler, id, text string) {
+		s.live.record.Session = id
+		z.turns = append(z.turns, chatTurn{Role: "user", Content: s.question}, chatTurn{Role: "assistant", Content: text, ZCodeRun: &s.live.record})
+	}
+	first := ask("first question", a)
+	first.live.record.Cache.Input = 150
+	answer(first, "thread-a", "first answer")
+	second := ask("second question", b)
+	if second.live.resume != "" || second.live.previous.Input != 0 || !strings.Contains(second.prompt(nil).full, "first answer") {
+		t.Fatal("new lead needs the transcript without another CLI's session or usage")
+	}
+	answer(second, "thread-b", "second answer token=private-fixture")
+	back := ask("third question", a)
+	p := back.prompt(nil)
+	if back.live.resume != "thread-a" || back.live.previous.Input != 150 || strings.Contains(p.delta, "first answer") || !strings.Contains(p.full, "first answer") {
+		t.Fatal("lost prior thread or replayed messages on resume")
+	}
+	for _, prompt := range []string{p.full, p.delta} {
+		if strings.Contains(prompt, "private-fixture") || !strings.Contains(prompt, "second answer") || !strings.Contains(prompt, "second question") || !strings.Contains(prompt, "third question") {
+			t.Fatal("missing or unredacted handoff", prompt)
+		}
+	}
+	back.started = true
+	if strings.Contains(back.prompt(nil).delta, "second answer") {
+		t.Fatal("resent handoff inside a run")
+	}
+	if team := ask("change team", a, b); team.live.resume != "" || len(team.history) != 4 {
+		t.Fatal("new team must keep chat without reusing an outdated roster")
+	}
+	back.live = &zCodeLive{persist: false}
+	back.recoverTurn(z)
+	if back.live.resume != "" || !strings.Contains(back.prompt(nil).full, "second answer") {
+		t.Fatal("in-memory chat lost context or reused a persisted session")
+	}
+	z.turns[3].Interrupted = true
+	resume := ask("继续", a)
+	if !strings.Contains(resume.recovery, "second question") || strings.Count(resume.prompt(nil).delta, "second answer") != 1 {
+		t.Fatal("missed or repeated interruption during handoff")
+	}
+	z.turns[2].Content = "继续"
+	next := ask("继续", zCodeCLIs[2])
+	if !strings.Contains(next.prompt(nil).full, "first answer") {
+		t.Fatal("continuing across CLIs lost the last completed answer")
+	}
+	z.turns[3].ZCodeRun = &zCodeRecord{Session: "legacy-b"}
+	z.legacySource = second.nativeSource()
+	if cross := ask("继续", a); cross.live.resume != "" || cross.live.legacyQuestion != "" {
+		t.Fatal("resumed another CLI's legacy session")
 	}
 }

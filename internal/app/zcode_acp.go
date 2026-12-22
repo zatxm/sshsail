@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -93,6 +94,19 @@ func (s *zCodeWire) legacySession(init zObj) string {
 	return id
 }
 
+// DeepSeek Harness encodes the provider and model in one opaque ACP value.
+// Show readable names, but send back the exact value advertised by Harness.
+func dshModelName(value string) string {
+	var pair []string
+	if json.Unmarshal([]byte(value), &pair) != nil || len(pair) != 2 || !validModelName(pair[0]) || !validModelName(pair[1]) {
+		return value
+	}
+	if pair[0] == "deepseek-official" {
+		return pair[1]
+	}
+	return pair[0] + "/" + pair[1]
+}
+
 func (s *zCodeWire) acp(prompt string) error {
 	init, err := s.rpc("initialize", zObj{"protocolVersion": 1, "clientCapabilities": zObj{}, "clientInfo": zObj{"name": "sshsail", "version": "1.0.0"}})
 	if err != nil {
@@ -103,10 +117,18 @@ func (s *zCodeWire) acp(prompt string) error {
 	if legacy != "" {
 		s.resume = legacy
 	}
-	if s.resume != "" && zChild(init, "agentCapabilities")["loadSession"] == true {
+	caps := zChild(init, "agentCapabilities")
+	resumeMethod := ""
+	if caps["loadSession"] == true {
+		resumeMethod = "session/load"
+	} else if zChild(zChild(caps, "sessionCapabilities"), "resume") != nil {
+		// DeepSeek Harness resumes the session without replaying old messages.
+		resumeMethod = "session/resume"
+	}
+	if s.resume != "" && resumeMethod != "" {
 		s.activity("正在恢复原会话", "")
 		s.replaying = true
-		session, err = s.rpc("session/load", zObj{"sessionId": s.resume, "cwd": s.dir, "mcpServers": []any{}})
+		session, err = s.rpc(resumeMethod, zObj{"sessionId": s.resume, "cwd": s.dir, "mcpServers": []any{}})
 		s.replaying = false
 		if err == errZLogin {
 			return err
@@ -126,6 +148,7 @@ func (s *zCodeWire) acp(prompt string) error {
 		}
 	}
 	if session == nil {
+		s.resume = ""
 		session, err = s.rpc("session/new", zObj{"cwd": s.dir, "mcpServers": []any{}})
 	}
 	if err != nil {
@@ -155,10 +178,22 @@ func (s *zCodeWire) acp(prompt string) error {
 		models = zLevels(zList(m["availableModels"]), "modelId")
 		current = zStr(m, "currentModelId")
 	}
+	wireModels := models
+	if s.agent.program == "dsh" {
+		current = dshModelName(current)
+		models = make([]string, len(wireModels))
+		for i, value := range wireModels {
+			models[i] = dshModelName(value)
+		}
+	}
 	o := s.agent.options
 	if o.Model != "" && current != o.Model && (s.probe == nil || slices.Contains(models, o.Model)) {
 		if model != nil {
-			err = set(model, o.Model)
+			value := o.Model
+			if i := slices.Index(models, o.Model); i >= 0 {
+				value = wireModels[i]
+			}
+			err = set(model, value)
 		} else {
 			_, err = s.rpc("session/set_model", zObj{"sessionId": id, "modelId": o.Model})
 		}
@@ -230,7 +265,10 @@ func (s *zCodeWire) acp(prompt string) error {
 		}
 	}
 	s.answer.Reset()
-	result, err := s.rpc("session/prompt", zObj{"sessionId": id, "prompt": []zObj{{"type": "text", "text": prompt}}})
+	result, err := s.rpc("session/prompt", zObj{"sessionId": id, "prompt": []zObj{{"type": "text", "text": s.delivery(prompt)}}})
+	if err == nil {
+		s.acpTokens(zChild(result, "usage"))
+	}
 	if err == nil && result["stopReason"] != "end_turn" {
 		return errZCLI
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"maps"
 	"os"
 	"path/filepath"
@@ -72,28 +73,18 @@ func (a *workspace) zCodeSettings() {
 	var refresh func()
 	refresh = func() {
 		rows := make([]*ui.Element, 0, len(zCodeCLIs))
-		for _, agent := range a.zCodeAgents(refresh) {
-			manual := a.cfg.ZCode.Paths[agent.program]
+		for _, agent := range a.cfg.ZCode.agents() {
 			path := agent.path
-			status := a.tr("自动查找")
-			if manual != "" {
-				status = a.tr("自定义")
+			if path == "" {
+				path = a.zCodePathStatus(agent)
 			}
-			if agent.checking {
-				path = a.tr("正在比较CLI版本…")
-			} else if path == "" {
-				path = a.tr("未找到")
-				if manual != "" {
-					path = manual
-					status = a.tr("路径无效")
-				}
-			}
-			info := ui.Column(ui.Text(agent.name).Bold(), ui.Text(path).FontSize(13).Clip().Tooltip(path).FillWidth().TextColor(a.cfg.statusColor(agent.path == "" && manual != ""))).Gap(4).Grow(1)
-			edit := iconButton("edit", a.trf("设置%s路径", agent.name), func() { a.zCodePath(agent) })
+			invalid := agent.path == "" && a.cfg.ZCode.Paths[agent.program] != ""
+			info := ui.Column(ui.Text(agent.name).Bold(), ui.Text(path).FontSize(13).Clip().FillWidth().TextColor(a.cfg.statusColor(invalid))).Gap(4).Grow(1)
+			edit := iconButton("edit", a.trf("查找或选择 %s", agent.name), func() { a.zCodePath(agent) }).Tooltip("")
 			summary := a.zSummary(a.cfg.ZCode.Defaults[agent.program])
-			info.Append(ui.Text(summary).Tooltip(summary).FontSize(12).Muted().FillWidth().Clip())
-			gear := iconButton("settings", a.trf("配置%s", agent.name), func() { a.zCodeConfigure(agent, false, refresh) }).Disabled(agent.checking)
-			rows = append(rows, ui.Row(info, ui.Text(status).Muted().FontSize(13), edit, gear).Gap(10).Padding(10, 16).FillWidth())
+			info.Append(ui.Text(summary).FontSize(12).Muted().FillWidth().Clip())
+			gear := iconButton("settings", a.trf("配置%s", agent.name), func() { a.zCodeConfigure(agent, false, refresh) }).Tooltip("")
+			rows = append(rows, ui.Row(info, edit, gear).Gap(10).Padding(10, 16).FillWidth())
 		}
 		paths.Children(settingsCard(rows...))
 	}
@@ -116,6 +107,13 @@ func (a *workspace) zCodeSettings() {
 		}
 		input := ui.TextInput(value()).Placeholder(a.tr("不限制")).Width(130).Label(a.tr(title))
 		message := a.tr("请输入1到100的整数或留空")
+		if maximum == zCacheMaxMinutes {
+			input.Placeholder(a.tr("自动"))
+			message = a.tr("请输入1到1440的整数或留空")
+		}
+		if maximum == zTokenMax {
+			message = a.tr("请输入1到10亿的整数或留空")
+		}
 		if maximum == zCodeMaxMinutes {
 			message = a.tr("请输入有效的正整数分钟数或留空")
 		}
@@ -137,34 +135,54 @@ func (a *workspace) zCodeSettings() {
 		detail := ui.Column(ui.Text(a.tr(title)), ui.WrappedText(a.tr(help)).FillWidth().Muted().FontSize(13), warning).Gap(4).Grow(1)
 		return ui.Row(detail, input).Gap(12).Padding(12, 18).FillWidth()
 	}
+	shared := iconButton("folder", a.tr("打开共享技能目录"), func() {
+		go func() {
+			base, err := dataDirectory()
+			dir := filepath.Join(base, "skills")
+			if err == nil {
+				err = os.MkdirAll(dir, 0700)
+			}
+			if err == nil {
+				err = openDirectory(dir)
+			}
+			if err != nil {
+				a.post(func() { a.noticeError(a.trf("无法打开文件夹：%s", err.Error())) })
+			}
+		}()
+	})
 	behavior := settingsCard(
 		ui.Row(ui.Text(a.tr("默认项目目录")), directory, choose, clear).Gap(9).Padding(0, 16).Height(52).FillWidth(),
+		ui.Row(ui.Column(ui.Text(a.tr("共享技能")), ui.WrappedText(a.tr("每个技能放在独立文件夹中，说明写入 SKILL.md。在对话里输入 $ 选择。")).Muted().FontSize(13).FillWidth()).Gap(4).Grow(1), shared).Gap(12).Padding(12, 16).FillWidth(),
 		toggle("运行前确认", "确认项目目录和参与的CLI后再执行。", !cfg.SkipConfirmation, func(p *zCodePrefs, b bool) { p.SkipConfirmation = !b }),
 		limit("最大并行数", "同时运行的子任务数，超出后排队。仅Git项目根目录支持并行。", cfg.parallel(), zCodeMaxCount, func(p *zCodePrefs, n int) { p.Parallel = new(n) }),
 		limit("自动回报次数上限", "子任务完成后自动唤起主Agent的次数，追加要求后重新计数。", cfg.Reports, zCodeMaxCount, func(p *zCodePrefs, n int) { p.Reports = n }),
 		limit("子会话数量上限", "每次任务可创建的子会话数，复用已有会话不重复计数。", cfg.Sessions, zCodeMaxCount, func(p *zCodePrefs, n int) { p.Sessions = n }),
+		limit("单次任务Token上限", "按所有助手返回的输入和输出合计。达到上限后不再发起新调用，已发出的调用仍会完成。未返回用量的调用无法计入。", cfg.TokenLimit, zTokenMax, func(p *zCodePrefs, n int) { p.TokenLimit = n }),
+		limit("缓存时间估算（分钟）", "主助手未报告缓存时长时，按此值估算倒计时。留空只显示已报告的时长。", cfg.CacheMinutes, zCacheMaxMinutes, func(p *zCodePrefs, n int) { p.CacheMinutes = n }),
 		limit("单步超时（分钟）", "每次调用CLI的等待时长，留空不限制。", cfg.minutes(), zCodeMaxMinutes, func(p *zCodePrefs, n int) { p.Minutes = n }))
-	description := ui.WrappedText(a.tr("请先在终端登录。点击齿轮设置各CLI的模型、推理强度和权限。CLI可能调用在线模型、读写文件并执行命令。")).Muted().FontSize(13).FillWidth()
+	description := ui.WrappedText(a.tr("请先安装并登录要使用的助手。点击铅笔选择程序，点击齿轮设置模型和权限。助手可能调用在线模型、读写文件和执行命令。")).Muted().FontSize(13).FillWidth()
 	a.settingsContent("zcode-settings", "ZCode", a.settingsBackIcon(), a.zCodeEntry(false),
-		settingsSection(a.tr("本机CLI"), ui.Column(description, paths).Gap(10).FillWidth(), iconButton("refresh", a.tr("重新查找"), func() {
-			a.zCodex = nil
-			refresh()
-			if a.zCodeMode && a.aiPaneOpen && a.aiCancel == nil {
-				a.showChat()
-			}
-		})), behavior)
+		settingsSection(a.tr("本机CLI"), ui.Column(description, paths).Gap(10).FillWidth()), behavior)
 	a.preferences.resume = a.zCodeSettings
 }
 
+func (a *workspace) zCodePathStatus(agent zCodeAgent) string {
+	if a.cfg.ZCode.Paths[agent.program] != "" {
+		return a.tr("路径无效")
+	}
+	return a.tr("未设置")
+}
+
 func (a *workspace) zCodePath(agent zCodeAgent) {
-	input := ui.TextInput(a.cfg.ZCode.Paths[agent.program]).FloatingLabel(a.tr("CLI可执行文件")).Placeholder(agent.program).Grow(1)
+	ctx, cancel := context.WithCancel(a.ctx)
+	input := ui.TextInput(a.cfg.ZCode.Paths[agent.program]).FloatingLabel(a.tr("程序路径")).Placeholder(agent.program).Grow(1)
 	msg := ui.WrappedText("").FillWidth().TextColor(a.cfg.colorTheme().Danger).Hidden(true)
-	selectFile := iconButton("folder", a.tr("选择可执行文件"), func() {
+	selectFile := iconButton("folder", a.tr("选择程序"), func() {
 		start, _ := os.UserHomeDir()
 		if agent.path != "" {
 			start = filepath.Dir(agent.path)
 		}
-		a.chooseFile(a.tr("选择可执行文件"), a.tr("选择"), start, func(path string) { input.SetText(path) })
+		a.chooseFile(a.tr("选择程序"), a.tr("选择"), start, func(path string) { msg.Hidden(true); input.SetText(path) })
 	})
 	save := func() {
 		path := strings.TrimSpace(input.Text())
@@ -175,7 +193,7 @@ func (a *workspace) zCodePath(agent zCodeAgent) {
 				path = ""
 			}
 			if path == "" {
-				msg.SetText(a.tr("请输入可执行文件的绝对路径")).Hidden(false)
+				msg.SetText(a.tr("这个路径不可用，请检查路径或重新选择程序。")).Hidden(false)
 				return
 			}
 		}
@@ -194,12 +212,50 @@ func (a *workspace) zCodePath(agent zCodeAgent) {
 			a.zCodeSettings()
 		}
 	}
-	input.OnSubmit(save)
-	body := ui.Column(ui.Row(input, selectFile).Gap(6).FillWidth(), ui.WrappedText(a.tr("留空自动查找，仅保存在本机。")).Muted().FontSize(13)).Gap(8).FillWidth()
+	input.OnChange(func(string) { msg.Hidden(true) }).OnSubmit(save)
+	detect := iconButton("search", a.tr("自动查找"), nil)
+	submit := ui.PrimaryButton(a.tr("保存"), save)
+	var panel *ui.Element
+	detect.OnClick(func() {
+		before := input.Text()
+		msg.Hidden(true)
+		detect.Busy(true).Disabled(true)
+		submit.Disabled(true)
+		input.Disabled(true)
+		selectFile.Disabled(true)
+		apply := func(path string) {
+			if ctx.Err() != nil || a.currentDialog() != panel {
+				return
+			}
+			detect.Busy(false).Disabled(false)
+			submit.Disabled(false)
+			input.Disabled(false)
+			selectFile.Disabled(false)
+			if input.Text() != before {
+				return
+			}
+			if path == "" {
+				msg.SetText(a.tr("没有找到这个程序，请点击文件夹手动选择。")).Hidden(false)
+				return
+			}
+			input.SetText(path)
+		}
+		if a.app == nil {
+			apply(findZCodeCLI(ctx, agent.program))
+			return
+		}
+		go func() {
+			path := findZCodeCLI(ctx, agent.program)
+			a.post(func() { apply(path) })
+		}()
+	})
+	// Match the space the input reserves above its floating label.
+	actions := ui.Row(selectFile, detect).Gap(2).Padding(10, 0, 0, 0)
+	body := ui.Column(ui.Row(input, actions).Gap(6).FillWidth()).Gap(8).FillWidth()
 	// Offer existing provider paths for explicit reuse. Never execute a path
 	// restored by cloud sync automatically with access to a local project.
 	paths := []string{""}
-	names := []string{a.tr("从服务商选择路径")}
+	names := []string{a.tr("使用已配置的程序")}
 	for _, provider := range a.cfg.Providers {
 		if cliPrograms[provider.Kind] == agent.program && filepath.IsAbs(provider.CLIPath) && !slices.Contains(paths, provider.CLIPath) {
 			paths = append(paths, provider.CLIPath)
@@ -209,10 +265,12 @@ func (a *workspace) zCodePath(agent zCodeAgent) {
 	if len(paths) > 1 {
 		body.Append(ui.Select(names, 0).FillWidth().Label(names[0]).OnSelect(func(i int) {
 			if i > 0 {
+				msg.Hidden(true)
 				input.SetText(paths[i])
 			}
 		}))
 	}
 	body.Append(msg)
-	a.showDialog(ui.Dialog(a.trf("设置%s路径", agent.name), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), save)).Width(520), nil)
+	panel = ui.Dialog(a.trf("查找或选择 %s", agent.name), body, ui.Button(a.tr("取消"), a.doc.CloseDialog), submit).Width(540)
+	a.showDialog(panel, cancel)
 }

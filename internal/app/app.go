@@ -102,7 +102,6 @@ type workspace struct {
 	aiImages                                       []chatImage
 	zCodeMode                                      bool
 	zCode                                          zCodeSession
-	zCodex                                         *zCodexChoice
 	aiGeneralChat                                  bool
 	otherChat                                      modelChatState
 	aiTarget                                       *tab

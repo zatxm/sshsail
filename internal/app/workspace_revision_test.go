@@ -254,7 +254,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	settings := Settings{
 		Language: "zh-TW", Theme: "dark", StartupWindow: "last", GPU: true, Display: "wayland", AutoCheckUpdates: true,
 		ProxyURL: "socks5://localhost:1081", UseUpdateProxy: true,
-		ZCode:     zCodePrefs{Enabled: true, Directory: "/work/project", Parallel: new(0), Minutes: 33, Reports: 5, Sessions: 23, Paths: map[string]string{"pi": "C:/Tools/pi.exe"}, Defaults: map[string]zCodeOptions{"codex": {Model: "some model", Effort: "high", Permission: zAuto, UseProxy: true}}},
+		ZCode:     zCodePrefs{Enabled: true, Directory: "/work/project", Parallel: new(0), Minutes: 33, Reports: 5, Sessions: 23, TokenLimit: 50000, Paths: map[string]string{"pi": "C:/Tools/pi.exe"}, Defaults: map[string]zCodeOptions{"codex": {Model: "some model", Effort: "high", WorkerModel: "lite", WorkerEffort: "low", Permission: zAuto, UseProxy: true}}},
 		Terminal:  terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
 		Shortcuts: map[string]shortcutKey{"new": {Key: "j", Control: true}},
 		AI:        aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: new(15)},

@@ -23,7 +23,7 @@ func teamFixture(t *testing.T, root, lead, a, b string) zCodeTask {
 		"codex":  zWireFixture(t, dir, "codex", b),
 	}
 	p := zCodePrefs{Enabled: true, Paths: override}
-	task, err := p.task(zCodeSelection{root, []string{"claude", "pi", "codex"}}, p.discover(), nil)
+	task, err := p.task(zCodeSelection{root, []string{"claude", "pi", "codex"}}, p.agents(), nil)
 	if err != nil || len(task.agents) != 3 || task.parallel != 4 || task.reports != 0 || task.sessions != 0 || task.timeout != 0 {
 		t.Fatal(task, err)
 	}

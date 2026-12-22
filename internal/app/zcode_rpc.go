@@ -54,7 +54,7 @@ func (s *zCodeWire) handleRPC(m zObj) error {
 		if method == "session/update" && s.agent.program != "codex" {
 			u := zChild(p, "update")
 			if s.replaying {
-				if s.live != nil && s.live.legacyQuestion != "" && u["sessionUpdate"] == "user_message_chunk" && s.replayUser.Len() < zCodeOutputLimit {
+				if s.session == 0 && s.live != nil && s.live.legacyQuestion != "" && u["sessionUpdate"] == "user_message_chunk" && s.replayUser.Len() < zCodeOutputLimit {
 					s.replayUser.WriteString(zStr(zChild(u, "content"), "text"))
 				}
 				return nil
@@ -66,9 +66,11 @@ func (s *zCodeWire) handleRPC(m zObj) error {
 				return s.appendText(text)
 			}
 		}
-		if s.agent.program == "codex" {
+		if s.agent.program == "codex" && !s.replaying {
 			item := zChild(p, "item")
 			switch method {
+			case "thread/tokenUsage/updated":
+				s.codexTokens(p)
 			case "item/agentMessage/delta":
 				s.liveText(zStr(p, "delta"), false)
 			case "turn/plan/updated":
@@ -210,12 +212,17 @@ func (s *zCodeWire) codex(prompt string) error {
 	}
 	var r zObj
 	var err error
-	if s.persistentLead() {
+	if s.persistent() {
 		delete(thread, "ephemeral")
 		if s.resume != "" {
 			s.activity("正在恢复原会话", "")
 			thread["threadId"] = s.resume
+			s.replaying = true
 			r, err = s.rpc("thread/resume", thread)
+			s.replaying = false
+			if err == nil && zStr(zChild(r, "thread"), "id") != s.resume {
+				return errZCLI
+			}
 			delete(thread, "threadId")
 			if err == errZLogin {
 				return err
@@ -228,6 +235,7 @@ func (s *zCodeWire) codex(prompt string) error {
 		}
 	}
 	if r == nil {
+		s.resume = ""
 		r, err = s.rpc("thread/start", thread)
 	}
 	if err != nil {
@@ -238,7 +246,7 @@ func (s *zCodeWire) codex(prompt string) error {
 		return errZCLI
 	}
 	s.remember(id)
-	turn := zObj{"threadId": id, "input": []zObj{{"type": "text", "text": prompt}}}
+	turn := zObj{"threadId": id, "input": []zObj{{"type": "text", "text": s.delivery(prompt)}}}
 	if o.Effort != "" {
 		turn["effort"] = o.Effort
 	}

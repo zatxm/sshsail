@@ -4,7 +4,7 @@ func (s *zCodeWire) claudeArgs() []string {
 	o := s.agent.options
 	modes := [...]string{"default", "acceptEdits", "auto", "bypassPermissions"}
 	args := []string{"--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--permission-prompt-tool", "stdio", "--permission-mode", modes[o.Permission]}
-	if !s.persistentLead() {
+	if !s.persistent() {
 		args = append(args, "--no-session-persistence")
 	} else if s.resume != "" {
 		s.activity("正在恢复原会话", "")
@@ -57,13 +57,12 @@ func (s *zCodeWire) claude(prompt string) error {
 				return nil
 			}
 			started = true
-			s.submitted = true
-			if err := s.send(zObj{"type": "user", "message": zObj{"role": "user", "content": prompt}, "parent_tool_use_id": nil, "session_id": ""}); err != nil {
+			if err := s.send(zObj{"type": "user", "message": zObj{"role": "user", "content": s.delivery(prompt)}, "parent_tool_use_id": nil, "session_id": ""}); err != nil {
 				return err
 			}
 			s.activity("已发送任务，等待响应", "")
 		case "system":
-			if msg["subtype"] == "init" && s.persistentLead() {
+			if msg["subtype"] == "init" && s.persistent() {
 				s.remember(zStr(msg, "session_id"))
 			}
 		case "stream_event":
@@ -85,6 +84,9 @@ func (s *zCodeWire) claude(prompt string) error {
 				}
 			}
 		case "assistant", "user":
+			if started && msg["type"] == "assistant" {
+				s.claudeTokens(zChild(msg, "message"), false)
+			}
 			for _, raw := range zList(zChild(msg, "message")["content"]) {
 				b := zMap(raw)
 				switch b["type"] {
@@ -114,6 +116,7 @@ func (s *zCodeWire) claude(prompt string) error {
 				return err
 			}
 		case "result":
+			s.claudeTokens(msg, true)
 			if !started || msg["is_error"] == true {
 				return errZCLI
 			}

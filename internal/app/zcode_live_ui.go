@@ -41,6 +41,7 @@ func (a *workspace) zCodeTimeline(live bool) (*ui.Element, func(*zCodeRecord)) {
 	list := ui.Column().Gap(3).Padding(0, 0, 0, 13).FillWidth()
 	panel := ui.Column(header, list).Gap(2).FillWidth()
 	var events []zCodeActivity
+	var byCLI []zCodeAgentUsage
 	var showAll bool
 	var expanded uint64
 	var render func()
@@ -54,6 +55,15 @@ func (a *workspace) zCodeTimeline(live bool) (*ui.Element, func(*zCodeRecord)) {
 		if !live && !showAll {
 			list.Hidden(true)
 			return
+		}
+		if showAll && len(byCLI) > 1 {
+			for _, cli := range byCLI {
+				value := a.zUsageText(cli.Usage, 0)
+				if value == "" {
+					value = a.tr("未返回用量")
+				}
+				list.Append(ui.Column(ui.Text(cli.Name).FontSize(12).Bold(), ui.WrappedText(value).FontSize(12).Muted().FillWidth()).Gap(3).Padding(4, 0).FillWidth())
+			}
 		}
 		var indices []int
 		for i, e := range events {
@@ -103,7 +113,9 @@ func (a *workspace) zCodeTimeline(live bool) (*ui.Element, func(*zCodeRecord)) {
 	}
 	header.OnClick(func() { showAll = !showAll; expanded = 0; render() })
 	return panel, func(r *zCodeRecord) {
-		if slices.Equal(events, r.Events) {
+		unchanged := slices.Equal(events, r.Events) && (!showAll || slices.Equal(byCLI, r.ByCLI))
+		byCLI = r.ByCLI
+		if unchanged {
 			return
 		}
 		events = r.Events
@@ -191,9 +203,12 @@ func (a *workspace) zCodeCommandRow(e zCodeActivity, live, open bool, toggle fun
 	return ui.Column(button, body).Gap(4).Padding(0, 0, 6, 0).FillWidth()
 }
 
-// The resume instruction is explicit. Unrelated questions never attach to a
-// prior CLI session, even in the same working directory.
+// Only an explicit continuation resumes an interrupted task.
 func zResumeRequest(text string) bool {
+	text = strings.TrimSpace(strings.TrimPrefix(text, "$zcode-resume "))
+	if text == "$zcode-resume" {
+		return true
+	}
 	switch strings.ToLower(strings.Trim(strings.TrimSpace(text), "。.!！")) {
 	case "继续", "继续执行", "继续上次任务", "繼續", "繼續執行", "continue", "resume":
 		return true
@@ -201,39 +216,123 @@ func zResumeRequest(text string) bool {
 	return false
 }
 
+// Keep chat identity separate from native state: changing the model, permissions
+// or redaction policy keeps the visible conversation but starts a clean thread.
+func (t zCodeTask) reuseKey() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s:%t", t.nativeSource(), t.showSecrets)
+	// A resumed lead must have the same allowed workers.
+	if len(t.agents) > 0 {
+		o := t.agents[0].options
+		o.WorkerModel, o.WorkerEffort = "", ""
+		fmt.Fprintf(&b, "\x00%#v", o)
+	}
+	return shaText([]byte(b.String()))
+}
+
+// Never look past a newer turn from the same CLI with different permissions.
+func (z *zCodeSession) lastLead(program string) (*zCodeRecord, int) {
+	for i, turn := range slices.Backward(z.turns) {
+		if turn.Role != "assistant" {
+			continue
+		}
+		r := turn.ZCodeRun
+		if r == nil || r.Lead == "" || r.Lead == program {
+			return r, i
+		}
+	}
+	return nil, -1
+}
+
 func (t *zCodeTask) recoverTurn(z *zCodeSession) {
 	n := len(z.turns)
-	if n < 2 || !zResumeRequest(t.question) || z.source != t.source() {
+	t.history, t.missed, t.recovery, t.reuseSkills = nil, nil, "", false
+	t.live.record.ReuseKey = t.reuseKey()
+	if t.skillText != "" {
+		t.live.record.SkillKey = shaText([]byte(t.skillText))
+	}
+	if len(t.agents) > 0 {
+		t.live.record.Lead = t.agents[0].program
+		t.live.record.Cache.Model = t.agents[0].options.Model
+	}
+	if n < 2 || z.source != t.source() {
 		return
 	}
 	last := z.turns[n-1]
-	if last.Role != "assistant" || !last.Interrupted && !last.Failed && !strings.HasSuffix(last.Content, " · 已停止") {
+	if last.Role != "assistant" {
 		return
 	}
+	t.history = z.turns
+	r, idx := z.lastLead(t.live.record.Lead)
+	if r != nil {
+		t.live.previous = r.Cache
+		if r.Cache.Model != t.live.record.Cache.Model {
+			t.live.record.Cache.Reset = "主助手模型设置已更改"
+		} else if r.ReuseKey != "" && r.ReuseKey != t.live.record.ReuseKey {
+			t.live.record.Cache.Reset = "主助手配置已更改"
+		} else if !t.live.persist {
+			t.live.record.Cache.Reset = "未开启保存对话"
+		}
+	}
+	interrupted := last.zCodeInterrupted()
+	legacy := z.legacySource != "" && z.legacySource == t.nativeSource()
+	if interrupted {
+		if !zResumeRequest(t.question) {
+			return
+		}
+		t.recoverInterrupted(z, last, legacy)
+	}
+	if r == nil || !t.live.persist || !validZCodeID(r.Session) {
+		return
+	}
+	if r.ReuseKey != t.live.record.ReuseKey && !(legacy && idx == n-1 && interrupted && r.ReuseKey == "" && !t.showSecrets) {
+		return
+	}
+	if idx < n-1 {
+		if z.turns[idx].zCodeInterrupted() {
+			return
+		}
+		if idx+1 < len(t.history) {
+			t.missed = t.history[idx+1:]
+		}
+	}
+	t.live.resume = r.Session
+	t.live.record.Session = r.Session
+	t.live.record.CodexTotal = r.CodexTotal
+	t.live.record.Compact = r.Compact
+	t.live.record.Bytes = r.Bytes
+	t.reuseSkills = !interrupted && r.SkillKey != "" && r.SkillKey == t.live.record.SkillKey
+}
+
+func (m chatTurn) zCodeInterrupted() bool {
+	return m.Interrupted || m.Failed || strings.HasSuffix(m.Content, " · 已停止")
+}
+
+func (t *zCodeTask) recoverInterrupted(z *zCodeSession, last chatTurn, legacy bool) {
 	// Repeated interruptions must not turn the original goal into "continue".
-	i := n - 2
-	for i >= 2 && zResumeRequest(z.turns[i].Content) && z.turns[i-2].Role == "user" {
+	i := len(z.turns) - 2
+	for i >= 2 && zResumeRequest(z.turns[i].Content) && z.turns[i-1].zCodeInterrupted() && z.turns[i-2].Role == "user" {
 		i -= 2
 	}
+	t.history = z.turns[:i]
 	q := z.turns[i].Content
 	var log strings.Builder
 	fmt.Fprintf(&log, "Previous request: %s\n", q)
+	if text := zCodePublicText(last.Content); text != "" {
+		fmt.Fprintf(&log, "Last response: %s\n", zExcerpt(text, 1024))
+	}
 	if r := last.ZCodeRun; r != nil {
-		if validZCodeID(r.Session) && t.live.persist {
-			t.live.resume = r.Session
-			t.live.record.Session = r.Session
-		}
 		for _, e := range r.Events[max(0, len(r.Events)-20):] {
 			fmt.Fprintln(&log, e.label(t.language))
 		}
-	} else if q != "" && t.live.persist {
+	} else if legacy && q != "" && t.live.persist {
 		t.live.legacyBefore = z.updated
 		t.live.legacyQuestion = q
 	}
 	for _, j := range last.ZCodeJobs {
-		fmt.Fprintf(&log, "Worker %s %s: %s\n%s\n", j.Agent, j.State, zCodeLimit(j.Task, 1024), zCodeLimit(j.Report, 2048))
+		fmt.Fprintf(&log, "Worker %s %s: %s\n%s\n", j.Agent, j.State, zExcerpt(j.Task, 180), zExcerpt(j.Report, zReportPreview))
 	}
-	t.recovery = t.clean(log.String())
+	t.recovery = t.clean(zExcerpt(log.String(), len(q)+zReportBudget))
 }
 
 // One outstanding callback at a time, independent of the CLI token rate.
@@ -245,7 +344,8 @@ func (a *workspace) watchZCode(ctx context.Context, live *zCodeLive, slot *ui.El
 	timeline.Hidden(true)
 	preview := ui.WrappedText("").Hidden(true).SelectableText().FillWidth()
 	silence := ui.WrappedText("").FontSize(12).Muted().Hidden(true).FillWidth()
-	slot.Children(preview, ui.Row(phase, clock).Gap(7).FillWidth(), timeline, silence)
+	usage := ui.WrappedText("").FontSize(12).Muted().Hidden(true).FillWidth()
+	slot.Children(preview, ui.Row(phase, clock).Gap(7).FillWidth(), usage, timeline, silence)
 	var rev, saved uint64
 	var second int
 	lastSave := live.start
@@ -269,6 +369,8 @@ func (a *workspace) watchZCode(ctx context.Context, live *zCodeLive, slot *ui.El
 				}
 				phase.SetText(e.Agent + " · " + a.tr(stage)).TextColor(a.cfg.statusColor(stage == "工具执行失败"))
 			}
+			label := a.zUsageText(r.Usage, r.Limit)
+			usage.SetText(label).Hidden(label == "").TextColor(a.cfg.statusColor(r.Limit > 0 && r.Usage.tokens()*5 >= int64(r.Limit)*4))
 			timeline.Hidden(r.Commands+r.Reads+r.Edits+r.Searches == 0 && len(r.Events) < 4)
 			updateLog(&r)
 			preview.SetText(p).Hidden(p == "")

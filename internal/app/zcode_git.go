@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,9 +26,16 @@ var (
 type zCodeGit struct {
 	git, root, temp, head, tree string
 	objects                     []string
+	worktrees                   *sync.Mutex
 }
 
 func (g *zCodeGit) gitCmd(ctx context.Context, dir, index string, input []byte, args ...string) ([]byte, error) {
+	// Git enumerates all registered worktrees during removal. A concurrent
+	// removal can make a sibling's registration disappear mid-scan.
+	if len(args) > 0 && args[0] == "worktree" {
+		g.worktrees.Lock()
+		defer g.worktrees.Unlock()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := backgroundCommand(ctx, g.git, append([]string{"--no-pager", "--literal-pathspecs", "-c", "core.hooksPath=" + filepath.Join(g.temp, "no-hooks"), "-c", "core.fsmonitor=false"}, args...)...)
@@ -52,12 +59,12 @@ func (g *zCodeGit) gitCmd(ctx context.Context, dir, index string, input []byte, 
 	return out.data.Bytes(), err
 }
 
-func newZCodeGit(ctx context.Context, root string) (*zCodeGit, error) {
+func newZCodeGit(ctx context.Context, root string, worktrees *sync.Mutex) (*zCodeGit, error) {
 	bin, e := exec.LookPath("git")
 	if e != nil {
 		return nil, nil
 	}
-	g := &zCodeGit{root: root, git: bin}
+	g := &zCodeGit{root: root, git: bin, worktrees: worktrees}
 	top, e := g.gitCmd(ctx, root, "", nil, "rev-parse", "--show-toplevel")
 	if e != nil {
 		return nil, nil
@@ -108,8 +115,7 @@ func (g *zCodeGit) snapshot(ctx context.Context, dir, index string) (string, err
 	return strings.TrimSpace(string(out)), err
 }
 
-func (g *zCodeGit) worktree(ctx context.Context, n int) (string, error) {
-	dir := filepath.Join(g.temp, fmt.Sprintf("job-%d", n))
+func (g *zCodeGit) worktree(ctx context.Context, n int, dir string) (string, error) {
 	// Do not interrupt Git while it registers a new worktree. The subsequent
 	// checkout and worker still observe cancellation, then remove the registration.
 	if ctx.Err() != nil {

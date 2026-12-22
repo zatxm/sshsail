@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"sync"
+	"time"
 )
 
 type zCodeOutcome struct {
@@ -14,11 +18,11 @@ type zCodeOutcome struct {
 	err    error
 }
 
-func (t zCodeTask) work(ctx context.Context, g *zCodeGit, prompt string, j zCodeJob, i int) (out zCodeOutcome) {
+func (t zCodeTask) work(ctx context.Context, g *zCodeGit, workerRoot string, prompt zCodePrompt, j zCodeJob, i int) (out zCodeOutcome) {
 	out.index = i
 	dir := t.directory
 	if g != nil {
-		dir, out.err = g.worktree(ctx, i)
+		dir, out.err = g.worktree(ctx, i, filepath.Join(workerRoot, "job-"+strconv.Itoa(j.Session-1)))
 		if dir != "" {
 			defer func() {
 				if err := g.remove(dir); err != nil {
@@ -60,13 +64,20 @@ type zCodeScheduler struct {
 	result                 zCodeResult
 	slots                  []zCodeSlot
 	trees                  map[*zCodeGit]int
+	worktrees              sync.Mutex
 	mergeIndex             int
 	next, running, pending int
 	shared                 bool
 
-	lead, report            bool
-	reportsUsed, dispatches int
-	view                    []zCodeJob // exact session states the lead saw when planning
+	started, lead, report, replan bool
+	reportAt                      time.Time
+	workerRoot                    string
+	sent                          int
+	workerSent                    map[int]int
+	details                       []int
+	read                          map[int]bool
+	reportsUsed, dispatches       int
+	view                          []zCodeJob // exact session states the lead saw when planning
 }
 
 func (s *zCodeScheduler) emit(i int, state string) {
@@ -87,11 +98,20 @@ func (s *zCodeScheduler) emit(i int, state string) {
 }
 
 func (s *zCodeScheduler) enqueue(batch []zCodeJob) error {
-	g, err := newZCodeGit(s.ctx, s.directory)
+	g, err := newZCodeGit(s.ctx, s.directory, &s.worktrees)
 	if err != nil {
 		return err
 	}
 	if g != nil {
+		// Keep the path stable for CLIs which scope a session to its cwd.
+		// A fresh detached worktree is still checked out on every dispatch.
+		if s.workerRoot == "" {
+			s.workerRoot, err = os.MkdirTemp(filepath.Dir(g.temp), "sshsail-workers-*")
+			if err != nil {
+				os.RemoveAll(g.temp)
+				return errZCodeTree
+			}
+		}
 		s.trees[g] = len(batch)
 	}
 	s.dispatches++
@@ -107,7 +127,7 @@ func (s *zCodeScheduler) enqueue(batch []zCodeJob) error {
 }
 
 func (s *zCodeScheduler) startWorkers() {
-	for s.next < len(s.slots) && s.ctx.Err() == nil {
+	for s.next < len(s.slots) && s.ctx.Err() == nil && !s.live.limited() {
 		i := s.next
 		slot, job := s.slots[i], s.result.jobs[i]
 		if job.State != "queued" {
@@ -125,8 +145,9 @@ func (s *zCodeScheduler) startWorkers() {
 		s.running++
 		s.shared = slot.git == nil
 		s.emit(i, "running")
-		prompt := s.prompt(s.result, &job, 0)
-		go func() { s.done <- s.work(slot.ctx, slot.git, prompt, job, i) }()
+		prompt := s.prompt(&job)
+		s.workerSent[job.Session] = len(s.result.additions)
+		go func() { s.done <- s.work(slot.ctx, slot.git, s.workerRoot, prompt, job, i) }()
 	}
 }
 
@@ -148,7 +169,7 @@ func (s *zCodeScheduler) finish(out zCodeOutcome) {
 		}
 	}
 	s.pending--
-	s.report = true
+	s.notifyReport()
 	j := &s.result.jobs[i]
 	switch {
 	case err == nil:
@@ -179,45 +200,82 @@ func (s *zCodeScheduler) merge() {
 	}
 }
 
-// User requests always get a turn. Count automatic wake-ups, not individual
-// jobs. Reserve the last permitted wake-up for reviewing all outstanding work.
-func (s *zCodeScheduler) startLead() {
+// Batch adjacent completions without delaying the final report or user input.
+// The deadline is anchored to the first report, so a busy queue can't starve
+// the lead while another worker is waiting for a follow-up.
+func (s *zCodeScheduler) notifyReport() {
+	if !s.report {
+		s.reportAt = time.Now().Add(350 * time.Millisecond)
+	}
+	s.report = true
+}
+
+func (s *zCodeScheduler) startLead() <-chan time.Time {
 	if s.lead || s.shared || s.ctx.Err() != nil {
-		return
+		return nil
 	}
 	extra, _ := s.inbox.read(0, false)
-	if s.dispatches == 0 || len(extra) > len(s.result.additions) {
+	if !s.started || len(extra) > len(s.result.additions) {
 		s.reportsUsed = 0
-	} else if s.report && (s.reports == 0 || s.reportsUsed+1 < s.reports || s.pending == 0) {
+		s.details = nil
+	} else if len(s.details) == 0 {
+		if !s.report || s.reports > 0 && s.reportsUsed+1 >= s.reports && s.pending != 0 {
+			return nil
+		}
+		if wait := time.Until(s.reportAt); s.pending > 0 && wait > 0 {
+			return time.After(wait)
+		}
 		s.reportsUsed++
-	} else {
-		return
 	}
 	s.result.additions = extra
 	s.lead, s.report = true, false
-	s.view = slices.Clone(s.result.jobs)
 	s.progress(zCodeEvent{index: -1, accepted: len(extra), job: zCodeJob{Round: s.dispatches + 1}})
-	prompt := s.prompt(s.result, nil, s.reportsUsed)
+	prompt := s.prompt(nil)
+	s.sent, s.started, s.replan = len(extra), true, false
+	s.view = slices.Clone(s.result.jobs)
 	s.result.answer = ""
 	go func() {
 		reply, err := s.call(s.ctx, s.agents[0], s.directory, prompt, 0)
 		s.done <- zCodeOutcome{index: -1, report: reply, err: err}
 	}()
+	return nil
 }
 
 func (s *zCodeScheduler) accept(reply string) (bool, error) {
 	if extra, _ := s.inbox.read(0, false); len(extra) > len(s.result.additions) {
 		// Reconsider a not-yet-dispatched plan with the new instructions.
 		// Retain any plain answer as context for the next call only.
+		s.replan = true
 		s.result.answer = zCodeLimit(s.clean(zCodePublicText(reply)), 8192)
 		return false, nil
 	}
 	if len(s.agents) > 1 {
-		batch, err := s.plan(reply, s.view, s.dispatches+1)
+		action, err := zDecodeAction(reply)
+		if err != nil {
+			return false, err
+		}
+		if action.Action == "read" {
+			if action.Tasks != nil || len(action.Reports) == 0 || len(action.Reports) > zMaxReads || len(s.details) > 0 {
+				return false, errZCodePlan
+			}
+			for _, id := range action.Reports {
+				if id < 1 || id > len(s.view) || s.view[id-1].Report == "" || s.read[id] {
+					return false, errZCodePlan
+				}
+				s.read[id] = true
+			}
+			s.details = action.Reports
+			return false, nil
+		}
+		s.details = nil
+		batch, err := s.assign(action, s.view, s.dispatches+1)
 		if err != nil {
 			return false, err
 		}
 		if len(batch) > 0 {
+			if s.live.limited() {
+				return false, nil
+			}
 			if s.reports > 0 && s.reportsUsed >= s.reports {
 				return false, errZCodeReports
 			}
@@ -237,6 +295,14 @@ func (s *zCodeScheduler) accept(reply string) (bool, error) {
 }
 
 func (s *zCodeScheduler) loop() error {
+	if s.defaultDir && s.ctx.Err() == nil {
+		if err := os.MkdirAll(s.directory, 0700); err != nil {
+			return errors.New("无法打开ZCode工作目录")
+		}
+		if st, err := os.Lstat(s.directory); err != nil || !st.IsDir() {
+			return errors.New("无法打开ZCode工作目录")
+		}
+	}
 	if !isZCodeDir(s.directory) {
 		return errors.New("项目目录不可用，请重新选择")
 	}
@@ -245,14 +311,24 @@ func (s *zCodeScheduler) loop() error {
 	}
 	for s.ctx.Err() == nil {
 		s.merge()
-		s.startLead()
-		s.startWorkers()
+		var timer <-chan time.Time
+		if s.live.limited() {
+			// A completed reply is still useful. Drain submitted calls and
+			// apply their successful edits, but never start another CLI turn.
+			if !s.lead && s.running == 0 {
+				return errZTokenLimit
+			}
+		} else {
+			timer = s.startLead()
+			s.startWorkers()
+		}
 		if !s.lead && s.running == 0 {
 			continue
 		}
 		select {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
+		case <-timer:
 		case <-s.wake:
 			for i := s.mergeIndex; i < len(s.slots); i++ {
 				state := s.result.jobs[i].State
@@ -268,7 +344,6 @@ func (s *zCodeScheduler) loop() error {
 				}
 				s.merge()
 				closed, err := s.accept(out.report)
-				s.view = nil
 				if closed || err != nil {
 					return err
 				}
@@ -282,7 +357,7 @@ func (s *zCodeScheduler) loop() error {
 			if out.tree != "" && out.err == nil {
 				s.slots[out.index].tree = out.tree
 				s.result.jobs[out.index].Report = out.report
-				s.report = true
+				s.notifyReport()
 				s.emit(out.index, "ready")
 				continue
 			}
@@ -296,12 +371,22 @@ func (t zCodeTask) run(ctx context.Context, progress func(zCodeEvent)) (zCodeRes
 	if t.inbox == nil {
 		t.inbox = &zCodeInbox{}
 	}
+	if t.tokenLimit > 0 {
+		if t.live == nil {
+			t.live = &zCodeLive{start: time.Now()}
+		}
+		t.live.mu.Lock()
+		t.live.limit = t.tokenLimit
+		t.live.record.Limit = t.tokenLimit
+		t.live.mu.Unlock()
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s := &zCodeScheduler{
 		zCodeTask: t, ctx: ctx, progress: progress,
 		done: make(chan zCodeOutcome), wake: make(chan struct{}, 1),
-		trees: make(map[*zCodeGit]int),
+		trees:      make(map[*zCodeGit]int),
+		workerSent: make(map[int]int), read: make(map[int]bool),
 	}
 	t.inbox.mu.Lock()
 	t.inbox.wake = s.wake
@@ -329,6 +414,9 @@ func (t zCodeTask) run(ctx context.Context, progress func(zCodeEvent)) (zCodeRes
 		if j.pending() {
 			s.finish(zCodeOutcome{index: i, err: context.Canceled})
 		}
+	}
+	if s.workerRoot != "" {
+		os.RemoveAll(s.workerRoot)
 	}
 	return s.result, err
 }

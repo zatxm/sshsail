@@ -18,6 +18,8 @@ type zCodePrefs struct {
 	Enabled, SkipConfirmation  bool                    `json:",omitempty"`
 	Directory                  string                  `json:",omitempty"`
 	Parallel                   *int                    `json:",omitempty"` // nil uses the default, explicit zero means unlimited
+	TokenLimit                 int                     `json:",omitempty"`
+	CacheMinutes               int                     `json:",omitempty"`
 	Minutes, Reports, Sessions int                     `json:",omitempty"`
 	Paths                      map[string]string       `json:",omitempty"`
 }
@@ -37,7 +39,6 @@ func (p zCodePrefs) minutes() int {
 }
 
 type zCodeAgent struct {
-	checking            bool
 	name, program, path string
 	proxyURL            string
 	options             zCodeOptions
@@ -47,6 +48,7 @@ type zCodeAgent struct {
 var zCodeCLIs = []zCodeAgent{
 	{name: "Codex", program: "codex"},
 	{name: "Claude Code", program: "claude"},
+	{name: "DeepSeek Harness", program: "dsh"},
 	{name: "OpenCode", program: "opencode"},
 	{name: antigravityCLI, program: "agy"},
 	{name: "Pi", program: "pi"},
@@ -136,27 +138,40 @@ func findZCodeProgram(program string, dirs []string) string {
 	return ""
 }
 
-func (p zCodePrefs) discover() []zCodeAgent {
-	dirs := zCodeSearchDirs()
+// Only a saved absolute path may make a CLI available in chat.
+func (p zCodePrefs) agents() []zCodeAgent {
 	agents := slices.Clone(zCodeCLIs)
 	for i, agent := range agents {
-		if path := p.Paths[agent.program]; path != "" {
-			// A stale explicit override must not silently select another binary.
-			if filepath.IsAbs(path) {
-				agents[i].path = zCodeExecutable(path)
-			}
-			continue
-		}
-		agents[i].path = findZCodeProgram(agent.program, dirs)
-		if agent.program == "qodercli" && agents[i].path == "" {
-			candidate := findZCodeProgram("qoder", dirs)
-			// The desktop IDE also installs a launcher called qoder.
-			if target, err := filepath.EvalSymlinks(candidate); err == nil && !strings.Contains(strings.ToLower(filepath.ToSlash(target)), "qoder-ide/") {
-				agents[i].path = candidate
-			}
+		if path := p.Paths[agent.program]; filepath.IsAbs(path) {
+			agents[i].path = zCodeExecutable(path)
 		}
 	}
 	return agents
+}
+
+// Only run from the explicit Auto-detect action for the selected CLI.
+func findZCodeCLI(ctx context.Context, program string) string {
+	dirs := zCodeSearchDirs()
+	path := findZCodeProgram(program, dirs)
+	switch program {
+	case "codex":
+		extension := zCodeExtensionCodex()
+		if path == "" {
+			return extension
+		}
+		if extension != "" && extension != path {
+			return newerCodex(ctx, path, extension)
+		}
+	case "qodercli":
+		if path == "" {
+			candidate := findZCodeProgram("qoder", dirs)
+			// The desktop IDE also installs a launcher called qoder.
+			if target, err := filepath.EvalSymlinks(candidate); err == nil && !strings.Contains(strings.ToLower(filepath.ToSlash(target)), "qoder-ide/") {
+				return candidate
+			}
+		}
+	}
+	return path
 }
 
 type zCodeSelection struct {
@@ -168,10 +183,26 @@ func (s *zCodeSelection) setLead(id string) {
 	s.Programs = append([]string{id}, slices.DeleteFunc(s.Programs, func(p string) bool { return p == id })...)
 }
 
+func (s zCodeSelection) workingDir() (string, error) {
+	if s.Directory == "" && len(s.Programs) == 1 {
+		base, err := dataDirectory()
+		if err != nil || !filepath.IsAbs(base) {
+			return "", errors.New("无法打开ZCode工作目录")
+		}
+		return filepath.Join(base, "zcode"), nil
+	}
+	if !filepath.IsAbs(s.Directory) {
+		return "", errors.New("请选择项目目录")
+	}
+	return s.Directory, nil
+}
+
 type zCodeSession struct {
 	overrides map[string]zCodeOptions
+	skills    []zSkill
 	zCodeSelection
 	chatID, source, draft string
+	legacySource          string
 	updated               time.Time
 	turns                 []chatTurn
 }
@@ -180,11 +211,15 @@ type zCodeTask struct {
 	approvals                     *zCodeApprovals
 	directory, question, language string
 	recovery                      string
+	skillText                     string
+	reuseSkills                   bool
 	agents                        []zCodeAgent
-	history                       []chatTurn
+	history, missed               []chatTurn
 	timeout                       time.Duration
 	showSecrets                   bool
+	defaultDir                    bool
 	parallel, reports, sessions   int
+	tokenLimit                    int
 	inbox                         *zCodeInbox
 	live                          *zCodeLive
 }
@@ -194,12 +229,14 @@ func (p zCodePrefs) task(selection zCodeSelection, agents []zCodeAgent, override
 	if !p.Enabled {
 		return task, errors.New("请先启用ZCode")
 	}
-	if !filepath.IsAbs(task.directory) {
-		return task, errors.New("请选择项目目录")
-	}
 	if len(selection.Programs) == 0 {
 		return task, errors.New("请至少选择一个CLI")
 	}
+	dir, err := selection.workingDir()
+	if err != nil {
+		return task, err
+	}
+	task.directory, task.defaultDir = dir, selection.Directory == ""
 	seen := make(map[string]bool)
 	for _, program := range selection.Programs {
 		i := slices.IndexFunc(agents, func(v zCodeAgent) bool { return v.program == program })
@@ -216,12 +253,14 @@ func (p zCodePrefs) task(selection zCodeSelection, agents []zCodeAgent, override
 			return task, err
 		}
 		if len(task.agents) > 0 {
+			agent.options = agent.options.worker()
 			agent.options.Permission = agent.options.Permission.capped(task.agents[0].options.Permission, agent.program)
 		}
 		task.agents = append(task.agents, agent)
 	}
 	slices.SortFunc(task.agents[1:], func(a, b zCodeAgent) int { return strings.Compare(a.program, b.program) })
 	task.parallel = p.parallel()
+	task.tokenLimit = min(max(0, p.TokenLimit), zTokenMax)
 	task.reports = min(max(p.Reports, 0), zCodeMaxCount)
 	task.sessions = min(max(p.Sessions, 0), zCodeMaxCount)
 	task.inbox = &zCodeInbox{}
@@ -229,11 +268,39 @@ func (p zCodePrefs) task(selection zCodeSelection, agents []zCodeAgent, override
 }
 
 func (t zCodeTask) source() string {
+	return shaText([]byte("ZCode\x00" + filepath.Clean(t.directory)))
+}
+
+// Older chats used this team-specific key as their conversation identity.
+func (t zCodeTask) nativeSource() string {
 	parts := []string{"ZCode", t.directory}
 	for _, agent := range t.agents {
 		parts = append(parts, agent.program, agent.path)
 	}
 	return shaText([]byte(strings.Join(parts, "\x00")))
+}
+
+// Verify an old project's identity without launching or requiring its previous CLI.
+func (z *zCodeSession) restoreProject(paths map[string]string) {
+	dir, err := z.workingDir()
+	t := zCodeTask{directory: dir}
+	if err != nil || z.source == t.source() || len(z.Programs) == 0 {
+		return
+	}
+	for _, id := range z.Programs {
+		t.agents = append(t.agents, zCodeAgent{program: id, path: filepath.Clean(paths[id])})
+	}
+	slices.SortFunc(t.agents[1:], func(a, b zCodeAgent) int { return strings.Compare(a.program, b.program) })
+	if z.source == t.nativeSource() {
+		z.legacySource, z.source = z.source, t.source()
+		for i, turn := range z.turns {
+			if r := turn.ZCodeRun; r != nil && r.Lead == "" {
+				record := *r
+				record.Lead = z.Programs[0]
+				z.turns[i].ZCodeRun = &record
+			}
+		}
+	}
 }
 
 const zCodeOutputLimit = 2 << 20

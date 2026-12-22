@@ -235,7 +235,10 @@ func validBackupPath(value string) bool {
 }
 
 func (p zCodePrefs) validBackup() bool {
-	if !validBackupPath(p.Directory) || p.Parallel != nil && p.parallel() != *p.Parallel || p.minutes() != p.Minutes || p.Reports < 0 || p.Reports > zCodeMaxCount || p.Sessions < 0 || p.Sessions > zCodeMaxCount {
+	if p.CacheMinutes < 0 || p.CacheMinutes > zCacheMaxMinutes {
+		return false
+	}
+	if p.TokenLimit < 0 || p.TokenLimit > zTokenMax || !validBackupPath(p.Directory) || p.Parallel != nil && p.parallel() != *p.Parallel || p.minutes() != p.Minutes || p.Reports < 0 || p.Reports > zCodeMaxCount || p.Sessions < 0 || p.Sessions > zCodeMaxCount {
 		return false
 	}
 	known := func(id string) bool {
