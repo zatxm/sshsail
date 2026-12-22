@@ -3,6 +3,7 @@ package sshconn
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -29,6 +30,7 @@ const (
 
 type Proxy struct {
 	Kind               ProxyKind
+	TLS, PreferDirect  bool
 	Address            string
 	Command            string
 	Username, Password string
@@ -112,8 +114,22 @@ func (p *Proxy) DialAs(ctx context.Context, timeout time.Duration, address, user
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	var dialer net.Dialer
-	wire, err := dialer.DialContext(ctx, "tcp", p.Address)
+	// Only fall back before connecting. Never replay a login or transfer.
+	if p.PreferDirect {
+		direct := net.Dialer{Timeout: 4 * time.Second}
+		if c, e := direct.DialContext(ctx, "tcp", address); e == nil {
+			return c, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	var wire net.Conn
+	if p.TLS {
+		wire, err = (&tls.Dialer{}).DialContext(ctx, "tcp", p.Address)
+	} else {
+		wire, err = (&net.Dialer{}).DialContext(ctx, "tcp", p.Address)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("dial proxy %s: %w", p.Address, err)
 	}

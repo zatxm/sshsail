@@ -7,6 +7,7 @@ import (
 
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
+	"github.com/zatxm/sshsail/internal/term"
 )
 
 func (a *workspace) updateAssistantEntries() {
@@ -52,13 +53,22 @@ func (a *workspace) setAssistantPanel(page string, content *ui.Element) {
 	}
 	a.closeChatPopup()
 	a.aiPopupSlot = ui.Box().Hidden(true)
-	layers := ui.Stack(ui.Row(rule(), content).Gap(0).Fill(), a.aiPopupSlot).AlignItems(ui.End).Fill()
+	divider := ui.Canvas(2, 1, func(p *ui.Painter) {
+		line := ui.Rect{W: 1, H: p.Bounds().H}
+		color := p.Theme().Border
+		if a.aiResizeCursor {
+			line.W, color = 2, p.Theme().Accent
+		}
+		p.Rect(line, color)
+	}).FillHeight()
+	layers := ui.Stack(ui.Row(divider, content).Gap(0).Fill(), a.aiPopupSlot).AlignItems(ui.End).Fill()
 	a.aiPane.Children(layers).Hidden(a.scriptPaneOpen)
 	a.refreshRail()
 }
 
 func (a *workspace) closeAssistant() {
 	a.closeChatPopup()
+	a.endAssistantResize()
 	a.aiPaneOpen = false
 	a.aiPaneDrag = false
 	a.aiPane.Hidden(true)
@@ -75,7 +85,7 @@ func (a *workspace) releaseAssistantView() {
 	a.aiGeneration++
 	a.aiPaneContext = nil
 	a.aiPopupSlot = nil
-	a.aiQuestions = nil
+	a.resetChatLayout()
 	a.aiPane.Children()
 }
 
@@ -95,30 +105,112 @@ func (a *workspace) layoutAssistant() {
 			a.panelContent.Width(w)
 		}
 	}
-	if !a.aiPaneOpen || a.scriptPaneOpen || a.monitor != nil && a.monitor.visible {
+	if !a.assistantVisible() {
+		a.endAssistantResize()
 		return
 	}
-	if width := a.aiRow.Bounds().W; width > 0 {
-		want := min(float32(460), max(float32(286), width*.39))
-		// Wrapped labels measure their previous lines. On expansion, allow
-		// questions to use the new width without rebuilding replies or the composer.
-		current := a.aiPane.Bounds().W
-		if current < want {
-			for _, q := range a.aiQuestions {
-				q.reflow()
-			}
-		}
-		if current != want {
-			a.aiPane.Width(want)
-		}
+	if available := a.aiRow.Bounds().W; available > 0 {
+		a.setAssistantWidth(a.assistantWidth(available))
+	}
+	for _, table := range a.aiTables {
+		table.layout()
 	}
 	if a.aiPopup != nil {
 		a.layoutChatPopup()
 	}
 }
 
+func (a *workspace) resetChatLayout() {
+	a.aiQuestions = nil
+	a.aiTables = nil
+}
+
+func (a *workspace) assistantVisible() bool {
+	return a.aiPaneOpen && !a.scriptPaneOpen && (a.monitor == nil || !a.monitor.visible)
+}
+
+const minAssistantWidth = 286
+
+func (a *workspace) assistantWidth(available float32) float32 {
+	width := a.preferredAIWidth
+	if width == 0 {
+		width = min(460, available*.39)
+	}
+	return min(available/2, max(minAssistantWidth, width))
+}
+
+func (a *workspace) setAssistantWidth(want float32) {
+	current := a.aiPane.Bounds().W
+	if current == want || want <= 0 {
+		return
+	}
+	// Shrink-wrapped question bubbles need a fresh measurement on expansion.
+	// Keep the composer, running tasks and expanded details mounted.
+	if current < want {
+		for _, q := range a.aiQuestions {
+			q.reflow()
+		}
+	}
+	a.aiPane.Width(want)
+}
+
+func (a *workspace) endAssistantResize() {
+	if a.aiResizeCursor {
+		a.aiResizing, a.aiResizeCursor = false, false
+		a.setNotebookCursor("")
+		a.aiPane.Refresh()
+	}
+}
+
+func (a *workspace) handleAssistantResize(e fego.Event) bool {
+	if e.Kind == fego.PointerCancel {
+		a.endAssistantResize()
+		return false // Let assistantPointer forward a cancelled text selection.
+	}
+	if !a.assistantVisible() || a.doc.OverlayOpen() || e.Kind == fego.Focus && !e.Focused {
+		a.endAssistantResize()
+		a.aiPaneDrag = false
+		return false
+	}
+	if e.Kind != fego.PointerMove && e.Kind != fego.PointerDown && e.Kind != fego.PointerUp {
+		return false
+	}
+	r, scale := a.aiPane.Bounds(), a.contentScale()
+	x, y := e.X/scale, e.Y/scale
+	if !a.aiResizing {
+		if a.aiPaneDrag || a.noteResizing || a.noteDrag || a.panelDragging ||
+			a.notes != nil && a.notes.compact != nil && a.notes.compact.drag.mode != "" ||
+			a.active != nil && a.active.term != nil && (a.active.term.dragging || a.active.term.mouse != term.MouseButtonNone) ||
+			x < r.X || x >= r.X+dividerHitWidth || y < r.Y || y >= r.Y+r.H {
+			a.endAssistantResize()
+			return false
+		}
+		if !a.aiResizeCursor {
+			a.view.Event(fego.Event{Kind: fego.PointerMove, X: e.X, Y: e.Y})
+			a.setTextCursor(false)
+			a.setNotebookCursor(horizontalResizeCursor())
+			a.aiResizeCursor = true
+			a.aiPane.Refresh()
+		}
+		if e.Kind != fego.PointerDown || e.Button != 1 {
+			return e.Kind == fego.PointerMove
+		}
+		a.aiResizing, a.aiResizeOffset = true, x-r.X
+		return true
+	}
+	if e.Kind == fego.PointerMove || e.Kind == fego.PointerUp && e.Button == 1 {
+		available := a.aiRow.Bounds().W
+		a.preferredAIWidth = min(available/2, max(minAssistantWidth, r.X+r.W-x+a.aiResizeOffset))
+		a.setAssistantWidth(a.preferredAIWidth)
+		if e.Kind == fego.PointerUp {
+			a.endAssistantResize()
+		}
+	}
+	return true
+}
+
 func (a *workspace) assistantPointer(e fego.Event) bool {
-	if !a.aiPaneOpen || a.scriptPaneOpen || a.monitor != nil && a.monitor.visible {
+	if !a.assistantVisible() {
 		return false
 	}
 	switch e.Kind {
@@ -245,4 +337,40 @@ func (a *workspace) chatContextDialog(edit *ui.Element, refresh func()) {
 		refresh()
 	}
 	a.showDialog(ui.Dialog(a.tr("添加上下文"), pick, ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("添加"), insert)).Width(400), nil)
+}
+
+// ZCode owns a separate conversation. Never forward an App prompt, terminal
+// excerpt, attachment or model history when switching into a local project.
+func (a *workspace) chatModeButton() (*ui.Element, *ui.Element) {
+	name := ui.Text("App").FontSize(13).Muted()
+	if a.zCodeMode {
+		name.SetText("ZCode")
+	}
+	mode := ui.Row(sizedGlyph("laptop", 17), name, sizedGlyph("down", 12)).Gap(5).Padding(0, 7).Height(28).Radius(8).Label(a.tr("对话模式"))
+	mode.OnClick(func() {
+		r := mode.Bounds()
+		noModels := len(availableModels(a.cfg.Providers)) == 0
+		choose := func(zcode, general bool) func() {
+			return func() {
+				if a.aiCancel != nil || zcode && !a.cfg.ZCode.Enabled || !zcode && len(availableModels(a.cfg.Providers)) == 0 {
+					return
+				}
+				rebuild := zcode != a.zCodeMode || !zcode && general != a.aiGeneralChat
+				a.zCodeMode = zcode
+				if !zcode {
+					a.switchModelChat(general)
+				}
+				if rebuild {
+					a.showChat()
+				} else if a.aiPaneContext != nil {
+					a.aiPaneContext()
+				}
+			}
+		}
+		a.doc.ContextMenu(mode, r.X, r.Y+r.H,
+			ui.MenuItem{Label: "App", Disabled: noModels, Action: choose(false, false)},
+			ui.MenuItem{Label: a.tr("通用"), Disabled: noModels, Action: choose(false, true)},
+			ui.MenuItem{Label: "ZCode", Disabled: !a.cfg.ZCode.Enabled, Action: choose(true, false)})
+	})
+	return mode, name
 }

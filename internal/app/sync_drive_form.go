@@ -80,7 +80,7 @@ func (a *workspace) driveLoginFields(ctx context.Context, p syncPrefs, id, secre
 				}
 				authorize.Busy(false).Disabled(false)
 				now := route()
-				if q.User != strings.TrimSpace(id.Text()) || q.URL != readApp() || entered != secret.Text() || q.Proxy != now.Proxy || q.PreferDirect != now.PreferDirect {
+				if q.User != strings.TrimSpace(id.Text()) || q.URL != readApp() || entered != secret.Text() || q.Connection != now.Connection || q.proxyURL != now.proxyURL {
 					feedback("", false)
 					return
 				}

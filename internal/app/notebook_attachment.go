@@ -226,7 +226,7 @@ func (c *notebookCanvas) downloadAttachment(b notebookBlock) {
 	if b.Cloud != nil {
 		for _, p := range a.cfg.SyncServices {
 			if notebookAttachmentTarget(p) == b.Cloud.Target {
-				target = p
+				target = p.withProxy(a.cfg.ProxyURL)
 				break
 			}
 		}

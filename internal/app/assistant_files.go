@@ -283,6 +283,10 @@ func (a *workspace) persistConversation(finished func(error)) {
 	}
 	runes := []rune(title)
 	snapshot := savedChat{ID: a.chatID, Source: a.aiChatSource, GeneralChat: a.aiGeneralChat, Title: string(runes[:min(40, len(runes))]), Provider: a.aiProviderID, Model: a.aiModel, Updated: time.Now().UTC(), Turns: turns}
+	a.writeConversation(snapshot, finished)
+}
+
+func (a *workspace) writeConversation(snapshot savedChat, finished func(error)) {
 	previous, done := a.chatWriteDone, make(chan struct{})
 	a.chatWriteDone = done
 	go func() {
@@ -293,6 +297,9 @@ func (a *workspace) persistConversation(finished func(error)) {
 			i := slices.IndexFunc(chats, func(c savedChat) bool { return c.ID == snapshot.ID })
 			if i < 0 {
 				return append(chats, snapshot), nil
+			}
+			if chats[i].mode() != snapshot.mode() {
+				return chats, errors.New("本机数据已更改，请重试")
 			}
 			snapshot.Title = chats[i].Title
 			chats[i] = snapshot

@@ -24,7 +24,7 @@ func (s Settings) defaultAIProvider() string {
 }
 
 func (s Settings) assistantAvailable() bool {
-	return slices.ContainsFunc(s.Providers, func(p aiProvider) bool { return !p.Disabled })
+	return s.ZCode.Enabled || slices.ContainsFunc(s.Providers, func(p aiProvider) bool { return !p.Disabled })
 }
 
 func (a *workspace) aiSettings() {
@@ -102,7 +102,7 @@ func (a *workspace) aiSettings() {
 	importButton.OnClick(func() { a.importProvider(importButton) })
 	section := settingsSection(a.tr("服务商"), list, a.aiOpenAction, iconButton("plus", a.tr("添加服务商"), func() { a.modelForm(-1) }), importButton)
 	mcp := settingsCard(a.settingsLink("mcp", "MCP", a.mcpPage))
-	a.settingsContent("ai-settings", a.tr("AI"), a.settingsBackIcon(), section, a.aiBehavior(), mcp)
+	a.settingsContent("ai-settings", a.tr("AI"), a.settingsBackIcon(), section, a.zCodeEntry(true), a.aiBehavior(), mcp)
 	a.preferences.resume = a.aiSettings
 }
 

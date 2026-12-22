@@ -5,11 +5,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -42,15 +40,8 @@ func (p Profile) validateOptions() error {
 	if strings.ContainsRune(p.LoginCommand, '\x00') {
 		return errors.New("登录后命令不能包含空字符")
 	}
-	if p.ProxyType != "" {
-		if !slices.Contains([]string{"SOCKS5", "HTTP CONNECT"}, p.ProxyType) {
-			return errors.New("未知代理类型")
-		}
-		host, port, err := net.SplitHostPort(p.ProxyAddress)
-		n, e := strconv.Atoi(port)
-		if err != nil || e != nil || n < 1 || n > 65535 || (!hostName.MatchString(host) && net.ParseIP(host) == nil) {
-			return errors.New("代理地址应为 主机:端口")
-		}
+	if p.UseProxy && sshAuthProtocol(p.Protocol) && !p.nativeSSH() {
+		return errors.New("系统OpenSSH无法使用此主机配置的应用内代理、通道或算法")
 	}
 	if p.AlgorithmMode != "" && p.AlgorithmMode != "默认" && p.AlgorithmMode != "兼容" && p.AlgorithmMode != "自定义" {
 		return errors.New("未知SSH算法模式")
@@ -125,7 +116,7 @@ func hostOTP(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	defer lock.Close()
-	data, err := credentials.Get("otp-"+id)
+	data, err := credentials.Get("otp-" + id)
 	if err != nil {
 		return "", err
 	}
@@ -187,13 +178,13 @@ func releaseHostSecrets(discard, keep Profile) {
 	}
 	inUse := savedLoginRefs(cfg)
 	if dropPass && !inUse["password-"+discard.Secret] {
-		_ = credentials.Delete("password-"+discard.Secret)
+		_ = credentials.Delete("password-" + discard.Secret)
 	}
 	if dropTunnelPass && !inUse["password-"+discard.Tunnel.Secret] {
-		_ = credentials.Delete("password-"+discard.Tunnel.Secret)
+		_ = credentials.Delete("password-" + discard.Tunnel.Secret)
 	}
 	if dropOTP && !inUse["otp-"+discard.OTPRef] {
-		_ = credentials.Delete("otp-"+discard.OTPRef)
+		_ = credentials.Delete("otp-" + discard.OTPRef)
 		if path, err := settingsPath(); err == nil {
 			_ = os.Remove(filepath.Join(filepath.Dir(path), ".otp-"+discard.OTPRef+".lock"))
 		}

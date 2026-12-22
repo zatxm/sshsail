@@ -19,7 +19,8 @@ import (
 )
 
 type savedChat struct {
-	Source                     string `json:",omitempty"`
+	ZCode                      *zCodeSelection `json:",omitempty"`
+	Source                     string          `json:",omitempty"`
 	ID, Title, Provider, Model string
 	GeneralChat                bool `json:",omitempty"`
 	Updated                    time.Time
@@ -95,10 +96,69 @@ func (a *workspace) nameChat(c chatSummary, refresh func()) {
 	title.OnSubmit(save)
 	a.showDialog(ui.Dialog(a.tr("对话名称"), ui.Column(title, msg), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), save)).Width(430), nil)
 }
-func (a *workspace) savedChats() { a.chatHistory(1) }
 
-func (a *workspace) chatHistory(initial int) {
-	chats, e := chatSummaries(a.ctx, chatFile())
+type chatMode int
+
+const (
+	chatApp chatMode = iota
+	chatGeneral
+	chatZCode
+	chatModeCount
+)
+
+func modeForChat(zcode, general bool) chatMode {
+	if zcode {
+		return chatZCode
+	}
+	if general {
+		return chatGeneral
+	}
+	return chatApp
+}
+
+func (a *workspace) chatMode() chatMode { return modeForChat(a.zCodeMode, a.aiGeneralChat) }
+func (c savedChat) mode() chatMode      { return modeForChat(c.ZCode != nil, c.GeneralChat) }
+
+// App and General share the composer implementation, but must never submit
+// the other mode's prompt, attachments, retry or conversation ID.
+type modelChatState struct {
+	id, source, draft, provider, model string
+	turns                              []chatTurn
+	images                             []chatImage
+	refs                               []chatReference
+	retry                              *chatRetry
+	effort                             *string
+	permission                         *int
+	target                             *tab
+}
+
+func (a *workspace) switchModelChat(general bool) {
+	if a.aiGeneralChat == general {
+		return
+	}
+	s := &a.otherChat
+	if s.provider == "" {
+		s.provider, s.model = a.aiProviderID, a.aiModel
+	}
+	a.chatID, s.id = s.id, a.chatID
+	a.aiChatSource, s.source = s.source, a.aiChatSource
+	a.aiDraft, s.draft = s.draft, a.aiDraft
+	a.aiProviderID, s.provider = s.provider, a.aiProviderID
+	a.aiModel, s.model = s.model, a.aiModel
+	a.aiChat, s.turns = s.turns, a.aiChat
+	a.aiImages, s.images = s.images, a.aiImages
+	a.aiReferences, s.refs = s.refs, a.aiReferences
+	a.aiRetry, s.retry = s.retry, a.aiRetry
+	a.aiEffort, s.effort = s.effort, a.aiEffort
+	a.aiPermission, s.permission = s.permission, a.aiPermission
+	a.aiTarget, s.target = s.target, a.aiTarget
+	a.aiGeneralChat = general
+}
+
+func (a *workspace) savedChats() { a.chatHistory(1, a.chatMode()) }
+
+func (a *workspace) chatHistory(initial int, mode chatMode) {
+	groups, e := chatSummaries(a.ctx, chatFile())
 	if e != nil {
 		a.noticeError(e.Error())
 		return
@@ -107,6 +167,7 @@ func (a *workspace) chatHistory(initial int) {
 	const pageSize = 12
 	var render func(int)
 	render = func(page int) {
+		chats := groups[mode]
 		page = min(page, max(1, (len(chats)+pageSize-1)/pageSize))
 		if len(chats) == 0 {
 			list.Children(settingsCard(ui.Box(ui.Text(a.tr("暂无记录")).Muted()).Height(68).Center().FillWidth()))
@@ -116,7 +177,7 @@ func (a *workspace) chatHistory(initial int) {
 		start := (page - 1) * pageSize
 		for _, c := range chats[start:min(start+pageSize, len(chats))] {
 			open := func() {
-				chat, err := readSavedChat(a.ctx, chatFile(), c.ID)
+				chat, err := readModeChat(a.ctx, chatFile(), c.ID, mode)
 				if err != nil {
 					a.noticeError(err.Error())
 					return
@@ -133,21 +194,45 @@ func (a *workspace) chatHistory(initial int) {
 						a.noticeError(e.Error())
 						return
 					}
-					a.chatHistory(page)
+					a.chatHistory(page, mode)
 				})), nil)
 			}
-			rows = append(rows, ui.Row(ui.Text(c.Title).Grow(1).Clip().OnClick(open), iconButton("open", a.tr("打开"), open), iconButton("edit", a.tr("重命名"), func() { a.nameChat(c, func() { a.chatHistory(page) }) }), iconButton("trash", a.tr("删除对话"), del)).Height(44).Padding(0, 14).Gap(8).FillWidth())
+			rows = append(rows, ui.Row(ui.Text(c.Title).Grow(1).Clip().OnClick(open), iconButton("open", a.tr("打开"), open), iconButton("edit", a.tr("重命名"), func() { a.nameChat(c, func() { a.chatHistory(page, mode) }) }), iconButton("trash", a.tr("删除对话"), del)).Height(44).Padding(0, 14).Gap(8).FillWidth())
 		}
 		list.Children(settingsCard(rows...), listPagination(page, (len(chats)+pageSize-1)/pageSize, len(chats), render))
 	}
+	tabs := ui.Segmented([]string{"App", a.tr("通用"), "ZCode"}, int(mode)).Width(260).OnSelect(func(i int) {
+		mode = chatMode(i)
+		render(1)
+	})
 	render(initial)
-	a.settingsContent("assistant-saved", a.tr("对话历史"), a.settingsBackIcon(), list)
+	a.settingsContent("assistant-saved", a.tr("对话历史"), a.settingsBackIcon(), tabs, list)
 }
 
 func (a *workspace) resumeChat(c savedChat) {
+	if a.aiCancel != nil {
+		a.noticeError(a.tr("请先停止当前任务"))
+		return
+	}
+	if c.ZCode != nil {
+		if !a.cfg.ZCode.Enabled {
+			a.viewSavedChat(c, "请先启用ZCode")
+			return
+		}
+		selection := *c.ZCode
+		// Keep removed CLIs out of the active team without changing saved history.
+		selection.Programs = slices.DeleteFunc(slices.Clone(selection.Programs), func(id string) bool {
+			return !slices.ContainsFunc(zCodeCLIs, func(agent zCodeAgent) bool { return agent.program == id })
+		})
+		a.zCode = zCodeSession{zCodeSelection: selection, chatID: c.ID, source: c.Source, updated: c.Updated, turns: slices.Clone(c.Turns)}
+		a.zCodeMode = true
+		a.showChat()
+		return
+	}
+	a.zCodeMode = false
+	a.switchModelChat(c.GeneralChat)
 	a.aiRetry = nil
 	a.aiTarget = nil
-	a.aiGeneralChat = c.GeneralChat
 	a.aiPermission = nil
 	a.aiEffort = nil
 	a.aiReferences = nil
@@ -165,24 +250,28 @@ func (a *workspace) resumeChat(c savedChat) {
 			}
 		}
 	}
-	a.aiQuestions = nil
 	a.aiProviderID = c.Provider
 	a.aiModel = c.Model
 	a.chatID = c.ID
 	if len(availableModels(a.cfg.Providers)) == 0 {
-		blocks := []*ui.Element{ui.Text(a.tr("未找到对应的模型服务商")).Muted()}
-		for _, turn := range c.Turns {
-			if turn.Role == "user" {
-				blocks = append(blocks, a.chatQuestion(turn))
-			} else {
-				blocks = append(blocks, a.chatReply(turn))
-			}
-		}
-		head := a.assistantHeader(c.Title, a.chatHistoryButton())
-		a.setAssistantPanel("detail", ui.Column(head, ui.Separator(), ui.ScrollView(ui.Column(blocks...).Gap(10).FillWidth()).Fill()).Padding(8).Gap(6).Fill())
+		a.viewSavedChat(c, "未找到对应的模型服务商")
 		return
 	}
 	a.showChat()
+}
+
+func (a *workspace) viewSavedChat(c savedChat, reason string) {
+	a.resetChatLayout()
+	blocks := []*ui.Element{ui.Text(a.tr(reason)).Muted()}
+	for _, turn := range c.Turns {
+		if turn.Role == "user" {
+			blocks = append(blocks, a.chatQuestion(turn))
+		} else {
+			blocks = append(blocks, a.chatReply(turn))
+		}
+	}
+	head := a.assistantHeader(c.Title, a.chatHistoryButton(c.mode()))
+	a.setAssistantPanel("detail", ui.Column(head, ui.Separator(), ui.ScrollView(ui.Column(blocks...).Gap(10).FillWidth()).Fill()).Padding(8).Gap(6).Fill())
 }
 
 type chatBubble struct {
@@ -219,7 +308,7 @@ func (a *workspace) chatReply(turn chatTurn) *ui.Element {
 		} else {
 			note.Muted()
 		}
-		reply = ui.Column(ui.WrappedMarkdown(turn.Content, nil).SelectableText().FillWidth(), note).Gap(6).FillWidth()
+		reply = ui.Column(a.chatMarkdown(turn.Content), note).Gap(6).FillWidth()
 	} else if turn.Failed {
 		// Only the final status is an error. Earlier receipts remain readable.
 		i := strings.LastIndex(turn.Content, "\n\n")
@@ -229,10 +318,21 @@ func (a *workspace) chatReply(turn chatTurn) *ui.Element {
 		}
 		reply = ui.WrappedText(message).TextColor(a.cfg.colorTheme().Danger).SelectableText().FillWidth()
 		if i >= 0 {
-			reply = ui.Column(ui.WrappedMarkdown(turn.Content[:i], nil).SelectableText().FillWidth(), reply).Gap(6).FillWidth()
+			reply = ui.Column(a.chatMarkdown(turn.Content[:i]), reply).Gap(6).FillWidth()
 		}
 	} else {
-		reply = ui.WrappedMarkdown(turn.Content, nil).SelectableText().FillWidth()
+		reply = a.chatMarkdown(turn.Content)
+	}
+	var activity []*ui.Element
+	if len(turn.ZCodeJobs) > 0 {
+		activity = append(activity, a.zCodeHistory(turn.ZCodeJobs))
+	}
+	if turn.ZCodeRun != nil && len(turn.ZCodeRun.Events) > 0 {
+		activity = append(activity, a.zCodeLog(turn.ZCodeRun))
+	}
+	if len(activity) > 0 {
+		log := ui.Column(activity...).Padding(6, 10).Radius(10).Background(a.cfg.colorTheme().Raised).Gap(2).FillWidth()
+		reply = ui.Column(log, reply).Gap(12).FillWidth()
 	}
 	if len(turn.Steps) > 0 {
 		reply = ui.Column(reply, a.chatStepList(turn.Steps)).Gap(4).FillWidth()
@@ -311,19 +411,34 @@ func scanChats(ctx context.Context, file string, visit func(json.RawMessage) (bo
 	return err
 }
 
-func chatSummaries(ctx context.Context, file string) ([]chatSummary, error) {
-	var chats []chatSummary
+func chatSummaries(ctx context.Context, file string) ([chatModeCount][]chatSummary, error) {
+	var groups [chatModeCount][]chatSummary
 	err := scanChats(ctx, file, func(raw json.RawMessage) (bool, error) {
-		var summary chatSummary
-		if err := json.Unmarshal(raw, &summary); err != nil {
+		var header struct {
+			chatSummary
+			ZCode       *struct{}
+			GeneralChat bool
+		}
+		if err := json.Unmarshal(raw, &header); err != nil {
 			return false, err
 		}
-		summary.search = strings.ToLower(summary.Title)
-		chats = append(chats, summary)
+		mode := modeForChat(header.ZCode != nil, header.GeneralChat)
+		header.search = strings.ToLower(header.Title)
+		groups[mode] = append(groups[mode], header.chatSummary)
 		return false, nil
 	})
-	slices.SortStableFunc(chats, func(x, y chatSummary) int { return y.Updated.Compare(x.Updated) })
-	return chats, err
+	for _, chats := range groups {
+		slices.SortStableFunc(chats, func(x, y chatSummary) int { return y.Updated.Compare(x.Updated) })
+	}
+	return groups, err
+}
+
+func readModeChat(ctx context.Context, file, id string, mode chatMode) (savedChat, error) {
+	c, err := readSavedChat(ctx, file, id)
+	if err == nil && c.mode() != mode {
+		return savedChat{}, errors.New("本机数据已更改，请重试")
+	}
+	return c, err
 }
 
 func readSavedChat(ctx context.Context, file, id string) (savedChat, error) {
@@ -351,14 +466,14 @@ type chatPopup struct {
 	aboveHeight  float32
 }
 
-func (a *workspace) chatHistoryButton() *ui.Element {
+func (a *workspace) chatHistoryButton(mode chatMode) *ui.Element {
 	button := iconButton("history", a.tr("聊天历史记录"), nil)
 	return button.OnClick(func() {
 		if a.aiPopup != nil {
 			a.closeChatPopup()
 			return
 		}
-		a.openChatHistory(button)
+		a.openChatHistory(button, mode)
 	})
 }
 
@@ -438,7 +553,7 @@ func (a *workspace) chatPopupEvent(e fego.Event) bool {
 	return false
 }
 
-func (a *workspace) openChatHistory(anchor *ui.Element) {
+func (a *workspace) openChatHistory(anchor *ui.Element, mode chatMode) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	search := ui.TextInput("").Placeholder(a.tr("搜索最近聊天")).Label(a.tr("搜索最近聊天")).FillWidth()
 	var entries []chatSummary
@@ -454,7 +569,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 		id := entries[matches[i]].ID
 		loading.Hidden(false).Busy(true)
 		go func() {
-			chat, err := readSavedChat(ctx, chatFile(), id)
+			chat, err := readModeChat(ctx, chatFile(), id, mode)
 			a.post(func() {
 				if ctx.Err() != nil {
 					return
@@ -534,7 +649,7 @@ func (a *workspace) openChatHistory(anchor *ui.Element) {
 				message.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(err.Error())).Hidden(false)
 				return
 			}
-			entries = records
+			entries = records[mode]
 			update()
 		})
 	}()

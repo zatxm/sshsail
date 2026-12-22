@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/zatxm/fego/v26/ui"
@@ -113,50 +112,22 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 }
 
 func (a *workspace) appUpdateProxyRow() (*ui.Element, func()) {
-	label, title := a.tr("代理"), a.tr("设置更新代理")
-	toggle := ui.Switch("", false).Label(label)
-	address := ui.WrappedText("").FillWidth().Muted().FontSize(13)
-	edit := iconButton("edit", title, nil)
-	refresh := func() {
-		on := a.cfg.UpdateProxy != ""
-		toggle.SetChecked(on)
-		address.SetText(a.cfg.UpdateProxy).Hidden(!on)
-		edit.Hidden(!on)
-	}
-	save := func(value string) bool {
-		next := a.cfg
-		next.UpdateProxy = value
-		ok := value == a.cfg.UpdateProxy || a.savePreferences(next)
-		refresh()
-		return ok
-	}
-	open := func() {
-		field := ui.TextInput(a.cfg.UpdateProxy).FloatingLabel(a.tr("代理地址")).
-			Placeholder("socks5://127.0.0.1:1081").PersistentPlaceholder(true).FillWidth()
-		status := ui.WrappedText("").FillWidth().TextColor(a.cfg.colorTheme().Danger).Hidden(true)
-		confirm := func() {
-			value := strings.TrimSpace(field.Text())
-			if _, err := httpProxyURL(value); err != nil {
-				status.SetText(a.tr(err.Error())).Hidden(false)
-			} else if save(value) {
-				a.doc.CloseDialog()
-			}
-		}
-		field.OnSubmit(confirm)
-		a.showDialog(ui.Dialog(title, ui.Column(field, status),
-			ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("保存"), confirm)).Width(460), nil)
-	}
-	edit.OnClick(open)
+	label := a.tr("代理")
+	toggle := ui.Switch("", a.cfg.UseUpdateProxy).Label(label)
+	refresh := func() { toggle.SetChecked(a.cfg.UseUpdateProxy) }
 	toggle.OnToggle(func(on bool) {
-		if on {
-			toggle.SetChecked(false)
-			open()
-		} else {
-			save("")
+		next := a.cfg
+		if _, err := selectedProxy(on, next.ProxyURL); err != nil {
+			refresh()
+			a.noticeError(a.tr(err.Error()))
+			return
+		}
+		next.UseUpdateProxy = on
+		if !a.savePreferences(next) {
+			refresh()
 		}
 	})
-	info := ui.Column(ui.Text(label), address).Gap(4).Grow(1)
-	return ui.Row(glyph("port"), info, edit, toggle).Gap(12).Padding(8, 18).MinHeight(52).FillWidth(), refresh
+	return settingsRow("port", label, toggle), refresh
 }
 
 func (a *workspace) openUpdateNotes() {
@@ -187,7 +158,7 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 	u.checking, u.checkErr, u.installErr = true, nil, nil
 	u.nextCheck = time.Now().Add(appUpdateCheckHours * time.Hour)
 	a.refreshAppUpdate()
-	proxy := a.cfg.UpdateProxy
+	useProxy, proxy := a.cfg.UseUpdateProxy, a.cfg.ProxyURL
 	go func() {
 		var format string
 		if portableBuild == "1" {
@@ -201,7 +172,7 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 			format = linuxUpdateFormat(executable, string(osRelease))
 		}
 		var result appUpdate
-		client, release, err := appUpdateClient(proxy)
+		client, release, err := appUpdateClient(useProxy, proxy)
 		if err == nil {
 			defer release()
 			result, err = fetchAppUpdate(a.ctx, client, updateLatestAPI, version, runtime.GOOS, runtime.GOARCH, format)
@@ -271,9 +242,9 @@ func (a *workspace) startAppUpdate() {
 	a.doc.CloseDialog()
 	a.refreshAppUpdate()
 	a.update.progress.show(a.tr("正在下载并校验安装包"), a.tr("关闭"))
-	proxy := a.cfg.UpdateProxy
+	useProxy, proxy := a.cfg.UseUpdateProxy, a.cfg.ProxyURL
 	go func() {
-		client, release, err := appUpdateClient(proxy)
+		client, release, err := appUpdateClient(useProxy, proxy)
 		if err != nil {
 			a.post(func() { a.appUpdateFailed(err) })
 			return

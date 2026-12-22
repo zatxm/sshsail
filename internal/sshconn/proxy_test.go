@@ -186,3 +186,46 @@ func TestProxyCommandActsAsACancellableTransport(t *testing.T) {
 		t.Fatal("proxy process survived cancellation")
 	}
 }
+
+func TestProxyDirectFirstOnlyFallsBackOnConnectFailure(t *testing.T) {
+	// A closed listener makes the first connection fail without waiting for DNS.
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := closed.Addr().String()
+	closed.Close()
+	direct, served := testTCPPeer(t, func(c net.Conn) error {
+		_, err := io.WriteString(c, "direct\n")
+		return err
+	})
+	proxy, tunneled := testTCPPeer(t, func(c net.Conn) error {
+		req, err := http.ReadRequest(bufio.NewReader(c))
+		if err != nil {
+			return err
+		}
+		if req.Method != "CONNECT" || req.Host != target {
+			return fmt.Errorf("unexpected proxy request: %s %s", req.Method, req.Host)
+		}
+		_, err = io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\nproxy\n")
+		return err
+	})
+	p := Proxy{Kind: ProxyHTTPConnect, Address: proxy, PreferDirect: true}
+	check := func(addr, expect string, done <-chan error) {
+		t.Helper()
+		conn, err := p.Dial(t.Context(), time.Second*3, addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil || line != expect+"\n" {
+			t.Fatal(addr, line, err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(direct, "direct", served)
+	check(target, "proxy", tunneled)
+}

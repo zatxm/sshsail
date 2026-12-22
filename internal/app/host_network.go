@@ -1,10 +1,7 @@
 package app
 
 import (
-	"errors"
 	"image"
-	"net"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -43,43 +40,6 @@ func (p Profile) tunnelHop() Profile {
 	hop.Name = ""
 	hop.trialPassword = p.trialTunnelPassword
 	return hop
-}
-
-func parseHostProxy(value string) (kind, address string, err error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "", "", nil
-	}
-	invalid := errors.New("请输入有效的代理地址，例如socks5://127.0.0.1:3066")
-	u, err := url.Parse(value)
-	if err != nil || u.User != nil || u.Path != "" && u.Path != "/" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
-		return "", "", invalid
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "socks5", "socks5h":
-		kind = "SOCKS5"
-	case "http":
-		kind = "HTTP CONNECT"
-	default:
-		return "", "", invalid
-	}
-	host, port, err := net.SplitHostPort(u.Host)
-	number, portErr := strconv.ParseUint(port, 10, 16)
-	if err != nil || portErr != nil || number == 0 || !hostName.MatchString(host) && net.ParseIP(host) == nil {
-		return "", "", invalid
-	}
-	return kind, u.Host, nil
-}
-
-func (p Profile) proxyURL() string {
-	switch p.ProxyType {
-	case "SOCKS5":
-		return "socks5://" + p.ProxyAddress
-	case "HTTP CONNECT":
-		return "http://" + p.ProxyAddress
-	default:
-		return ""
-	}
 }
 
 var rdpResolutions = []string{"", "remote", "640x480", "800x600", "1024x768", "1152x864", "1280x720", "1280x960",

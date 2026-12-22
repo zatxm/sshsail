@@ -101,6 +101,9 @@ func (a *workspace) backupPage() {
 	var categories []*ui.Element
 	for _, c := range backupSections {
 		sw := ui.Switch("", a.cfg.BackupScope.enabled(c.id)).Label(a.tr(c.title)).Disabled(a.backupBusy)
+		if c.id == "zcode" {
+			sw.Tooltip(a.tr("包含CLI路径、项目目录、模型、权限和代理开关，不包含登录信息和对话记录。"))
+		}
 		sw.OnToggle(func(on bool) {
 			cfg := a.cfg
 			cfg.BackupScope.set(c.id, on)
@@ -120,7 +123,7 @@ func (a *workspace) backupPage() {
 		action("restore-backup", "恢复备份", !a.backupBusy, func() { a.backupPassword("restore", syncPrefs{}) }).Busy(a.backupBusy && a.backupMode == "restore"))
 	var rows []*ui.Element
 	for _, service := range a.cfg.SyncServices {
-		rows = append(rows, a.syncServiceRow(service))
+		rows = append(rows, a.syncServiceRow(service.withProxy(a.cfg.ProxyURL)))
 	}
 	if len(rows) == 0 {
 		rows = append(rows, ui.Box(ui.Text(a.tr("暂无记录")).Muted()).Height(56).Center().FillWidth())

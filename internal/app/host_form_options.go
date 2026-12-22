@@ -14,6 +14,7 @@ import (
 )
 
 type hostFormOptions struct {
+	proxyAddress                                            string
 	transfer                                                *ui.Element
 	general, route, authAdvanced, desktop, password         *ui.Element
 	pass, seed                                              *secretEditor
@@ -53,8 +54,8 @@ func (a *workspace) newHostFormOptions(p Profile, hosts []Profile) *hostFormOpti
 		f.keepAlive.SetText(strconv.Itoa(p.KeepAlive))
 	}
 	f.keepAliveRow = ui.Box(f.keepAlive).FillWidth()
-	f.proxy = ui.TextInput(p.proxyURL()).FloatingLabel(a.tr("出站代理")).
-		Placeholder(a.tr("留空直连，例如socks5://127.0.0.1:3066")).FillWidth()
+	f.proxy = ui.Switch(a.tr("出站代理"), p.UseProxy)
+	f.proxyAddress = a.cfg.ProxyURL
 	f.legacyJump = p.Jump
 	f.tunnel = p.Tunnel
 	f.jumpSlot = ui.Box().FillWidth()
@@ -269,9 +270,8 @@ func (f *hostFormOptions) collect(h *Profile) error {
 		h.Encoding = charset.Encodings[f.encoding.Selected()]
 	}
 	if ssh && h.Auth != "openssh" || proto == "VNC" || proto == "RDP" || proto == "Telnet" || proto == "FTP" {
-		var err error
-		h.ProxyType, h.ProxyAddress, err = parseHostProxy(f.proxy.Text())
-		if err != nil {
+		h.UseProxy = f.proxy.Checked()
+		if _, err := selectedProxy(h.UseProxy, f.proxyAddress); err != nil {
 			return err
 		}
 	}

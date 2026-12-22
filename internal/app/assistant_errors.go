@@ -62,6 +62,8 @@ func aiFailureMessage(err error) string {
 	var network net.Error
 	var syntax *json.SyntaxError
 	switch {
+	case errors.Is(err, errMissingProxy):
+		return errMissingProxy.Error()
 	case errors.Is(err, context.Canceled):
 		return "已取消"
 	case errors.As(err, &remote):

@@ -80,7 +80,7 @@ func TestRepositorySyncThroughProxy(t *testing.T) {
 				}
 			}))
 			defer proxy.Close()
-			p.Proxy = proxy.URL
+			p.Connection, p.proxyURL = syncProxy, proxy.URL
 			call := func(method string, b []byte, prev string) (remoteBackup, error) {
 				return remoteObject(t.Context(), p, "unit", method, b, prev)
 			}

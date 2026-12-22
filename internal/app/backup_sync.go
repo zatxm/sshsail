@@ -24,8 +24,8 @@ type syncPrefs struct {
 	Kind, URL, User, Region, KeyRef, AutoRef string
 	Account                                  string `json:",omitempty"`
 	GoogleVisible                            bool   `json:",omitempty"`
-	Proxy                                    string `json:",omitempty"`
-	PreferDirect                             bool   `json:",omitempty"`
+	Connection                               string `json:",omitempty"`
+	proxyURL                                 string
 	Endpoint                                 string `json:",omitempty"`
 	Bucket                                   string `json:",omitempty"`
 	File                                     string `json:",omitempty"`
@@ -38,11 +38,11 @@ type syncPrefs struct {
 var syncKinds = []string{"WebDAV", "S3", "GitHub Gist", "Gitee", "Gitea", "GitLab", googleDrive, oneDrive, baiduDrive, "SSH", "SFTP", "FTP"}
 
 func (p syncPrefs) validate() error {
+	if err := p.checkConnection(); err != nil {
+		return err
+	}
 	if p.isFileServer() {
 		return p.validateSyncFile()
-	}
-	if _, err := httpProxyURL(p.Proxy); err != nil {
-		return err
 	}
 	switch p.Kind {
 	case "Gitea", "GitLab":
@@ -158,7 +158,18 @@ func readBackupFile(file string) ([]byte, error) {
 	defer f.Close()
 	return backup.Read(f)
 }
+
+// Match the same destination across devices without exporting logins or device-specific service IDs.
+func (p syncPrefs) routeKey() string {
+	p.ID = ""
+	return p.syncTargetID()
+}
+
 func syncBasePath(dir string, p syncPrefs) string {
+	return filepath.Join(dir, ".sync-"+p.syncTargetID())
+}
+
+func (p syncPrefs) syncTargetID() string {
 	parts := []string{p.Kind, p.URL, p.User, p.Region}
 	if p.ID != "" && p.ID != legacySyncID {
 		parts = append(parts, p.ID)
@@ -184,7 +195,7 @@ func syncBasePath(dir string, p syncPrefs) string {
 	if p.API != "" {
 		parts = append(parts, p.API)
 	}
-	return filepath.Join(dir, ".sync-"+shaText([]byte(strings.Join(parts, "\x00")))[:32])
+	return shaText([]byte(strings.Join(parts, "\x00")))[:32]
 }
 
 // Rebuild both the archive and its sync baseline solely from the local selection.
@@ -252,6 +263,15 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		for _, records := range []portableRecords{ancestor, shared, defaults} {
 			if e = copyBackupDeviceSettings(records, nil); e != nil {
 				return nil, nil, backupFailureAt("select-remote-records", e)
+			}
+		}
+		// A missing local service is not a request to erase another device's route.
+		for k, v := range shared {
+			if strings.HasPrefix(k, "sync-route/") {
+				if merged[k] == nil {
+					merged[k] = v
+				}
+				defaults[k] = json.RawMessage(`""`)
 			}
 		}
 		for k, v := range defaults {

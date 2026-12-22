@@ -229,7 +229,11 @@ func (t *terminalTab) connectNetwork(p Profile) {
 	} else {
 		var c *telnet.Session
 		c, err = telnet.Dial(ctx, net.JoinHostPort(p.Address, strconv.Itoa(p.Port)), 12*time.Second, func(ctx context.Context, addr string) (net.Conn, error) {
-			if proxy := p.proxy(); proxy != nil {
+			proxy, err := p.proxy()
+			if err != nil {
+				return nil, err
+			}
+			if proxy != nil {
 				return proxy.Dial(ctx, 12*time.Second, addr)
 			}
 			d := net.Dialer{Timeout: 12 * time.Second}

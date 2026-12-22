@@ -33,16 +33,11 @@ var githubUpdateClient = &http.Client{
 	},
 }
 
-func appUpdateClient(proxy string) (*http.Client, func(), error) {
-	address, err := httpProxyURL(proxy)
+func appUpdateClient(enabled bool, proxy string) (*http.Client, func(), error) {
+	transport, err := proxyTransport(enabled, proxy)
 	if err != nil {
 		return nil, nil, err
 	}
-	if address == nil {
-		return githubUpdateClient, func() {}, nil
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = http.ProxyURL(address)
 	client := *githubUpdateClient
 	client.Transport = transport
 	return &client, transport.CloseIdleConnections, nil

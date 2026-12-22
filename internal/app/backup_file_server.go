@@ -92,6 +92,12 @@ func syncFileObject(ctx context.Context, p syncPrefs, secret, method string, dat
 	}
 	// The selected login has already been resolved. Do not load a different
 	// login into this operation if the host is edited while it connects.
+	// The service's connection mode also controls transfers through a saved host.
+	if err := p.checkConnection(); err != nil {
+		return remoteBackup{}, err
+	}
+	host.UseProxy = p.Connection != syncDirect && p.proxyURL != ""
+	host.syncProxyURL, host.preferDirect = p.proxyURL, p.Connection == syncDirectFirst
 	host.Credential = ""
 	host.trialPassword = secret
 	ctx = context.WithValue(ctx, sshSavedOTP{}, true)

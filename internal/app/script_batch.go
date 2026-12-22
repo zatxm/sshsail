@@ -162,7 +162,7 @@ func (a *workspace) nextBatchHost(b *scriptBatch, follow bool) {
 			continue
 		}
 		p := &h.profile
-		if !p.nativeSSH() && (p.ProxyAddress != "" || p.JumpHost != "" || p.Tunnel.Address != "" ||
+		if !p.nativeSSH() && (p.UseProxy || p.JumpHost != "" || p.Tunnel.Address != "" ||
 			p.Algorithms != "" || p.AlgorithmMode == "兼容") {
 			h.state = scriptBatchFailed
 			h.result = a.tr("系统OpenSSH无法使用此主机配置的应用内代理、通道或算法")

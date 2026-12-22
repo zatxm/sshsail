@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"slices"
-
 )
 
 // Keep the old target's merge baseline and credential references on upgrade.
@@ -35,7 +34,7 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 func (s Settings) syncService(id string) syncPrefs {
 	for _, p := range s.SyncServices {
 		if p.ID == id {
-			return p
+			return p.withProxy(s.ProxyURL)
 		}
 	}
 	return syncPrefs{}
@@ -44,6 +43,7 @@ func (s Settings) syncService(id string) syncPrefs {
 func (s Settings) activeSync() syncPrefs { return s.syncService(s.ActiveSyncID) }
 
 func (s *Settings) putSyncService(p syncPrefs) {
+	p.proxyURL = ""
 	s.SyncServices = slices.Clone(s.SyncServices)
 	for i, old := range s.SyncServices {
 		if old.ID == p.ID {
@@ -58,7 +58,7 @@ func (s *Settings) putSyncService(p syncPrefs) {
 }
 
 func (a *workspace) enableSyncService(p syncPrefs) {
-	if a.backupBusy || p.ID == "" || a.cfg.syncService(p.ID) != p {
+	if a.backupBusy || p.ID == "" || a.cfg.syncService(p.ID) != p.withProxy(a.cfg.ProxyURL) {
 		return
 	}
 	cfg := a.cfg

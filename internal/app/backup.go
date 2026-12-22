@@ -28,9 +28,13 @@ type backupDevice struct {
 	WindowPreset     windowSize   `json:",omitzero"`
 	Maximized        *bool
 	GPU              bool
-	Display          string  `json:",omitempty"`
-	AutoCheckUpdates *bool   `json:",omitempty"`
-	UpdateProxy      *string `json:",omitempty"`
+	Display          string `json:",omitempty"`
+	AutoCheckUpdates *bool  `json:",omitempty"`
+}
+
+type backupProxy struct {
+	ProxyURL       string
+	UseUpdateProxy bool
 }
 
 func unsealBackup(data []byte, pass string) (portableRecords, error) {
@@ -114,17 +118,22 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 		put("bookmark", id, marks)
 	}
 	for _, p := range s.Providers {
-		put("provider", p.ID, backupProvider{aiProvider: portableProvider(p), Proxy: &p.Proxy, CLIPath: &p.CLIPath})
+		put("provider", p.ID, backupProvider{aiProvider: portableProvider(p), CLIPath: &p.CLIPath})
 	}
 	put("ai", "preferences", s.AI)
+	put("zcode", "preferences", s.ZCode)
 	if device {
 		put("device", "preferences", backupDevice{
 			Language: s.Language, Theme: s.Theme, Shortcuts: s.Shortcuts, StartupWindow: s.StartupWindow,
 			WindowSizes: s.WindowSizes, WindowPreset: s.WindowPreset,
 			Maximized: s.Maximized, GPU: s.GPU, Display: s.Display, Terminal: s.Terminal,
-			AutoCheckUpdates: &s.AutoCheckUpdates, UpdateProxy: &s.UpdateProxy,
+			AutoCheckUpdates: &s.AutoCheckUpdates,
 		})
 		put("mcp", "preferences", s.MCP)
+		put("proxy", "preferences", backupProxy{s.ProxyURL, s.UseUpdateProxy})
+		for _, service := range s.SyncServices {
+			put("sync-route", service.routeKey(), service.Connection)
+		}
 	}
 	return r
 }
@@ -164,6 +173,7 @@ func validNoteFolder(f string) bool {
 func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, noteLibrary, error) {
 	bad := errors.New("备份包含无效记录")
 	previous := s.Hosts
+	routes := make(map[string]string)
 	previousProviders := s.Providers
 	s.Providers = nil
 	s.FileBookmarks = nil
@@ -209,6 +219,27 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 				return s, l, bad
 			}
 			s.AI = prefs
+		case "zcode":
+			var prefs zCodePrefs
+			if id != "preferences" || json.Unmarshal(v, &prefs) != nil || !prefs.validBackup() {
+				return s, l, bad
+			}
+			s.ZCode = prefs
+		case "proxy":
+			var prefs backupProxy
+			if id != "preferences" || json.Unmarshal(v, &prefs) != nil {
+				return s, l, bad
+			}
+			if _, err := httpProxyURL(prefs.ProxyURL); err != nil {
+				return s, l, bad
+			}
+			s.ProxyURL, s.UseUpdateProxy = prefs.ProxyURL, prefs.UseUpdateProxy
+		case "sync-route":
+			var mode *string
+			if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" || json.Unmarshal(v, &mode) != nil || mode == nil || !slices.Contains(syncConnections, *mode) {
+				return s, l, bad
+			}
+			routes[id] = *mode
 		case "mcp":
 			var prefs mcpPrefs
 			if id != "preferences" || json.Unmarshal(v, &prefs) != nil || prefs.Port < 0 || prefs.Port > 65535 {
@@ -316,14 +347,16 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			if d.AutoCheckUpdates != nil {
 				s.AutoCheckUpdates = *d.AutoCheckUpdates
 			}
-			if d.UpdateProxy != nil {
-				if _, err := httpProxyURL(*d.UpdateProxy); err != nil {
-					return s, l, bad
-				}
-				s.UpdateProxy = *d.UpdateProxy
-			}
 		default:
 			return s, l, bad
+		}
+	}
+	if len(routes) > 0 {
+		s.SyncServices = slices.Clone(s.SyncServices)
+		for i, service := range s.SyncServices {
+			if mode, ok := routes[service.routeKey()]; ok {
+				s.SyncServices[i].Connection = mode
+			}
 		}
 	}
 	for _, n := range l.Notes {
@@ -470,7 +503,7 @@ func finishRestore(dir string) error {
 		if e != nil && !os.IsNotExist(e) {
 			return e
 		}
-		_ = credentials.Delete("key-"+id)
+		_ = credentials.Delete("key-" + id)
 	}
 	return os.Remove(file)
 }

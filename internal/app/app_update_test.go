@@ -36,7 +36,7 @@ func TestAppUpdateProxyRoutesCheckAndDownload(t *testing.T) {
 		}
 	}))
 	defer proxy.Close()
-	client, release, err := appUpdateClient(proxy.URL)
+	client, release, err := appUpdateClient(true, proxy.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,9 +61,9 @@ func TestAppUpdateProxySwitchRequiresAddress(t *testing.T) {
 	oldDir := runningDataDir
 	t.Cleanup(func() { runningDataDir = oldDir })
 	runningDataDir = t.TempDir()
-	a := &workspace{}
+	a := &workspace{status: ui.Text("")}
 	body, _ := a.appUpdateSection()
-	a.doc = ui.View(body)
+	a.doc = ui.View(ui.Column(a.generalProxyRow(), body))
 	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1036, Height: 640, Scale: 1}}
 	v := a.doc.Mount(h)
 	defer v.Close()
@@ -79,6 +79,13 @@ func TestAppUpdateProxySwitchRequiresAddress(t *testing.T) {
 	action := func(label, act, value string) {
 		t.Helper()
 		node := h.node(label)
+		if label == "代理地址" {
+			for _, field := range h.nodes {
+				if field.Label == label && field.Role != "text" {
+					node = field
+				}
+			}
+		}
 		if label == "代理" {
 			node = proxySwitch()
 		}
@@ -93,29 +100,22 @@ func TestAppUpdateProxySwitchRequiresAddress(t *testing.T) {
 		t.Fatal("update proxy is not off by default")
 	}
 	action("代理", "press", "")
-	action("保存", "press", "")
-	if a.currentDialog() != nil || a.cfg.UpdateProxy != "" || proxySwitch().Checked {
-		t.Fatal("an empty address enabled the proxy")
+	if a.cfg.UseUpdateProxy || proxySwitch().Checked {
+		t.Fatal("enabled without an address")
 	}
-	action("代理", "press", "")
 	action("代理地址", "setValue", "127.0.0.1:1081")
-	action("保存", "press", "")
-	if a.currentDialog() == nil || a.cfg.UpdateProxy != "" || h.node("请输入有效的代理地址").ID == 0 {
-		t.Fatal("an invalid address did not show validation feedback")
+	if !h.node("保存代理地址").Disabled || h.node("请输入有效的代理地址").ID == 0 {
+		t.Fatalf("invalid address, save=%+v warning=%+v field=%+v", h.node("保存代理地址"), h.node("请输入有效的代理地址"), h.node("代理地址"))
 	}
 	action("代理地址", "setValue", " "+address+" ")
-	action("保存", "press", "")
-	if saved, err := loadSettings(); err != nil || saved.UpdateProxy != address || !proxySwitch().Checked || h.node(address).ID == 0 {
-		t.Fatalf("the enabled proxy address was not persisted and displayed: %v", err)
-	}
-	action("设置更新代理", "press", "")
-	if h.node("代理地址").Value != address {
-		t.Fatal("editing the proxy did not prefill its address")
-	}
-	action("取消", "press", "")
+	action("保存代理地址", "press", "")
 	action("代理", "press", "")
-	if saved, err := loadSettings(); err != nil || saved.UpdateProxy != "" || proxySwitch().Checked || h.node(address).ID != 0 {
-		t.Fatalf("disabling the proxy did not clear its address: %v", err)
+	if saved, err := loadSettings(); err != nil || saved.ProxyURL != address || !saved.UseUpdateProxy || !proxySwitch().Checked {
+		t.Fatal("enable update proxy", err)
+	}
+	action("代理", "press", "")
+	if saved, err := loadSettings(); err != nil || saved.ProxyURL != address || saved.UseUpdateProxy || proxySwitch().Checked {
+		t.Fatal("disable update proxy", err)
 	}
 }
 

@@ -108,15 +108,16 @@ func TestSettingsPageReset(t *testing.T) {
 	initial := Settings{
 		Language: "en", Theme: "dark", StartupWindow: "last", Maximized: &legacyMaximized,
 		GPU: true, Display: "x11", AutoCheckUpdates: true,
-		UpdateProxy: "socks5://127.0.0.1:1081",
-		Terminal:    terminalDisplay{Palette: "Ubuntu", LineSpacing: 14, CursorShape: "bar", Completion: true},
-		Shortcuts:   map[string]shortcutKey{"new": {Key: "j", Control: true}},
-		Hosts:       []Profile{{Name: "lab", Protocol: "SSH", Address: "localhost", Port: 22}},
+		UseUpdateProxy: true, ProxyURL: "socks5://127.0.0.1:1081",
+		Terminal:  terminalDisplay{Palette: "Ubuntu", LineSpacing: 14, CursorShape: "bar", Completion: true},
+		Shortcuts: map[string]shortcutKey{"new": {Key: "j", Control: true}},
+		Hosts:     []Profile{{Name: "lab", Protocol: "SSH", Address: "localhost", Port: 22}},
 	}
 	general, terminal, shortcuts := initial, initial, initial
 	general.Language, general.Theme, general.StartupWindow, general.Display = "", "", "", ""
 	general.Maximized, general.GPU, general.AutoCheckUpdates = nil, false, false
-	general.UpdateProxy = ""
+	general.ProxyURL = ""
+	general.UseUpdateProxy = false
 	terminal.Terminal = terminalDisplay{}
 	shortcuts.Shortcuts = nil
 	for _, tc := range []struct {

@@ -27,18 +27,22 @@ func (a *workspace) savePreferences(s Settings) bool {
 }
 
 func (a *workspace) applyPreferences(s Settings) {
+	proxyChanged := a.cfg.ProxyURL != s.ProxyURL
+	zCodeChanged := !reflect.DeepEqual(a.cfg.ZCode, s.ZCode)
 	modelsChanged := !reflect.DeepEqual(a.cfg.Providers, s.Providers)
 	resetEmptyChat := a.cfg.defaultAIProvider() != s.defaultAIProvider() && len(a.aiChat) == 0 && a.chatID == "" && a.aiDraft == "" && len(a.aiImages) == 0 && len(a.aiReferences) == 0 && a.aiCancel == nil
 	permissionChanged := a.cfg.AI.permission() != s.AI.permission()
 	// An in-flight turn uses a snapshot of its permissions. Revoke that
 	// snapshot before another tool can run under a less restrictive policy.
-	if a.aiCancel != nil && (!a.aiGeneralChat && permissionChanged && s.AI.permission() < a.chatPermission() ||
-		a.cfg.AI.ShowSecrets && !s.AI.ShowSecrets) {
+	if a.aiCancel != nil && (!a.zCodeMode && !a.aiGeneralChat && permissionChanged && s.AI.permission() < a.chatPermission() ||
+		a.cfg.AI.ShowSecrets && !s.AI.ShowSecrets ||
+		a.zCodeMode && (!s.ZCode.Enabled || !reflect.DeepEqual(a.cfg.ZCode.Defaults, s.ZCode.Defaults) || !reflect.DeepEqual(a.cfg.ZCode.Paths, s.ZCode.Paths))) {
 		a.aiPolicyStopped = true
 		a.aiCancel()
 	}
 	if permissionChanged {
 		a.aiPermission = nil
+		a.otherChat.permission = nil
 	}
 	saveModeChanged := a.cfg.AI.savesChats() != s.AI.savesChats()
 	oldDisplay := a.cfg.Terminal
@@ -77,12 +81,17 @@ func (a *workspace) applyPreferences(s Settings) {
 		a.aiProviderID, a.aiModel = "", ""
 		a.aiEffort = nil
 	}
-	if a.aiNav != nil && (modelsChanged || resetEmptyChat) {
+	if a.aiNav != nil && (modelsChanged || resetEmptyChat || zCodeChanged) {
 		a.updateAssistantEntries()
 		if !s.assistantAvailable() && a.aiPaneOpen && a.aiPanePage == "chat" {
 			a.closeAssistant()
 		}
-		if a.aiPanePage == "chat" {
+		// Changing an unrelated mode must not cancel a running request.
+		rebuild := modelsChanged || resetEmptyChat || zCodeChanged && a.aiCancel == nil && len(availableModels(s.Providers)) == 0
+		if a.zCodeMode {
+			rebuild = zCodeChanged && (a.aiCancel == nil || !s.ZCode.Enabled)
+		}
+		if a.aiPanePage == "chat" && rebuild {
 			if a.aiPaneOpen {
 				a.showChat()
 			} else {
@@ -91,7 +100,7 @@ func (a *workspace) applyPreferences(s Settings) {
 			}
 		}
 	}
-	if (saveModeChanged || permissionChanged) && a.aiPaneContext != nil {
+	if (saveModeChanged || permissionChanged || proxyChanged) && a.aiPaneContext != nil {
 		a.aiPaneContext()
 	}
 	if displayChanged && a.doc != nil {
@@ -314,9 +323,41 @@ func (a *workspace) generalSettings() {
 	}
 
 	updates, refreshUpdate := a.appUpdateSection()
-	a.featurePage("general", "通用", settingsCard(appearance), settingsSection(a.tr("窗口"), settingsCard(windowRows...)), updates)
+	a.featurePage("general", "通用", settingsCard(appearance, a.generalProxyRow()), settingsSection(a.tr("窗口"), settingsCard(windowRows...)), updates)
 	a.preferences.pairLayouts = []func(){layout}
 	a.preferences.refreshUpdate = refreshUpdate
+}
+
+func (a *workspace) generalProxyRow() *ui.Element {
+	label := a.tr("代理地址")
+	field := ui.TextInput(a.cfg.ProxyURL).Label(label).Placeholder("socks5://127.0.0.1:1081").Grow(1).Height(36)
+	warning := ui.WrappedText("").FillWidth().FontSize(13).TextColor(a.cfg.colorTheme().Danger).Hidden(true)
+	save := iconButton("save", a.tr("保存代理地址"), nil).Disabled(true)
+	check := func(text string) {
+		address := strings.TrimSpace(text)
+		_, err := httpProxyURL(address)
+		save.Disabled(err != nil || address == a.cfg.ProxyURL)
+		warning.Hidden(err == nil)
+		if err != nil {
+			warning.SetText(a.tr(err.Error()))
+		}
+	}
+	apply := func() {
+		address := strings.TrimSpace(field.Text())
+		if _, err := httpProxyURL(address); err != nil {
+			return
+		}
+		next := a.cfg
+		next.ProxyURL = address
+		if address == a.cfg.ProxyURL || a.savePreferences(next) {
+			field.SetText(address)
+			check(address)
+		}
+	}
+	field.OnChange(check).OnSubmit(apply)
+	save.OnClick(apply)
+	row := ui.Row(glyph("port"), ui.Text(label), field, save).Gap(10).FillWidth()
+	return ui.Column(row, warning).Gap(4).Padding(10, 18).FillWidth()
 }
 
 func (a *workspace) resetGeneralSettings() {
@@ -324,7 +365,7 @@ func (a *workspace) resetGeneralSettings() {
 	next := previous
 	next.Language, next.Theme, next.StartupWindow, next.Display = "", "", "", ""
 	next.GPU, next.AutoCheckUpdates, next.Maximized = false, false, nil
-	next.UpdateProxy = ""
+	next.ProxyURL, next.UseUpdateProxy = "", false
 	next.WindowSizes, next.WindowPreset = nil, windowSize{}
 	if !a.savePreferences(next) {
 		return
@@ -475,7 +516,7 @@ func (a *workspace) previousSettingsPage() {
 	switch a.page {
 	case "mcp-activity":
 		a.mcpPage()
-	case "mcp", "ai-models", "assistant-saved":
+	case "mcp", "ai-models", "assistant-saved", "zcode-settings":
 		a.aiSettings()
 	default:
 		a.settings()

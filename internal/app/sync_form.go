@@ -70,6 +70,7 @@ func (a *workspace) persistSync(p syncPrefs, credential, password string, auto b
 }
 
 func (a *workspace) syncForm(original syncPrefs) {
+	original = original.withProxy(a.cfg.ProxyURL)
 	saved := original.formTarget()
 	kind := ui.Select(a.trOptions(syncKinds), max(0, slices.Index(syncKinds, saved.Kind))).FloatingLabel(a.tr("同步服务"))
 	fields := ui.Column().FillWidth().Gap(10).Padding(2, 8, 6, 0)
@@ -135,17 +136,10 @@ func (a *workspace) syncForm(original syncPrefs) {
 		if p.File == "" && !p.isFileServer() {
 			p.File = fileDefault
 		}
-		proxy := input("代理地址（可选）", p.Proxy, "socks5://127.0.0.1:3066")
-		modes := []string{"代理", a.tr("优先直连")}
-		if a.cfg.language() == "en" {
-			modes[0] = "Proxy"
-		}
-		mode := ui.Select(modes, 0).FloatingLabel(a.tr("连接方式")).Width(144)
-		if p.PreferDirect {
-			mode.SetSelected(1)
-		}
+		mode := ui.Select(a.trOptions([]string{"直连", "代理", "优化直连"}), max(0, slices.Index(syncConnections, p.Connection))).FloatingLabel(a.tr("连接方式")).FillWidth()
+		mode.Tooltip(a.tr("优化直连会先尝试直连，连接失败时使用通用代理。"))
 		route := func() syncPrefs {
-			return syncPrefs{ID: original.ID, Kind: current, Proxy: strings.TrimSpace(proxy.Text()), PreferDirect: mode.Selected() == 1}
+			return syncPrefs{ID: original.ID, Kind: current, Connection: syncConnections[mode.Selected()]}.withProxy(a.cfg.ProxyURL)
 		}
 		fileValue := p.File
 		var directory, drivePathFields, serverFields *ui.Element
@@ -229,7 +223,6 @@ func (a *workspace) syncForm(original syncPrefs) {
 			}
 			token := key.Text()
 			if q.isFileServer() {
-				q.Proxy, q.PreferDirect = "", false
 				dir := strings.TrimSpace(directory.Text())
 				if dir == "" {
 					dir = defaultDriveDirectory
@@ -338,7 +331,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 					}
 					create.Busy(false).Disabled(false)
 					now, auth, _ := get()
-					if now.Proxy != q.Proxy || now.PreferDirect != q.PreferDirect || now.API != q.API || now.KeyRef != q.KeyRef || now.URL != q.URL || auth != keyAtRequest || cli.Checked() != cliAtRequest {
+					if now.Connection != q.Connection || now.proxyURL != q.proxyURL || now.API != q.API || now.KeyRef != q.KeyRef || now.URL != q.URL || auth != keyAtRequest || cli.Checked() != cliAtRequest {
 						return
 					}
 					if err != nil {
@@ -455,9 +448,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 			}
 			fields.Children(append(items, keyRow, idRow, file, api, passRow)...)
 		}
-		if !p.isFileServer() {
-			fields.Append(ui.Row(proxy.Grow(1), mode).Gap(10).FillWidth())
-		}
+		fields.Append(mode)
 	}
 	kind.OnSelect(show)
 	show(kind.Selected())

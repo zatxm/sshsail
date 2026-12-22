@@ -41,7 +41,7 @@ func TestSyncPrefersDirectAndFallsBack(t *testing.T) {
 		}
 	}))
 	defer target.Close()
-	client, err := (syncPrefs{Proxy: proxy.URL, PreferDirect: true}).httpClient(5 * time.Second)
+	client, err := (syncPrefs{Connection: syncDirectFirst, proxyURL: proxy.URL}).httpClient(5 * time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestBackupSOCKS5(t *testing.T) {
 			return err
 		}()
 	}()
-	p := syncPrefs{Kind: "WebDAV", URL: "http://backup.invalid/backup", AllowHTTP: true, Proxy: "socks5://" + ln.Addr().String()}
+	p := syncPrefs{Kind: "WebDAV", URL: "http://backup.invalid/backup", AllowHTTP: true, Connection: syncProxy, proxyURL: "socks5://" + ln.Addr().String()}
 	v, err := remoteObject(t.Context(), p, "", "GET", nil, "")
 	ln.Close()
 	if serverErr := <-done; serverErr != nil {
@@ -160,7 +160,7 @@ func TestBackupProxyRoutes(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{"WebDAV", "S3"} {
-		p := syncPrefs{Kind: kind, Endpoint: "http://storage.invalid", File: "archive", Bucket: "backups", Region: "test", User: "test", AllowHTTP: true, Proxy: proxy.URL}
+		p := syncPrefs{Kind: kind, Endpoint: "http://storage.invalid", File: "archive", Bucket: "backups", Region: "test", User: "test", AllowHTTP: true, Connection: syncProxy, proxyURL: proxy.URL}
 		if err := p.buildObjectURL(); err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +180,7 @@ func TestBackupProxyRoutes(t *testing.T) {
 		expect("PUT storage.invalid")
 	}
 	for _, kind := range []string{"GitHub Gist", "Gitee"} {
-		p := syncPrefs{Kind: kind, API: "https://snippet.invalid", Proxy: proxy.URL}
+		p := syncPrefs{Kind: kind, API: "https://snippet.invalid", Connection: syncProxy, proxyURL: proxy.URL}
 		if _, err := remoteObject(t.Context(), p, "test", "probe", nil, ""); err == nil {
 			t.Fatal("proxy rejection ignored")
 		}

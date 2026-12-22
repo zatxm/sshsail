@@ -21,11 +21,13 @@ import (
 )
 
 type aiProvider struct {
-	ID, Name, Kind, Endpoint, Model, KeyRef               string
-	Preset, ModelsURL, Proxy, Format, AuthHeader, CLIPath string            `json:",omitempty"`
-	Disabled                                              bool              `json:",omitempty"`
-	Models, HiddenModels                                  []string          `json:",omitempty"`
-	Efforts                                               map[string]string `json:",omitempty"`
+	ID, Name, Kind, Endpoint, Model, KeyRef        string
+	UseProxy                                       bool `json:",omitempty"`
+	proxyURL                                       string
+	Preset, ModelsURL, Format, AuthHeader, CLIPath string            `json:",omitempty"`
+	Disabled                                       bool              `json:",omitempty"`
+	Models, HiddenModels                           []string          `json:",omitempty"`
+	Efforts                                        map[string]string `json:",omitempty"`
 }
 
 // A single failed submission can be restored locally. References and raw drafts
@@ -40,16 +42,18 @@ type chatRetry struct {
 }
 
 type chatTurn struct {
-	ContextStart bool        `json:"context_start,omitempty"`
-	Notice       string      `json:"notice,omitempty"`
-	Interrupted  bool        `json:"interrupted,omitempty"`
-	Steps        chatSteps   `json:"steps,omitempty"`
-	Failed       bool        `json:"failed,omitempty"`
-	Role         string      `json:"role"`
-	Content      string      `json:"content"`
-	Images       []chatImage `json:"images,omitempty"`
-	Usage        *tokenUsage `json:"usage,omitempty"`
-	ElapsedMS    int64       `json:"elapsed_ms,omitempty"`
+	ZCodeRun     *zCodeRecord `json:"zcode_run,omitempty"`
+	ZCodeJobs    []zCodeJob   `json:"zcode_jobs,omitempty"`
+	ContextStart bool         `json:"context_start,omitempty"`
+	Notice       string       `json:"notice,omitempty"`
+	Interrupted  bool         `json:"interrupted,omitempty"`
+	Steps        chatSteps    `json:"steps,omitempty"`
+	Failed       bool         `json:"failed,omitempty"`
+	Role         string       `json:"role"`
+	Content      string       `json:"content"`
+	Images       []chatImage  `json:"images,omitempty"`
+	Usage        *tokenUsage  `json:"usage,omitempty"`
+	ElapsedMS    int64        `json:"elapsed_ms,omitempty"`
 }
 
 type chatProgress struct {
@@ -256,7 +260,7 @@ func (a *workspace) modelForm(idx int) {
 	key := a.secretEditor(ui.TextInput(savedKey).FloatingLabel(a.tr("API密钥")), "显示API密钥", "隐藏API密钥")
 	keyRow := key.row
 	modelsURL := ui.TextInput(p.ModelsURL).FloatingLabel(a.tr("模型列表地址"))
-	proxy := ui.TextInput(p.Proxy).FloatingLabel(a.tr("代理地址"))
+	proxy := ui.Switch(a.tr("代理"), p.UseProxy)
 	formats := []string{"Chat Completions", "Responses"}
 	format := ui.Select(formats, max(0, slices.Index(formats, p.Format))).FloatingLabel(a.tr("请求格式"))
 	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger).FillWidth()
@@ -299,7 +303,6 @@ func (a *workspace) modelForm(idx int) {
 		addr.Hidden(cli)
 		keyRow.Hidden(cli)
 		modelsURL.Hidden(cli)
-		proxy.Hidden(cli).Placeholder(a.tr("跟随系统代理")).PersistentPlaceholder(idx >= 0)
 		updateEndpoint()
 	}
 	kind.OnSelect(func(i int) {
@@ -354,7 +357,7 @@ func (a *workspace) modelForm(idx int) {
 		q.Endpoint = strings.TrimSpace(addr.Text())
 		q.Model = strings.TrimSpace(model.Text())
 		q.ModelsURL = strings.TrimSpace(modelsURL.Text())
-		q.Proxy = strings.TrimSpace(proxy.Text())
+		q.UseProxy = proxy.Checked()
 		q.Format = formats[format.Selected()]
 		if !sameProfile() {
 			q.AuthHeader = ""
@@ -366,7 +369,7 @@ func (a *workspace) modelForm(idx int) {
 			q.Format = ""
 		}
 		if q.cli() {
-			q.Proxy, q.ModelsURL, q.AuthHeader = "", "", ""
+			q.ModelsURL, q.AuthHeader = "", ""
 		}
 		if q.ModelsURL != "" {
 			if _, e := endpointURL(q.ModelsURL); e != nil {
@@ -374,7 +377,7 @@ func (a *workspace) modelForm(idx int) {
 				return
 			}
 		}
-		if _, e := q.client(); e != nil {
+		if _, e := selectedProxy(q.UseProxy, a.cfg.ProxyURL); e != nil {
 			msg.SetText(a.tr(e.Error()))
 			return
 		}
@@ -384,7 +387,6 @@ func (a *workspace) modelForm(idx int) {
 		if q.cli() {
 			q.Endpoint = ""
 			q.ModelsURL = ""
-			q.Proxy = ""
 			q.CLIPath = strings.TrimSpace(cliPath.Text())
 			if q.CLIPath != "" && !filepath.IsAbs(q.CLIPath) {
 				msg.SetText(a.tr("请选择可执行文件"))
@@ -463,7 +465,7 @@ func (a *workspace) terminalExcerpt(t *tab) string {
 	return terminalContext(v)
 }
 func (a *workspace) showChat() {
-	a.aiQuestions = nil
+	a.resetChatLayout()
 	a.aiPaneContext = nil
 	if a.aiCancel != nil {
 		a.aiCancel()
@@ -471,7 +473,12 @@ func (a *workspace) showChat() {
 	}
 	a.aiGeneration++
 	models := availableModels(a.cfg.Providers)
-	historyButton := a.chatHistoryButton()
+	a.zCodeMode = a.cfg.ZCode.Enabled && (a.zCodeMode || len(models) == 0)
+	if a.zCodeMode {
+		a.showZCode()
+		return
+	}
+	historyButton := a.chatHistoryButton(a.chatMode())
 	status := ui.WrappedText("").Muted().FontSize(12).Hidden(true)
 	feedback := func(s string) { status.Muted().SetText(s).Hidden(s == "") }
 	showError := func(s string) { status.TextColor(a.cfg.colorTheme().Danger).SetText(s).Hidden(s == "") }
@@ -557,7 +564,7 @@ func (a *workspace) showChat() {
 	paint := func() {
 		draftActions = nil
 		retryEdit, resume = nil, nil
-		a.aiQuestions = nil
+		a.resetChatLayout()
 		var blocks []*ui.Element
 		for i, m := range a.aiChat {
 			if m.Role == "user" {
@@ -579,7 +586,7 @@ func (a *workspace) showChat() {
 					resume = ui.Button(a.tr("继续生成"), continueReply)
 					actions.Append(resume)
 				}
-				blocks = append(blocks, ui.Column(reply, actions).FillWidth())
+				blocks = append(blocks, ui.Column(reply, actions).Gap(4).FillWidth())
 			}
 		}
 		if retry := a.aiRetry; retry != nil {
@@ -602,14 +609,7 @@ func (a *workspace) showChat() {
 		view.Children(blocks...)
 	}
 	edit := ui.WrappedTextArea(a.aiDraft).Label(a.tr("问题")).Placeholder(a.tr("输入问题，@添加上下文")).Height(72)
-	modeName := ui.Text("App").FontSize(13).Muted()
-	mode := ui.Row(sizedGlyph("laptop", 17), modeName, sizedGlyph("down", 12)).Gap(5).Padding(0, 7).Height(28).Radius(8).Label(a.tr("对话模式"))
-	mode.OnClick(func() {
-		r := mode.Bounds()
-		a.doc.ContextMenu(mode, r.X, r.Y+r.H,
-			ui.MenuItem{Label: "App", Action: func() { a.aiGeneralChat = false; a.aiPaneContext() }},
-			ui.MenuItem{Label: a.tr("通用"), Action: func() { a.aiGeneralChat = true; a.aiPaneContext() }})
-	})
+	mode, modeName := a.chatModeButton()
 	permission, updatePermission := a.chatPermissionButton()
 	images := slices.Clone(a.aiImages)
 	chips := ui.Column().FillWidth().Gap(3)
@@ -677,6 +677,7 @@ func (a *workspace) showChat() {
 			return
 		}
 		provider := p
+		provider.proxyURL = a.cfg.ProxyURL
 		if a.aiEffort != nil {
 			provider.Efforts = map[string]string{p.Model: *a.aiEffort}
 		}
@@ -960,6 +961,7 @@ func (a *workspace) showChat() {
 				a.attachChatFile(showError, func(b bool) {
 					readingAttachment = b
 					add.Busy(b).Disabled(b || a.aiCancel != nil)
+					mode.Disabled(b || a.aiCancel != nil)
 					updateSend()
 				}, &images, refresh)
 			}},
@@ -1029,7 +1031,6 @@ func (a *workspace) showChat() {
 		a.aiReferences = nil
 		a.aiPermission = nil
 		a.aiEffort = nil
-		a.aiGeneralChat = false
 		a.aiTarget = nil
 		a.showChat()
 	})

@@ -287,6 +287,7 @@ func (a *workspace) previewProviders(file string, button *ui.Element) {
 						old := cfg.Providers[idx]
 						p.ID = old.ID
 						p.KeyRef = old.KeyRef
+						p.UseProxy = old.UseProxy
 						for _, m := range old.names() {
 							if !slices.Contains(p.Models, m) {
 								p.Models = append(p.Models, m)

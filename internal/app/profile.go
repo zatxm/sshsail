@@ -31,11 +31,12 @@ type Profile struct {
 	Effects    ds.Effects `json:",omitzero"`
 
 	trialPassword       string
-	Secret              string    `json:",omitempty"`
-	OTPRef              string    `json:",omitempty"`
-	Encoding            string    `json:",omitempty"`
-	ProxyType           string    `json:",omitempty"`
-	ProxyAddress        string    `json:",omitempty"`
+	Secret              string `json:",omitempty"`
+	OTPRef              string `json:",omitempty"`
+	Encoding            string `json:",omitempty"`
+	UseProxy            bool   `json:",omitempty"`
+	syncProxyURL        string
+	preferDirect        bool
 	AlgorithmMode       string    `json:",omitempty"`
 	Algorithms          string    `json:",omitempty"`
 	LoginCommand        string    `json:",omitempty"`
@@ -215,6 +216,7 @@ func (p Profile) command() ([]string, error) {
 }
 
 type Settings struct {
+	ZCode          zCodePrefs          `json:",omitzero"`
 	Logs           logPrefs            `json:",omitzero"`
 	Terminal       terminalDisplay     `json:",omitzero"`
 	BackupScope    backupScope         `json:",omitzero"`
@@ -242,7 +244,8 @@ type Settings struct {
 	Maximized      *bool                  `json:",omitempty"`
 
 	AutoCheckUpdates bool   `json:",omitempty"`
-	UpdateProxy      string `json:",omitempty"`
+	ProxyURL         string `json:",omitempty"`
+	UseUpdateProxy   bool   `json:",omitempty"`
 }
 
 func (s *Settings) rememberHostGroup(group string) {

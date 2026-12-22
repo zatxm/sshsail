@@ -13,23 +13,19 @@ import (
 )
 
 func TestHostProxyInputRoundTrip(t *testing.T) {
-	for _, tc := range []struct{ url, kind, address string }{
-		{"", "", ""},
-		{"socks5://127.0.0.1:3066", "SOCKS5", "127.0.0.1:3066"},
-		{"http://[::1]:8080", "HTTP CONNECT", "[::1]:8080"},
-	} {
-		p := Profile{Protocol: "SSH", Auth: "auto", ProxyType: tc.kind, ProxyAddress: tc.address}
-		f := (&workspace{}).newHostFormOptions(p, nil)
-		if f.proxy.Text() != tc.url {
-			t.Fatalf("proxy field = %q, want %q", f.proxy.Text(), tc.url)
+	for _, address := range []string{"", "socks5://127.0.0.1:3066", "http://[::1]:8080"} {
+		p := Profile{Protocol: "SSH", Auth: "auto", UseProxy: address != ""}
+		f := (&workspace{cfg: Settings{ProxyURL: address}}).newHostFormOptions(p, nil)
+		if f.proxy.Checked() != p.UseProxy {
+			t.Fatal("host proxy switch")
 		}
 		got := Profile{Protocol: "SSH", Auth: "auto"}
-		if err := f.collect(&got); err != nil || got.ProxyType != tc.kind || got.ProxyAddress != tc.address {
-			t.Fatalf("saved proxy = %q %q: %v", got.ProxyType, got.ProxyAddress, err)
+		if err := f.collect(&got); err != nil || got.UseProxy != p.UseProxy {
+			t.Fatalf("proxy switch %t: %v", got.UseProxy, err)
 		}
 	}
 	for _, invalid := range []string{"localhost:8080", "socks5://localhost", "http://localhost:65536", "file:///tmp/example", "http://localhost:8080/path"} {
-		if _, _, err := parseHostProxy(invalid); err == nil {
+		if _, err := httpProxyURL(invalid); err == nil {
 			t.Errorf("accepted invalid proxy %q", invalid)
 		}
 	}

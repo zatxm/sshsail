@@ -10,15 +10,15 @@ import (
 )
 
 type backupScope struct {
-	Omit                                 []string `json:",omitempty"`
-	PrivateKeys, Credentials, Trust, MCP bool     `json:",omitempty"`
+	Omit                                        []string `json:",omitempty"`
+	PrivateKeys, Credentials, Trust, MCP, ZCode bool     `json:",omitempty"`
 	// Old settings opted into API keys separately. Reuse that consent for the combined AI category.
 	AI bool `json:"ProviderKeys,omitempty"`
 }
 
 var backupSections = []struct{ id, title, icon string }{
 	{"hosts", "主机", "hosts"}, {"commands", "指令集", "command-set"}, {"notes", "笔记", "notes"},
-	{"preferences", "设置", "settings"}, {"ai", "AI", "ai"}, {"mcp", "MCP", "mcp"}, {"bookmarks", "SFTP书签", "star"},
+	{"preferences", "设置", "settings"}, {"ai", "AI", "ai"}, {"zcode", "ZCode", "terminal"}, {"mcp", "MCP", "mcp"}, {"bookmarks", "SFTP书签", "star"},
 	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "copy-private"},
 }
 
@@ -29,6 +29,8 @@ func (s backupScope) enabled(id string) bool {
 	switch id {
 	case "ai", "api-keys":
 		return s.AI
+	case "zcode":
+		return s.ZCode
 	case "mcp":
 		return s.MCP
 	case "keys":
@@ -42,6 +44,9 @@ func (s backupScope) enabled(id string) bool {
 }
 func (s *backupScope) set(id string, on bool) {
 	switch id {
+	case "zcode":
+		s.ZCode = on
+		return
 	case "mcp":
 		s.MCP = on
 		return
@@ -71,14 +76,14 @@ func backupCategory(key string) string {
 		return "commands"
 	case "note", "note-image", "note-file", "folder":
 		return "notes"
-	case "device":
+	case "device", "proxy", "sync-route":
 		return "preferences"
 	case "api-key":
 		return "api-keys"
 	case "provider", "ai":
 		return "ai"
-	case "mcp":
-		return "mcp"
+	case "mcp", "zcode":
+		return k
 	case "bookmark":
 		return "bookmarks"
 	case "trust":
@@ -132,7 +137,7 @@ func copyBackupDeviceSettings(records, source portableRecords) error {
 	if source[key] != nil && json.Unmarshal(source[key], &local) != nil {
 		return errors.New("备份包含无效记录")
 	}
-	for _, name := range []string{"StartupWindow", "WindowSizes", "WindowPreset", "Maximized", "GPU", "Display", "AutoCheckUpdates", "UpdateProxy"} {
+	for _, name := range []string{"StartupWindow", "WindowSizes", "WindowPreset", "Maximized", "GPU", "Display", "AutoCheckUpdates"} {
 		if value, ok := local[name]; ok {
 			fields[name] = value
 		} else {
@@ -165,26 +170,23 @@ func sameBackupRecord(key string, a, b json.RawMessage) bool {
 			if string(fields["AutoCheckUpdates"]) == "false" {
 				delete(fields, "AutoCheckUpdates")
 			}
-			if string(fields["UpdateProxy"]) == `""` {
-				delete(fields, "UpdateProxy")
-			}
-		} else {
-			for _, name := range []string{"Proxy", "CLIPath"} {
-				if string(fields[name]) == `""` {
-					delete(fields, name)
-				}
-			}
+		} else if string(fields["CLIPath"]) == `""` {
+			delete(fields, "CLIPath")
 		}
 	}
 	return maps.EqualFunc(left, right, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
 }
 
-func portableProvider(p aiProvider) aiProvider { p.KeyRef = ""; p.Proxy = ""; p.CLIPath = ""; return p }
+func portableProvider(p aiProvider) aiProvider {
+	p.KeyRef = ""
+	p.proxyURL = ""
+	p.CLIPath = ""
+	return p
+}
 
-// Pointers distinguish an explicitly cleared value from a legacy archive without these fields.
+// Distinguish an explicitly cleared CLI path from an omitted one.
 type backupProvider struct {
 	aiProvider
-	Proxy   *string `json:",omitempty"`
 	CLIPath *string `json:",omitempty"`
 }
 
@@ -211,30 +213,45 @@ func restoreProvider(raw json.RawMessage, id string, previous []aiProvider) (aiP
 	for _, v := range previous {
 		if v.ID == id && v.Endpoint == p.Endpoint && v.Kind == p.Kind {
 			p.KeyRef = v.KeyRef
-			p.Proxy = v.Proxy
 			p.CLIPath = v.CLIPath
 			break
 		}
 	}
-	if stored.Proxy != nil {
-		p.Proxy = *stored.Proxy
-		if p.Proxy != "" {
-			if _, err := p.client(); err != nil {
-				return p, err
-			}
-		}
-	}
 	if stored.CLIPath != nil {
 		value := *stored.CLIPath
-		// Backups can move between Windows and Unix without resolving a path on the source machine.
-		slash := strings.ReplaceAll(value, `\`, "/")
-		windowsDrive := len(slash) >= 3 && slash[1:3] == ":/" && (slash[0] >= 'A' && slash[0] <= 'Z' || slash[0] >= 'a' && slash[0] <= 'z')
-		if value != "" && (strings.ContainsRune(value, 0) || !strings.HasPrefix(slash, "/") && !windowsDrive) {
+		if !validBackupPath(value) {
 			return p, errors.New("请选择可执行文件")
 		}
 		p.CLIPath = value
 	}
 	return p, nil
+}
+
+// Paths may belong to a different operating system. Never stat or run them on import.
+func validBackupPath(value string) bool {
+	slash := strings.ReplaceAll(value, "\\", "/")
+	windowsDrive := len(slash) >= 3 && slash[1:3] == ":/" && (slash[0] >= 'A' && slash[0] <= 'Z' || slash[0] >= 'a' && slash[0] <= 'z')
+	return value == "" || !strings.ContainsAny(value, "\x00\r\n") && (strings.HasPrefix(slash, "/") || windowsDrive)
+}
+
+func (p zCodePrefs) validBackup() bool {
+	if !validBackupPath(p.Directory) || p.Parallel != nil && p.parallel() != *p.Parallel || p.minutes() != p.Minutes || p.Reports < 0 || p.Reports > zCodeMaxCount || p.Sessions < 0 || p.Sessions > zCodeMaxCount {
+		return false
+	}
+	known := func(id string) bool {
+		return slices.ContainsFunc(zCodeCLIs, func(a zCodeAgent) bool { return a.program == id })
+	}
+	for id, path := range p.Paths {
+		if !known(id) || !validBackupPath(path) {
+			return false
+		}
+	}
+	for id, options := range p.Defaults {
+		if !known(id) || (zCodeAgent{program: id, options: options}).validate() != nil {
+			return false
+		}
+	}
+	return true
 }
 
 const backupScopeRecord = "scope/categories"

@@ -253,17 +253,18 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	keyRef := "ai-" + rand.Text()
 	settings := Settings{
 		Language: "zh-TW", Theme: "dark", StartupWindow: "last", GPU: true, Display: "wayland", AutoCheckUpdates: true,
-		UpdateProxy: "socks5://localhost:1081",
-		Terminal:    terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
-		Shortcuts:   map[string]shortcutKey{"new": {Key: "j", Control: true}},
-		AI:          aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: new(15)},
+		ProxyURL: "socks5://localhost:1081", UseUpdateProxy: true,
+		ZCode:     zCodePrefs{Enabled: true, Directory: "/work/project", Parallel: new(0), Minutes: 33, Reports: 5, Sessions: 23, Paths: map[string]string{"pi": "C:/Tools/pi.exe"}, Defaults: map[string]zCodeOptions{"codex": {Model: "some model", Effort: "high", Permission: zAuto, UseProxy: true}}},
+		Terminal:  terminalDisplay{Palette: "sshsail", CursorShape: "bar", Completion: true, LineSpacing: 14},
+		Shortcuts: map[string]shortcutKey{"new": {Key: "j", Control: true}},
+		AI:        aiPrefs{DefaultProvider: providerID, ContextLines: 120, MaxSteps: new(15)},
 		Providers: []aiProvider{
-			{ID: providerID, Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Model: "chat", Models: []string{"chat", "fast"}, KeyRef: keyRef, Proxy: "socks5://localhost:3066"},
+			{ID: providerID, Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Model: "chat", Models: []string{"chat", "fast"}, KeyRef: keyRef, UseProxy: true},
 			{ID: cliID, Kind: "Codex CLI", Name: "CLI", Model: "default", CLIPath: `C:\Tools\codex.exe`},
 		},
 		MCP: mcpPrefs{Enabled: true, Port: 21890, Client: "codex", Transport: "http", Access: "ask", Ask: true,
 			Terminal: true, Notes: true, Standalone: true, RemoteJobs: true, Reports: true, Hosts: []string{"lab"}, Roots: []string{"/shared"}},
-		Hosts:         []Profile{{Name: "lab", Protocol: "SSH", Address: "localhost", Port: 22, Group: "Lab"}},
+		Hosts:         []Profile{{Name: "lab", UseProxy: true, Protocol: "SSH", Auth: "auto", Address: "localhost", Port: 22, Group: "Lab"}},
 		HostGroups:    []string{"Lab", "Empty"},
 		Snippets:      []snippet{{Name: "Example", Command: "pwd", Group: "Examples"}},
 		SnippetGroups: []string{"Examples"},
@@ -302,6 +303,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	}
 	scope := backupScope{}
 	scope.set("ai", true)
+	scope.set("zcode", true)
 	scope.set("mcp", true)
 	scope.set("trust", true)
 	local, err := loadPortable(true, scope)
@@ -320,20 +322,21 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	}
 	localPrefs, _, err := restorePortable(scope.part(archive, true), Settings{}, noteLibrary{})
 	if err != nil || localPrefs.Display != settings.Display || !localPrefs.GPU || !localPrefs.AutoCheckUpdates ||
-		localPrefs.StartupWindow != settings.StartupWindow || localPrefs.UpdateProxy != settings.UpdateProxy {
+		localPrefs.StartupWindow != settings.StartupWindow || localPrefs.ProxyURL != settings.ProxyURL {
 		t.Fatal("local backup did not preserve device settings", err)
 	}
-	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences", sshTrustBackupKey} {
+	for _, k := range []string{"host/lab", "host-group/Empty", "command/Example", "command-group/Examples", "device/preferences", "ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences", "zcode/preferences", sshTrustBackupKey} {
 		if archive[k] == nil {
 			t.Fatalf("missing backup record %s", k)
 		}
 	}
 	scope.set("ai", false)
+	scope.set("zcode", false)
 	scope.set("mcp", false)
 	scope.set("commands", false)
 	scope.set("trust", false)
 	skipped := scope.part(local, true)
-	for _, k := range []string{"ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences", sshTrustBackupKey} {
+	for _, k := range []string{"ai/preferences", "provider/" + providerID, "api-key/" + providerID, "mcp/preferences", "zcode/preferences", sshTrustBackupKey} {
 		if skipped[k] != nil {
 			t.Fatalf("disabled backup section included %s", k)
 		}
@@ -346,6 +349,7 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		}
 	}
 	scope.set("ai", true)
+	scope.set("zcode", true)
 	scope.set("mcp", true)
 	scope.set("commands", true)
 	scope.set("trust", true)
@@ -363,8 +367,8 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	cloud, err := unsealBackup(uploaded, password)
-	if err != nil || !bytes.Equal(cloud["api-key/"+providerID], archive["api-key/"+providerID]) || !bytes.Equal(cloud["mcp/preferences"], archive["mcp/preferences"]) {
-		t.Fatal("cloud sync omitted the AI key or MCP preferences", err)
+	if err != nil || !bytes.Equal(cloud["api-key/"+providerID], archive["api-key/"+providerID]) || !bytes.Equal(cloud["mcp/preferences"], archive["mcp/preferences"]) || !bytes.Equal(cloud["zcode/preferences"], archive["zcode/preferences"]) || !bytes.Equal(cloud["proxy/preferences"], archive["proxy/preferences"]) {
+		t.Fatal("cloud sync omitted AI, ZCode, proxy or MCP preferences", err)
 	}
 	legacy := maps.Clone(archive)
 	legacy["trust/ssh"], _ = json.Marshal(knownhosts.Line([]string{"old.example:22"}, hostKey) + "\n")
@@ -412,13 +416,13 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 	if err != nil || secret != "fixture-api-key" || restored.Providers[0].KeyRef == keyRef {
 		t.Fatal("failed to restore the protected provider key", err)
 	}
-	if restored.Providers[0].Proxy != settings.Providers[0].Proxy || restored.Providers[1].CLIPath != settings.Providers[1].CLIPath ||
+	if !reflect.DeepEqual(restored.ZCode, settings.ZCode) || !restored.UseUpdateProxy || len(restored.Hosts) == 0 || !restored.Hosts[0].UseProxy || restored.Providers[0].UseProxy != settings.Providers[0].UseProxy || restored.Providers[1].CLIPath != settings.Providers[1].CLIPath ||
 		!reflect.DeepEqual(restored.AI, settings.AI) || !reflect.DeepEqual(restored.MCP, settings.MCP) {
-		t.Fatal("AI or MCP settings changed during restoration")
+		t.Fatal("AI, ZCode, proxy or MCP settings changed during restoration")
 	}
 	if restored.Terminal != settings.Terminal || !reflect.DeepEqual(restored.Shortcuts, settings.Shortcuts) ||
 		restored.Theme != settings.Theme || restored.Display != "" || restored.GPU || restored.AutoCheckUpdates ||
-		restored.StartupWindow != "" || restored.UpdateProxy != "" {
+		restored.StartupWindow != "" || restored.ProxyURL != settings.ProxyURL {
 		t.Fatal("General, Terminal or Keybindings were not restored")
 	}
 	if !validMCPToken(runningDataDir, receiverToken) || validMCPToken(runningDataDir, sourceToken) {
@@ -429,9 +433,15 @@ func TestUnifiedBackupSectionsExportSyncAndRestore(t *testing.T) {
 func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
 	const password = "example archive password"
 	const proxy = "socks5://localhost:1081"
+	scope := backupScope{ZCode: true}
+	service := syncPrefs{Kind: "WebDAV", URL: "https://example.invalid/example", ID: "here"}
+	receiver := Settings{SyncServices: []syncPrefs{service}}
+	remoteService := service
+	remoteService.ID, remoteService.Connection = "there", syncProxy
+	cloudOnly := syncPrefs{Kind: "WebDAV", URL: "https://example.invalid/other", ID: "other", Connection: syncDirectFirst}
 	base := portable(Settings{Theme: "light", StartupWindow: "last"}, noteLibrary{}, true)
-	local := portable(Settings{Theme: "light", GPU: true, Display: "wayland", StartupWindow: "default", AutoCheckUpdates: true, UpdateProxy: proxy}, noteLibrary{}, true)
-	remote := portable(Settings{Theme: "dark", Display: "x11", StartupWindow: "maximized", UpdateProxy: "http://localhost:9081"}, noteLibrary{}, true)
+	local := portable(Settings{Theme: "light", GPU: true, Display: "wayland", StartupWindow: "default", AutoCheckUpdates: true, SyncServices: receiver.SyncServices}, noteLibrary{}, true)
+	remote := portable(Settings{Theme: "dark", Display: "x11", StartupWindow: "maximized", ProxyURL: proxy, SyncServices: []syncPrefs{remoteService, cloudOnly}, ZCode: zCodePrefs{Enabled: true, Reports: 7}}, noteLibrary{}, true)
 	remote["host-group/remote"] = json.RawMessage(`"remote"`)
 	archive, err := backup.Seal(remote, password)
 	if err != nil {
@@ -457,24 +467,30 @@ func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
 	if err := os.WriteFile(syncBasePath(dir, target), encoded, 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, baseline, err := syncBackup(t.Context(), target, "", password, dir, local, nil, backupScope{})
+	result, baseline, err := syncBackup(t.Context(), target, "", password, dir, local, nil, scope)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefs, _, err := restorePortable(result, Settings{}, noteLibrary{})
+	prefs, _, err := restorePortable(result, receiver, noteLibrary{})
 	if err != nil || prefs.Theme != "dark" || !prefs.GPU || prefs.Display != "wayland" || prefs.StartupWindow != "default" ||
-		!prefs.AutoCheckUpdates || prefs.UpdateProxy != proxy || !slices.Contains(prefs.HostGroups, "remote") {
+		!prefs.AutoCheckUpdates || prefs.ProxyURL != proxy || !slices.Contains(prefs.HostGroups, "remote") {
 		t.Fatalf("sync did not preserve local and merge shared settings: %+v (%v)", prefs, err)
+	}
+	if !prefs.ZCode.Enabled || prefs.ZCode.Reports != 7 || len(prefs.SyncServices) != 1 || prefs.syncService(service.ID).Connection != syncProxy || prefs.syncService(service.ID).proxyURL != proxy {
+		t.Fatal("sync lost ZCode settings or the connection mode for the matching service")
 	}
 	cloud, err := unsealBackup(archive, password)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cloud["sync-route/"+cloudOnly.routeKey()] == nil {
+		t.Fatal("sync erased the route of an unrelated service")
+	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(cloud["device/preferences"], &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"GPU", "Display", "StartupWindow", "Maximized", "AutoCheckUpdates", "UpdateProxy"} {
+	for _, name := range []string{"GPU", "Display", "StartupWindow", "Maximized", "AutoCheckUpdates", "ProxyURL"} {
 		if _, ok := fields[name]; ok {
 			t.Fatalf("cloud backup included the local %s setting", name)
 		}
@@ -482,25 +498,25 @@ func TestCloudSyncKeepsDeviceSettings(t *testing.T) {
 	if err := os.WriteFile(syncBasePath(dir, target), baseline, 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = syncBackup(t.Context(), target, "", password, dir, portable(prefs, noteLibrary{}, true), nil, backupScope{})
+	_, _, err = syncBackup(t.Context(), target, "", password, dir, portable(prefs, noteLibrary{}, true), nil, scope)
 	if err != nil || puts != 1 {
 		t.Fatalf("unchanged shared settings were uploaded again: writes=%d, error=%v", puts, err)
 	}
 	if err := copyBackupDeviceSettings(remote, local); err != nil {
 		t.Fatal(err)
 	}
-	selected, _, _, err := restoreSelection(backupScope{}, remote, local)
+	selected, _, _, err := restoreSelection(scope, remote, local)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored, _, err := restorePortable(selected, Settings{}, noteLibrary{})
+	restored, _, err := restorePortable(selected, receiver, noteLibrary{})
 	if err != nil || !reflect.DeepEqual(restored, prefs) {
 		t.Fatal("cloud restore did not honor the receiver's own device settings", err)
 	}
 }
 
 func TestLegacyBackupSelectionPreservesLocalUnrecordedSettings(t *testing.T) {
-	provider := aiProvider{ID: rand.Text(), Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", Proxy: "http://localhost:3066", KeyRef: "ai-" + rand.Text()}
+	provider := aiProvider{ID: rand.Text(), Kind: "OpenAI", Name: "Demo", Endpoint: "https://example.invalid/v1", UseProxy: true, KeyRef: "ai-" + rand.Text()}
 	apiKey := "api-key/" + provider.ID
 	local := Settings{AutoCheckUpdates: true, MCP: mcpPrefs{Enabled: true, Port: 31980}, Providers: []aiProvider{provider}}
 	records := portable(local, noteLibrary{}, true)
@@ -516,7 +532,7 @@ func TestLegacyBackupSelectionPreservesLocalUnrecordedSettings(t *testing.T) {
 		t.Fatal("legacy restore did not preserve categories absent from the archive", err)
 	}
 	got, _, err := restorePortable(chosen, local, noteLibrary{})
-	if err != nil || len(got.Providers) != 1 || got.Providers[0].KeyRef != provider.KeyRef || got.Providers[0].Proxy != provider.Proxy ||
+	if err != nil || len(got.Providers) != 1 || got.Providers[0].KeyRef != provider.KeyRef || got.Providers[0].UseProxy != provider.UseProxy ||
 		!got.AutoCheckUpdates || got.Theme != "dark" || !reflect.DeepEqual(got.MCP, local.MCP) {
 		t.Fatal("legacy restore overwrote settings missing from the archive", err)
 	}
@@ -534,7 +550,7 @@ func TestCloudMergeIgnoresAddedDefaultFieldsInLegacyBackup(t *testing.T) {
 	}
 	local := portableRecords{
 		"device/preferences": json.RawMessage(`{"Theme":"light","AutoCheckUpdates":false}`),
-		"provider/example":   json.RawMessage(`{"Model":"old","Proxy":"","CLIPath":""}`),
+		"provider/example":   json.RawMessage(`{"Model":"old","CLIPath":""}`),
 	}
 	remote := portableRecords{
 		"device/preferences": json.RawMessage(`{"Theme":"dark"}`),

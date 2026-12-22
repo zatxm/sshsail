@@ -23,6 +23,7 @@ func TestSyncServiceDialog(t *testing.T) {
 	keyring.MockInit()
 	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
 	a.build()
+	a.cfg.ProxyURL = "socks5://127.0.0.1:3066"
 	a.backupPage()
 	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: minWindowHeight, Scale: 1}}
 	v := a.doc.Mount(h)
@@ -57,22 +58,20 @@ func TestSyncServiceDialog(t *testing.T) {
 	if h.node("上一步").ID != 0 || h.node("下一步").ID != 0 || h.node("保存").Bounds.Max.Y > h.Height {
 		t.Fatal("S3 should be a single form with visible save action")
 	}
-	action("代理地址（可选）", "setValue", "socks5://127.0.0.1:3066")
-	proxyField, mode := h.node("代理地址（可选）").Bounds, h.node("连接方式")
-	if mode.Value != "代理" || mode.Bounds.Min.X <= proxyField.Max.X || mode.Bounds.Min.Y != proxyField.Min.Y {
-		t.Fatalf("proxy selector default or alignment: %v, %+v", proxyField, mode)
+	if h.node("代理地址（可选）").ID != 0 || h.node("连接方式").Value != "直连" {
+		t.Fatal("unexpected connection settings")
 	}
-	action("连接方式", "select", "1")
+	action("连接方式", "select", "2")
 	action("访问密钥ID", "setValue", "example-id")
 	action("访问密钥", "setValue", "example-access-secret")
 	action("备份密码", "setValue", "example-backup-password")
 	action("保存", "press", "")
-	if a.cfg.activeSync().Kind != "S3" || !a.cfg.activeSync().PreferDirect || a.cfg.activeSync().Proxy != "socks5://127.0.0.1:3066" || a.cfg.activeSync().URL != "https://storage.example/mybucket/sshsail/backup.ssbak" || a.cfg.activeSync().User != "example-id" || a.cfg.activeSync().PassRef == "" || a.cfg.activeSync().KeyRef == "" {
+	if a.cfg.activeSync().Kind != "S3" || a.cfg.activeSync().Connection != syncDirectFirst || a.cfg.activeSync().proxyURL != "socks5://127.0.0.1:3066" || a.cfg.activeSync().URL != "https://storage.example/mybucket/sshsail/backup.ssbak" || a.cfg.activeSync().User != "example-id" || a.cfg.activeSync().PassRef == "" || a.cfg.activeSync().KeyRef == "" {
 		t.Fatal("incomplete single-page S3 settings", a.cfg.activeSync())
 	}
 	a.syncForm(a.cfg.activeSync())
 	frame()
-	if h.node("连接方式").Value != "优先直连" {
+	if h.node("连接方式").Value != "优化直连" {
 		t.Fatal("editing sync service lost the saved connection mode")
 	}
 	action("同步服务", "select", "2")
@@ -280,6 +279,7 @@ func TestRepositoryAndCloudSyncForms(t *testing.T) {
 	keyring.MockInit()
 	a := &workspace{w: &fego.Window{}, ctx: context.Background()}
 	a.build()
+	a.cfg.ProxyURL = "socks5://127.0.0.1:3066"
 	a.backupPage()
 	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1050, Height: 900, Scale: 1}}
 	v := a.doc.Mount(h)
@@ -298,7 +298,7 @@ func TestRepositoryAndCloudSyncForms(t *testing.T) {
 		a.syncForm(a.cfg.activeSync())
 		paint()
 		act("同步服务", "select", fmt.Sprint(slices.Index(syncKinds, kind)))
-		if h.node("代理地址（可选）").ID == 0 || h.node("备份密码").ID == 0 {
+		if h.node("连接方式").ID == 0 || h.node("备份密码").ID == 0 {
 			t.Fatal("common fields", kind)
 		}
 		if kind == googleDrive || kind == oneDrive || kind == baiduDrive {
@@ -347,11 +347,11 @@ func TestRepositoryAndCloudSyncForms(t *testing.T) {
 		act("仓库", "setValue", "group/backup")
 		act("访问令牌", "setValue", "token-example")
 		act("备份密码", "setValue", "pass-example")
-		act("代理地址（可选）", "setValue", "socks5://127.0.0.1:3066")
+		act("连接方式", "select", "1")
 		act("保存", "press", "")
 		a.enableSyncService(a.cfg.SyncServices[len(a.cfg.SyncServices)-1])
 		s, err := loadSettings()
-		if err != nil || s.activeSync().Kind != kind || s.activeSync().URL != "group/backup" || s.activeSync().File != defaultRemoteFile || s.activeSync().KeyRef == "" || s.activeSync().PassRef == "" || s.activeSync().Proxy != "socks5://127.0.0.1:3066" {
+		if err != nil || s.activeSync().Kind != kind || s.activeSync().URL != "group/backup" || s.activeSync().File != defaultRemoteFile || s.activeSync().KeyRef == "" || s.activeSync().PassRef == "" || s.activeSync().proxyURL != "socks5://127.0.0.1:3066" {
 			t.Fatalf("repository config %s: %v", kind, err)
 		}
 		a.syncForm(a.cfg.activeSync())
@@ -409,7 +409,7 @@ func TestFileServerSyncForms(t *testing.T) {
 		paint()
 		act("同步服务", "select", fmt.Sprint(slices.Index(syncKinds, tc.kind)))
 		if h.node("文件目录").Value != defaultDriveDirectory || h.node("文件名").Value != defaultDriveFile ||
-			h.node("端口").Value != tc.port || h.node("高级设置").ID != 0 || h.node("代理地址（可选）").ID != 0 {
+			h.node("端口").Value != tc.port || h.node("高级设置").ID != 0 || h.node("连接方式").Value != "直连" || h.node("代理地址（可选）").ID != 0 {
 			t.Fatalf("unexpected defaults for %s", tc.kind)
 		}
 		act("选择主机", "select", tc.selection)

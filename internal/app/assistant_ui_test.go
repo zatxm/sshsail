@@ -200,7 +200,7 @@ func TestAssistantHistoryPaging(t *testing.T) {
 			id := fmt.Sprintf("chat-%02d", i)
 			chats = append(chats, savedChat{ID: id, Title: id, Updated: time.Unix(int64(i), 0)})
 		}
-		return chats, nil
+		return append(chats, savedChat{ID: "gen", Title: "general-only", GeneralChat: true}, savedChat{ID: "cli", Title: "cli-only", ZCode: &zCodeSelection{}}), nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -222,17 +222,29 @@ func TestAssistantHistoryPaging(t *testing.T) {
 	if h.node("chat-00").ID == 0 || h.node("chat-12").ID != 0 {
 		t.Fatal("last page of history")
 	}
+	for _, label := range []string{"ZCode", "通用", "App"} {
+		mode := h.node(label)
+		if mode.ID == 0 {
+			t.Fatal("missing history tab", label)
+		}
+		b := mode.Bounds
+		h.Click(float32(b.Min.X+b.Dx()/2), float32(b.Min.Y+b.Dy()/2))
+		paint()
+		if (h.node("chat-12").ID != 0) != (label == "App") || (h.node("general-only").ID != 0) != (label == "通用") || (h.node("cli-only").ID != 0) != (label == "ZCode") {
+			t.Fatal("wrong history group", label)
+		}
+	}
 
 }
 
 func TestEditProviderRestoresProfile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	keyring.MockInit()
-	p := aiProvider{ID: "fixture", Name: "Office", Kind: "OpenAI", Endpoint: "https://api.openai.com/v1", Format: "Responses", AuthHeader: "x-api-key", Model: "saved-model", ModelsURL: "https://api.openai.com/v1/models", Proxy: "socks5://localhost:1090", KeyRef: "saved-reference"}
+	p := aiProvider{ID: "fixture", Name: "Office", Kind: "OpenAI", Endpoint: "https://api.openai.com/v1", Format: "Responses", AuthHeader: "x-api-key", Model: "saved-model", ModelsURL: "https://api.openai.com/v1/models", UseProxy: true, KeyRef: "saved-reference"}
 	if err := keyring.Set(credentialsService, p.KeyRef, "fixture-key"); err != nil {
 		t.Fatal(err)
 	}
-	a := &workspace{w: &fego.Window{}, cfg: Settings{Providers: []aiProvider{p}}}
+	a := &workspace{w: &fego.Window{}, cfg: Settings{ProxyURL: "socks5://localhost:1090", Providers: []aiProvider{p}}}
 	a.build()
 	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1020, Height: 840, Scale: 1}}
 	v := a.doc.Mount(h)
@@ -270,7 +282,7 @@ func TestEditProviderRestoresProfile(t *testing.T) {
 		t.Fatal("provider save failed", err)
 	}
 	stored := got.Providers[0]
-	if stored.KeyRef != p.KeyRef || stored.Model != p.Model || stored.Proxy != p.Proxy || stored.ModelsURL != p.ModelsURL || stored.AuthHeader != "Bearer" || stored.Preset != "OpenAI" {
+	if stored.KeyRef != p.KeyRef || stored.Model != p.Model || stored.UseProxy != p.UseProxy || stored.ModelsURL != p.ModelsURL || stored.AuthHeader != "Bearer" || stored.Preset != "OpenAI" {
 		t.Fatal("unchanged preset fields or credential reference were lost")
 	}
 	a.modelForm(0)
@@ -747,11 +759,13 @@ func TestChatModesReferencesAndOptions(t *testing.T) {
 	if a.chatPermission() != allowAll || a.aiPopup != nil || a.cfg.AI.permission() != askEveryTime {
 		t.Fatal("per-chat override")
 	}
+	act("问题", "setValue", "App draft")
+	a.chatID = "app-id"
 	act("对话模式", "press", "")
 	v.Event(fego.Event{Kind: fego.KeyDown, Key: "ArrowDown"})
 	v.Event(fego.Event{Kind: fego.KeyDown, Key: "Enter"})
 	frame()
-	if !a.aiGeneralChat || h.node("本次对话权限").ID != 0 || h.node("选择连接").ID != 0 {
+	if a.chatID != "" || a.aiDraft != "" || h.node("问题").Value != "" || !a.aiGeneralChat || h.node("本次对话权限").ID != 0 || h.node("选择连接").ID != 0 {
 		t.Fatal("app tools in general mode")
 	}
 	act("选择模型", "press", "")
@@ -782,8 +796,13 @@ func TestChatModesReferencesAndOptions(t *testing.T) {
 		t.Fatal("hidden context or redaction")
 	}
 	act("新对话", "press", "")
-	if a.aiGeneralChat || a.aiReferences != nil || a.aiPermission != nil || a.aiEffort != nil || a.aiDraft != "" {
+	if !a.aiGeneralChat || a.aiReferences != nil || a.aiPermission != nil || a.aiEffort != nil || a.aiDraft != "" {
 		t.Fatal("draft settings leaked")
+	}
+	act("对话模式", "press", "")
+	act("App", "press", "")
+	if a.chatID != "app-id" || a.aiGeneralChat || h.node("问题").Value != "App draft" || a.chatPermission() != allowAll {
+		t.Fatal("new General conversation lost the App draft or permissions")
 	}
 }
 
@@ -837,5 +856,51 @@ func TestChatComposerNarrowPane(t *testing.T) {
 	frame()
 	if a.aiProviderID != "two" || a.aiModel != "second" || h.node("问题").Value != "保留草稿" || len(a.aiReferences) != 1 || a.aiPopup != nil {
 		t.Fatal("provider selection lost draft or did not update model")
+	}
+}
+
+func TestChatModeHistoryIsolation(t *testing.T) {
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	defer func() { runningDataDir = old }()
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	a.aiProviderID, a.aiModel = "first", "example"
+	a.aiChat = []chatTurn{{Role: "user", Content: "ZCode · misleading title"}}
+	a.aiDraft = "app draft"
+	a.aiImages = []chatImage{{Name: "app.png"}}
+	a.aiReferences = []chatReference{{label: "app"}}
+	a.aiRetry = &chatRetry{}
+	a.persistConversation(nil)
+	appID := a.chatID
+	a.switchModelChat(true)
+	if a.aiDraft != "" || a.chatID != "" || a.aiRetry != nil || a.aiChat != nil || a.aiImages != nil || a.aiReferences != nil {
+		t.Fatal("General inherited App history")
+	}
+	a.aiChat = []chatTurn{{Role: "user", Content: "general"}}
+	a.aiDraft = "general draft"
+	a.persistConversation(nil)
+	generalID := a.chatID
+	a.switchModelChat(false)
+	if a.chatID != appID || generalID == appID || a.aiRetry == nil || a.aiDraft != "app draft" || len(a.aiChat) != 1 || len(a.aiReferences) != 1 || len(a.aiImages) != 1 {
+		t.Fatal("App conversation was not restored")
+	}
+	a.aiChat = append(a.aiChat, chatTurn{Role: "assistant", Content: "reply"})
+	a.persistConversation(nil)
+	a.writeConversation(savedChat{ID: "z", Title: "renamed", GeneralChat: true, ZCode: &zCodeSelection{}}, nil)
+	<-a.chatWriteDone
+	groups, err := chatSummaries(t.Context(), chatFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for mode, id := range []string{appID, generalID, "z"} {
+		if len(groups[mode]) != 1 || groups[mode][0].ID != id {
+			t.Fatal("history leaked across modes", groups)
+		}
+		if _, err := readModeChat(t.Context(), chatFile(), id, chatMode(mode)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readModeChat(t.Context(), chatFile(), id, chatMode((mode+1)%3)); err == nil {
+			t.Fatal("opened a stale entry from another mode")
+		}
 	}
 }

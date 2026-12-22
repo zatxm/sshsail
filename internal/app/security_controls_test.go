@@ -318,7 +318,7 @@ func TestHostRouteFieldsUseSeparateRows(t *testing.T) {
 	view := ui.NewTester(ui.Column(f.general, f.route).Width(600), 640, 280)
 	defer view.Close()
 	proxy, jump := f.proxy.Bounds(), f.jump.Bounds()
-	if jump.Y <= proxy.Y+proxy.H || jump.H != proxy.H || jump.X != proxy.X || jump.W != proxy.W {
+	if jump.Y <= proxy.Y+proxy.H || proxy.H <= 0 || jump.X != proxy.X || jump.W != proxy.W {
 		t.Fatalf("route settings should use separate full-width rows: %v, %v", proxy, jump)
 	}
 }

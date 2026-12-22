@@ -90,6 +90,9 @@ type workspace struct {
 	completionIndexStarted                         bool
 	completionToggleHeld                           string
 	aiPaneOpen, aiPaneDrag                         bool
+	aiResizing, aiResizeCursor                     bool
+	preferredAIWidth, aiResizeOffset               float32
+	aiTables                                       []*chatTable
 	aiPanePage                                     string
 	aiQuestions                                    []chatBubble
 	aiPaneContext                                  func()
@@ -97,7 +100,11 @@ type workspace struct {
 	aiChatSource                                   string
 	aiDraft                                        string
 	aiImages                                       []chatImage
+	zCodeMode                                      bool
+	zCode                                          zCodeSession
+	zCodex                                         *zCodexChoice
 	aiGeneralChat                                  bool
+	otherChat                                      modelChatState
 	aiTarget                                       *tab
 	aiReferences                                   []chatReference
 	aiPermission                                   *int
@@ -407,7 +414,7 @@ func (a *workspace) Event(e fego.Event) {
 	if a.monitorPointer(e) || !a.doc.OverlayOpen() && a.scriptPointer(e) {
 		return
 	}
-	if a.handleNoteResize(e) || a.handlePanelResize(e) {
+	if a.handleAssistantResize(e) || a.handleNoteResize(e) || a.handlePanelResize(e) {
 		return
 	}
 	if a.doc.OverlayOpen() {
@@ -915,6 +922,9 @@ func (a *workspace) removeTab(t *tab) {
 		a.cancelTabDrag()
 	}
 	a.tabs = slices.Delete(a.tabs, i, i+1)
+	if a.otherChat.target == t {
+		a.otherChat.target = nil
+	}
 	if a.aiTarget == t {
 		a.aiTarget = nil
 		if a.aiPaneContext != nil {
@@ -1002,7 +1012,7 @@ func (a *workspace) layoutTerminal() {
 	}
 	if a.active != nil && a.active.term != nil && a.page == "" {
 		t := a.active.term
-		if a.stopSlide == nil && !a.panelDragging && !a.noteResizing {
+		if a.stopSlide == nil && !a.panelDragging && !a.noteResizing && !a.aiResizing {
 			t.layout(scale)
 		}
 	}

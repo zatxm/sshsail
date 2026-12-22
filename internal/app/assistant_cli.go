@@ -69,7 +69,10 @@ func (p aiProvider) cliBase() (cliLaunch, error) {
 	}
 	c.Args = []string{bin}
 	c.Dir = dir
-	c.Env = os.Environ()
+	c.Env, e = cliProxyEnv(os.Environ(), p.UseProxy, p.proxyURL)
+	if e != nil {
+		return c, e
+	}
 	// Each login belongs to one provider on this device.
 	set := func(k, v string) {
 		c.Env = append(slices.DeleteFunc(c.Env, func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), k+"=") }), k+"="+v)

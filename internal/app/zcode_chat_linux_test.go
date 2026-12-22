@@ -1,0 +1,236 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zatxm/fego/v26"
+	"github.com/zatxm/fego/v26/ui"
+)
+
+// Exercise the actual chat and dialog handlers, not just task.run. With the
+// desktop event loop enabled, also deliver CLI replies and run a second turn.
+func TestZCodeRunInChat(t *testing.T) {
+	desktop := os.Getenv("SSHSAIL_TEST_DESKTOP") == "1"
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	defer func() { runningDataDir = old }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	loop := fego.NewAppWithOptions(fego.AppOptions{KeepAlive: true})
+	a := &workspace{ctx: ctx, app: loop, w: &fego.Window{}}
+	a.cfg.AI.KeepHistory = new(desktop)
+	a.cfg.ZCode = zCodePrefs{Enabled: true, Directory: t.TempDir(), Paths: map[string]string{
+		"codex": zWireFixture(t, t.TempDir(), "codex", `cat >latest
+if grep -q "resume interrupted work" latest; then
+ echo RESUMED
+elif grep -q "^pause here$" latest; then
+ sleep 12
+elif ! grep -q "follow-up" latest; then
+ while [ ! -e release ];do sleep .05; done
+ echo "first answer"
+else
+ echo COMPLETED
+fi`),
+	}}
+	a.zCode.Programs = []string{"codex"}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 990, Height: 740, Scale: 1}}
+	view := a.doc.Mount(h)
+	defer view.Close()
+	frame := func() {
+		for range 3 {
+			view.Event(fego.Event{Kind: fego.Paint})
+			a.layoutAssistant()
+		}
+	}
+	act := func(label, action, text string) {
+		t.Helper()
+		node := h.node(label)
+		if node.ID == 0 || node.Disabled {
+			t.Fatalf("missing or disabled %s", label)
+		}
+		if action == "press" {
+			b := node.Bounds
+			h.Click(float32(b.Min.X+b.Dx()/2), float32(b.Min.Y+b.Dy()/2))
+		} else {
+			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: node.ID, Action: action, Text: text})
+		}
+		frame()
+	}
+	run := func(ask bool) {
+		t.Helper()
+		a.cfg.ZCode.SkipConfirmation = !ask
+		frame()
+		act("问题", "setValue", "run this")
+		act("发送", "press", "")
+		if ask {
+			if a.aiCancel != nil {
+				t.Fatal("started before confirmation")
+			}
+			act("运行", "press", "")
+		}
+		if a.aiCancel == nil || a.currentDialog() != nil || h.node("停止").ID == 0 || a.zCode.draft != "" {
+			t.Fatal("did not enter running state")
+		}
+	}
+	if !desktop {
+		// No native callback pump. Cancel before dispatch so no child is started.
+		cancel()
+		run(true)
+		return
+	}
+	turns := 0
+	added := false
+	stopped := false
+	var tick func()
+	tick = func() {
+		if ctx.Err() != nil {
+			t.Errorf("timed out on turn %d", turns)
+			loop.Quit()
+			return
+		}
+		frame()
+		if a.aiCancel != nil && turns == 1 && !added && h.node("live update").ID != 0 {
+			act("追加任务", "press", "")
+			if h.node("请先在输入框填写要追加的任务").ID == 0 {
+				t.Error("no empty follow-up feedback")
+			}
+			act("问题", "setValue", "follow-up")
+			act("追加任务", "press", "")
+			if a.zCode.draft != "" || !strings.Contains(a.zCode.turns[0].Content, "follow-up") || h.node("已排队").ID == 0 {
+				t.Error("follow-up missing from queue")
+			}
+			added = true
+			if err := os.WriteFile(filepath.Join(a.cfg.ZCode.Directory, "release"), nil, 0600); err != nil {
+				t.Error(err)
+				loop.Quit()
+				return
+			}
+		}
+		if a.aiCancel != nil && turns == 3 && !stopped && h.node("live update").ID != 0 {
+			<-a.chatWriteDone
+			records, err := readChats(chatFile())
+			if err != nil || len(records) != 1 || len(records[0].Turns) != 6 || records[0].Turns[5].ZCodeRun == nil || records[0].Turns[5].ZCodeRun.Session != "thread" {
+				t.Error("missing live checkpoint", err)
+			}
+			act("停止", "press", "")
+			stopped = true
+		}
+		if a.aiCancel == nil {
+			if turns > 0 {
+				<-a.chatWriteDone
+			}
+			if turns == 4 {
+				if len(a.aiQuestions) != 4 || a.aiQuestions[2].turn.Content != "pause here" || a.aiQuestions[3].turn.Content != "继续" || h.node("继续").ID == 0 {
+					t.Error("previous messages disappeared after resuming")
+				}
+				if len(a.zCode.turns) != 8 || a.zCode.turns[7].Content != "RESUMED" {
+					t.Error("continue did not resume the interrupted task")
+				}
+				loop.Quit()
+				return
+			}
+			if turns == 3 {
+				records, err := readChats(chatFile())
+				if err != nil || len(records) != 1 || !records[0].Turns[5].Interrupted || records[0].Turns[5].Content != "live update" {
+					t.Error("missing interrupted task", err)
+					loop.Quit()
+					return
+				}
+				a.zCode = zCodeSession{}
+				a.resumeChat(records[0])
+				frame()
+				act("问题", "setValue", "继续")
+				original := a.aiQuestions[2].body
+				act("发送", "press", "")
+				if len(a.aiQuestions) != 4 || a.aiQuestions[2].body != original || h.node("继续").ID == 0 || h.node("pause here").ID == 0 {
+					t.Error("lost history while continuing")
+				}
+				turns++
+			} else if turns > 0 {
+				if len(a.zCode.turns) != 2*turns || a.zCode.turns[2*turns-1].Content != "COMPLETED" || h.node("发送").ID == 0 {
+					t.Error("did not return to idle with a completed turn")
+					loop.Quit()
+					return
+				}
+			}
+			if turns == 2 {
+				if !added || h.node("执行记录").ID == 0 {
+					t.Error("missing activity")
+				}
+				act("执行记录", "press", "")
+				act("问题", "setValue", "pause here")
+				act("发送", "press", "")
+				turns++
+			} else if turns < 2 {
+				run(turns == 0)
+				turns++
+			}
+		}
+		time.AfterFunc(10*time.Millisecond, func() { loop.Post(tick) })
+	}
+	loop.WhenReady(tick)
+	if err := loop.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestZCodeCompactProgress(t *testing.T) {
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	log, update := a.zCodeTimeline(true)
+	jobs := ui.Column().Gap(4).FillWidth()
+	progress := a.zCodeProgress(jobs)
+	j := zCodeJob{zCodeAssignment: zCodeAssignment{Agent: "codex", Session: 1, Task: strings.Repeat("long instructions ", 200), Title: "优化内存占用"}, Round: 1, State: "running"}
+	progress(zCodeEvent{job: j, cancel: func() {}})
+	r := zCodeRecord{Commands: 1, Events: []zCodeActivity{{serial: 1, Agent: "Codex #1", Stage: "正在执行命令", command: "pwd"}}}
+	update(&r)
+	a.doc = ui.View(ui.Column(log, jobs).Padding(10).Fill())
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 286, Height: 650, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() {
+		for range 3 {
+			v.Event(fego.Event{Kind: fego.Paint})
+		}
+	}
+	frame()
+	click := func(label string) {
+		t.Helper()
+		node := h.node(label)
+		if node.ID == 0 {
+			t.Fatal("missing action", label)
+		}
+		b := node.Bounds
+		h.Click(float32(b.Min.X+b.Dx()/2), float32(b.Min.Y+b.Dy()/2))
+		frame()
+	}
+	click("正在执行命令 pwd")
+	if h.node("$ pwd").ID == 0 {
+		t.Fatal("command did not expand")
+	}
+	done := r.Events[0]
+	done.Status = "工具执行完成"
+	done.output = "/test"
+	update(&zCodeRecord{Commands: 2, Events: []zCodeActivity{done, {serial: 2, Stage: "正在执行命令", command: "test"}}})
+	frame()
+	if h.node("/test").ID == 0 || h.node("成功").ID == 0 {
+		t.Fatal("expanded output lost on the next update")
+	}
+	click("已运行 pwd")
+	if h.node("/test").ID != 0 {
+		t.Fatal("command did not collapse")
+	}
+	click("Codex #1")
+	if h.node("查看分工").ID == 0 || h.node(j.Task).ID != 0 || jobs.Bounds().H > 130 {
+		t.Fatal("long assignment spilled into the timeline", jobs.Bounds())
+	}
+}

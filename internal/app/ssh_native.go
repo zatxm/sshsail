@@ -26,13 +26,6 @@ type sshSavedOTP struct{}
 func (p Profile) nativeSSH() bool {
 	return p.authMethod() != "openssh" && !(p.authMethod() == "gssapi" && !sshconn.KerberosAvailable)
 }
-func (p Profile) proxy() *sshconn.Proxy {
-	kind := map[string]sshconn.ProxyKind{"SOCKS5": sshconn.ProxySOCKS5, "HTTP CONNECT": sshconn.ProxyHTTPConnect}[p.ProxyType]
-	if kind == sshconn.ProxyNone {
-		return nil
-	}
-	return &sshconn.Proxy{Kind: kind, Address: p.ProxyAddress}
-}
 
 // Look up OpenSSH aliases without starting a remote session. Direct hosts also
 // work on machines where the optional system client has not been installed.
@@ -156,10 +149,14 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 	if err != nil {
 		return nil, ep, err
 	}
+	proxy, err := p.proxy()
+	if err != nil {
+		return nil, ep, err
+	}
 	notify := make(chan struct{}, 1)
 	cfg := sshconn.Config{Host: ep.Host, Port: ep.Port, User: ep.User, KnownHostsPath: sshTrustPath(dir),
 		InspectHostKey: inspect,
-		DialTimeout:    12 * time.Second, PrimaryShell: interactive, NoProbes: true, InteractiveOnly: p.InteractiveOnly, Proxy: p.proxy(), Authentication: map[sshconn.Endpoint]sshconn.Authentication{}, Algorithms: map[string]sshconn.Algorithms{},
+		DialTimeout:    12 * time.Second, PrimaryShell: interactive, NoProbes: true, InteractiveOnly: p.InteractiveOnly, Proxy: proxy, Authentication: map[sshconn.Endpoint]sshconn.Authentication{}, Algorithms: map[string]sshconn.Algorithms{},
 		Notify: func() {
 			select {
 			case notify <- struct{}{}:
@@ -284,7 +281,7 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 					} else if profile.trialPassword != "" && test && st.Attempt <= 1 && passwordQuestion {
 						answers[i] = profile.trialPassword
 					} else if profile.Secret != "" && st.Attempt <= 1 && passwordQuestion {
-						answers[i], err = credentials.Get("password-"+profile.Secret)
+						answers[i], err = credentials.Get("password-" + profile.Secret)
 					} else {
 						err = keyring.ErrNotFound
 					}

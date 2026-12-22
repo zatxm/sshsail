@@ -16,43 +16,45 @@ import (
 	"github.com/zatxm/sshsail/internal/httpclient"
 )
 
-func httpProxyURL(raw string) (*url.URL, error) {
-	if raw == "" {
-		return nil, nil
+const (
+	syncDirect      = ""
+	syncProxy       = "proxy"
+	syncDirectFirst = "direct-first"
+)
+
+var syncConnections = []string{syncDirect, syncProxy, syncDirectFirst}
+
+func (p syncPrefs) withProxy(address string) syncPrefs {
+	p.proxyURL = ""
+	if p.Connection != syncDirect {
+		p.proxyURL = address
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery || u.Path != "" && u.Path != "/" {
-		return nil, errors.New("请输入有效的代理地址")
-	}
-	switch u.Scheme {
-	case "http", "https", "socks5", "socks5h":
+	return p
+}
+
+func (p syncPrefs) checkConnection() error {
+	switch p.Connection {
+	case syncDirect:
+		return nil
+	case syncProxy, syncDirectFirst:
+		_, err := selectedProxy(p.Connection == syncProxy || p.proxyURL != "", p.proxyURL)
+		return err
 	default:
-		return nil, errors.New("请输入有效的代理地址")
+		return errors.New("请选择有效的连接方式")
 	}
-	if port := u.Port(); port != "" {
-		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 {
-			return nil, errors.New("请输入有效的代理地址")
-		}
-	} else if strings.HasSuffix(u.Host, ":") {
-		return nil, errors.New("请输入有效的代理地址")
-	}
-	return u, nil
 }
 
 func (p syncPrefs) httpClient(timeout time.Duration) (*http.Client, error) {
-	u, err := httpProxyURL(p.Proxy)
+	if err := p.checkConnection(); err != nil {
+		return nil, err
+	}
+	tr, err := proxyTransport(p.Connection != syncDirect && p.proxyURL != "", p.proxyURL)
 	if err != nil {
 		return nil, err
 	}
 	client := httpclient.New(timeout)
-	if u == nil && !p.PreferDirect {
-		return client, nil
-	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.Proxy = http.ProxyURL(u)
 	client.Transport = tr
-	if p.PreferDirect && u != nil {
+	if p.Connection == syncDirectFirst && p.proxyURL != "" {
 		direct := tr.Clone()
 		direct.Proxy = nil
 		direct.DialContext = (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 30 * time.Second}).DialContext

@@ -308,7 +308,7 @@ func TestCloudDriveProxyAndCancellation(t *testing.T) {
 	for _, kind := range []string{googleDrive, oneDrive} {
 		seen := make(chan string, 2)
 		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen <- r.Host; w.WriteHeader(502) }))
-		p := syncPrefs{Kind: kind, User: "unit", File: defaultDriveFile, Proxy: proxy.URL}
+		p := syncPrefs{Kind: kind, User: "unit", File: defaultDriveFile, Connection: syncProxy, proxyURL: proxy.URL}
 		cred, _ := json.Marshal(driveLogin{Token: driveToken{"test", "offline", time.Now().Add(time.Hour)}})
 		if _, e := remoteObject(t.Context(), p, string(cred), "probe", nil, ""); e == nil {
 			t.Fatal("proxy error ignored")

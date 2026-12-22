@@ -119,18 +119,15 @@ func providerURL(p aiProvider, suffix string) (*url.URL, error) {
 	return u, nil
 }
 func (p aiProvider) client() (*http.Client, error) {
-	c := httpclient.New(2 * time.Minute)
-	if p.Proxy != "" {
-		u, e := url.Parse(p.Proxy)
-		if e != nil || u.Host == "" || u.User != nil || !slices.Contains([]string{"http", "https", "socks5", "socks5h"}, u.Scheme) {
-			return nil, errors.New("请输入有效的代理地址")
-		}
-		tr := http.DefaultTransport.(*http.Transport).Clone()
-		tr.Proxy = http.ProxyURL(u)
-		c.Transport = tr
+	tr, err := proxyTransport(p.UseProxy, p.proxyURL)
+	if err != nil {
+		return nil, err
 	}
+	c := httpclient.New(2 * time.Minute)
+	c.Transport = tr
 	return c, nil
 }
+
 func officialOpenAI(u *url.URL) bool {
 	return u != nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), "api.openai.com") && (u.Port() == "" || u.Port() == "443")
 }
@@ -265,6 +262,7 @@ func (a *workspace) modelCatalog(id string) {
 	catalog, stop := context.WithCancel(a.ctx)
 	a.modelCancel = stop
 	p := a.cfg.Providers[i]
+	p.proxyURL = a.cfg.ProxyURL
 	search := ui.TextInput("").Placeholder(a.tr("搜索模型")).Label(a.tr("搜索模型")).Height(38).Grow(1)
 	sortBy := ui.Select(a.trOptions([]string{"名称", "默认优先"}), 1).Label(a.tr("排序")).Size(144, 38)
 	only := ui.Switch(a.tr("只显示已启用"), false)
@@ -278,6 +276,7 @@ func (a *workspace) modelCatalog(id string) {
 			return false
 		}
 		p = a.cfg.Providers[slices.IndexFunc(a.cfg.Providers, func(x aiProvider) bool { return x.ID == id })]
+		p.proxyURL = a.cfg.ProxyURL
 		models = p.names()
 		render()
 		return true
@@ -628,6 +627,8 @@ func (a *workspace) aiBehavior() *ui.Element {
 				return
 			}
 			a.aiChat = nil
+			a.otherChat = modelChatState{}
+			a.zCode = zCodeSession{}
 			a.aiRetry = nil
 			a.chatID = ""
 			a.doc.CloseDialog()
