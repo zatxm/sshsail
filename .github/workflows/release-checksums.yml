@@ -1,0 +1,35 @@
+name: Refresh installer checksums
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+jobs:
+  checksums:
+    # Refresh the same manifest after each platform, without concurrent replacements.
+    concurrency:
+      group: release-checksums-${{ inputs.tag }}
+      queue: max
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish checksums for uploaded installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '
+            .[] | select(.state == "uploaded" and (.name | test("^(sshsail[-_]|SshSail-).+(\\.(deb|rpm|pkg|tar\\.gz|pkg\\.tar\\.zst|exe)|-portable\\.zip)$")))
+            | select(.digest != null)
+            | "\(.digest | sub("^sha256:"; ""))  \(.name)"
+          ' | LC_ALL=C sort -k2 > SHA256SUMS
+          if [[ -s SHA256SUMS ]]; then
+            gh release upload "$RELEASE_TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          fi

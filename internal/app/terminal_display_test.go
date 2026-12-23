@@ -562,12 +562,15 @@ func TestTerminalRepaintDoesNotAllocate(t *testing.T) {
 	tm.layout(1)
 	tm.screen.Write([]byte("\x1b[32mls -la\x1b[0m drwxr-xr-x 目录 ✓\r\n\x1b[1;31merror\x1b[0m: 失败"))
 	tester.Step()
-	if allocs := testing.AllocsPerRun(5, func() {
+	repaint := func() {
 		for i := range tm.rows {
 			tm.rows[i].element.Refresh()
 		}
 		tester.Step()
-	}); allocs != 0 {
+	}
+	// Glyph sprites are cached on their second use. Warm up before measuring steady redraws.
+	repaint()
+	if allocs := testing.AllocsPerRun(5, repaint); allocs != 0 {
 		t.Fatalf("repainting the screen allocated %.0f times", allocs)
 	}
 }

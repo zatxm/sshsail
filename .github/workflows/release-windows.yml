@@ -1,0 +1,14 @@
+name: Release Windows installers
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    uses: ./.github/workflows/release.yml
+    with:
+      platform: windows

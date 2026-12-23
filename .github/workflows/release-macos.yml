@@ -1,0 +1,14 @@
+name: Release macOS installers
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    uses: ./.github/workflows/release.yml
+    with:
+      platform: macos

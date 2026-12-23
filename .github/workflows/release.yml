@@ -1,14 +1,22 @@
-name: Release desktop installers
+name: Release installers (manual)
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       tag:
         description: Release tag (vX.Y.Z)
         required: true
         type: string
+      platform:
+        description: Platform to package
+        type: choice
+        default: all
+        options: [all, linux, windows, macos]
       verify_only:
         description: Build and test installers without publishing
         type: boolean
@@ -64,6 +72,7 @@ jobs:
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "${RELEASE_TAG#v}" --generate-notes
 
   linux:
+    if: inputs.platform == 'linux' || inputs.platform == 'all'
     needs: [verify, prepare-release]
     permissions:
       contents: write
@@ -135,7 +144,17 @@ jobs:
           path: build/tested/
           if-no-files-found: ignore
 
-  desktop:
+  linux-checksums:
+    needs: linux
+    if: ${{ !cancelled() && !inputs.verify_only && needs.linux.result != 'skipped' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-checksums.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+
+  windows:
+    if: inputs.platform == 'windows' || inputs.platform == 'all'
     name: Package ${{ matrix.os }}/${{ matrix.arch }}
     needs: [verify, prepare-release]
     permissions:
@@ -146,6 +165,34 @@ jobs:
         include:
           - {os: windows, arch: amd64, runner: windows-2025}
           - {os: windows, arch: arm64, runner: windows-11-arm}
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      os: ${{ matrix.os }}
+      arch: ${{ matrix.arch }}
+      runner: ${{ matrix.runner }}
+      version: ${{ needs.verify.outputs.version }}
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+      publish: ${{ !inputs.verify_only }}
+
+  windows-checksums:
+    needs: windows
+    if: ${{ !cancelled() && !inputs.verify_only && needs.windows.result != 'skipped' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-checksums.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+
+  macos:
+    if: inputs.platform == 'macos' || inputs.platform == 'all'
+    name: Package ${{ matrix.os }}/${{ matrix.arch }}
+    needs: [verify, prepare-release]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - {os: darwin, arch: amd64, runner: macos-15-intel}
           - {os: darwin, arch: arm64, runner: macos-26}
     uses: ./.github/workflows/release-desktop.yml
@@ -157,24 +204,11 @@ jobs:
       tag: ${{ inputs.tag || github.event.release.tag_name }}
       publish: ${{ !inputs.verify_only }}
 
-  checksums:
-    needs: [prepare-release, linux, desktop]
-    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && !inputs.verify_only }}
-    runs-on: ubuntu-24.04
+  macos-checksums:
+    needs: macos
+    if: ${{ !cancelled() && !inputs.verify_only && needs.macos.result != 'skipped' }}
     permissions:
       contents: write
-    steps:
-      - name: Publish checksums for uploaded installers
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '
-            .[] | select(.state == "uploaded" and (.name | test("^(sshsail[-_]|SshSail-).+(\\.(deb|rpm|pkg|tar\\.gz|pkg\\.tar\\.zst|exe)|-portable\\.zip)$")))
-            | select(.digest != null)
-            | "\(.digest | sub("^sha256:"; ""))  \(.name)"
-          ' | LC_ALL=C sort -k2 > SHA256SUMS
-          if [[ -s SHA256SUMS ]]; then
-            gh release upload "$RELEASE_TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          fi
+    uses: ./.github/workflows/release-checksums.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}

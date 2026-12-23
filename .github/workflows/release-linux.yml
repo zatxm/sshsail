@@ -1,0 +1,14 @@
+name: Release Linux installers
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    uses: ./.github/workflows/release.yml
+    with:
+      platform: linux
