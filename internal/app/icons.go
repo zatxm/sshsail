@@ -139,10 +139,6 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			line(10, 4, 10, 16)
 		case "format-rule":
 			line(3, 10, 17, 10)
-		case "mention":
-			// The same @ used to insert context from the chat composer.
-			path(13.3, 6.5, 13.1, 11, 12.2, 12.7, 10.6, 13.5, 8.7, 13.1, 7.3, 11.7, 7, 9.8, 7.6, 8, 9, 6.8, 10.9, 6.6, 12.4, 7.3, 13.2, 8.4)
-			path(13.1, 10.7, 13.1, 12.3, 14, 13.1, 15.3, 13.1, 16.8, 12, 17.5, 10.1, 17.3, 7.8, 16.3, 5.5, 14.4, 3.8, 12, 2.9, 9.1, 2.9, 6.6, 3.7, 4.4, 5.4, 3, 7.7, 2.6, 10.3, 3.1, 12.9, 4.5, 15.1, 6.6, 16.7, 9.2, 17.4, 11.6, 17.3, 13.5, 16.7)
 		case "cloud-sync", "cloud-download", "cloud-upload":
 			path(5, 13, 3.5, 12.6, 2.2, 11.4, 1.8, 9.5, 2.4, 7.6, 4, 6.4, 5.8, 6.1,
 				6.8, 4.1, 8.5, 2.8, 10.8, 2.5, 13, 3.2, 14.8, 5.1, 15.2, 6.8,
@@ -531,6 +527,9 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 		case "arrow-right":
 			line(3, 10, 16, 10)
 			path(10, 4, 16, 10, 10, 16)
+		case "folder-open":
+			path(2, 16, 2, 4, 8, 4, 10, 6.5, 16, 6.5, 16, 9.5)
+			path(2, 16, 5, 9.5, 19, 9.5, 16, 16, 2, 16)
 		case "folder":
 			path(2, 16, 2, 5, 8, 5, 10, 7, 18, 7, 18, 16, 2, 16)
 		case "folder-add", "folder-move":

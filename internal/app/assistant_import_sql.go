@@ -8,9 +8,27 @@ import (
 
 // The selected CC Switch database is opened read-only, without loading extensions.
 func readSwitchDatabase(file string) ([]providerImport, error) {
+	var choices []providerImport
+	total := 0
+	e := readImportTable(file, "providers", "SELECT app_type,name,settings_config FROM providers LIMIT 513", func(column func(int32) string, length func(int32) int32) error {
+		n := int(length(2))
+		total += n
+		if total > 8<<20 || len(choices) >= 512 {
+			return errors.New("配置文件过大")
+		}
+		if v, ok := switchCandidate(column(0), column(1), []byte(column(2))); ok {
+			choices = append(choices, v)
+		}
+		return nil
+	})
+	return choices, e
+}
+
+// Only fixed table names and queries supplied by the built-in importers are allowed.
+func readImportTable(file, table, statement string, read func(func(int32) string, func(int32) int32) error) error {
 	h, release, e := openImportSQLite()
 	if e != nil {
-		return nil, e
+		return e
 	}
 	defer release()
 	var open func(string, *uintptr, int32, uintptr) int32
@@ -33,7 +51,7 @@ func readSwitchDatabase(file string) ([]providerImport, error) {
 		defer closeDB(db)
 	}
 	if rc != 0 {
-		return nil, fmt.Errorf("SQLite %d", rc)
+		return fmt.Errorf("SQLite %d", rc)
 	}
 	limit(db, 0, 2<<20)
 	query := func(sql string, read func(uintptr) error) error {
@@ -56,22 +74,15 @@ func readSwitchDatabase(file string) ([]providerImport, error) {
 		}
 	}
 	ok := false
-	e = query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='providers' AND upper(sql) NOT LIKE '%VIRTUAL TABLE%'", func(uintptr) error { ok = true; return nil })
+	e = query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='"+table+"' AND upper(sql) NOT LIKE '%VIRTUAL TABLE%'", func(uintptr) error { ok = true; return nil })
 	if e != nil || !ok {
-		return nil, errors.New("无效的服务商配置")
+		if table == "providers" {
+			return errors.New("无效的服务商配置")
+		}
+		return errHostFile
 	}
-	var choices []providerImport
-	total := 0
-	e = query("SELECT app_type,name,settings_config FROM providers LIMIT 513", func(st uintptr) error {
-		n := int(length(st, 2))
-		total += n
-		if total > 8<<20 || len(choices) >= 512 {
-			return errors.New("配置文件过大")
-		}
-		if v, ok := switchCandidate(column(st, 0), column(st, 1), []byte(column(st, 2))); ok {
-			choices = append(choices, v)
-		}
-		return nil
+
+	return query(statement, func(st uintptr) error {
+		return read(func(i int32) string { return column(st, i) }, func(i int32) int32 { return length(st, i) })
 	})
-	return choices, e
 }

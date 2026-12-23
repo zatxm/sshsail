@@ -216,6 +216,7 @@ func (p Profile) command() ([]string, error) {
 }
 
 type Settings struct {
+	ExportKeyRef   string              `json:",omitempty"`
 	ZCode          zCodePrefs          `json:",omitzero"`
 	Logs           logPrefs            `json:",omitzero"`
 	Terminal       terminalDisplay     `json:",omitzero"`

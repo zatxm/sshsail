@@ -39,6 +39,16 @@ type backupKeyLink struct {
 	Identity string
 }
 
+func readLoginSecret(prefix, id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	if !safeID(id) {
+		return "", errors.New("无效的凭据编号")
+	}
+	return credentials.Get(prefix + id)
+}
+
 func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) (portableRecords, error) {
 	r := portable(s, l, device)
 	if len(opts) == 0 {
@@ -46,6 +56,13 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 	}
 	scope := opts[0]
 	put := func(k string, v any) { r[k], _ = json.Marshal(v) }
+	if scope.enabled("export-keys") && s.ExportKeyRef != "" {
+		keys, err := s.exportKeys()
+		if err != nil {
+			return nil, err
+		}
+		put(exportKeysRecord, keys)
+	}
 	if scope.enabled("api-keys") {
 		for _, p := range s.Providers {
 			if p.KeyRef == "" || p.cli() {
@@ -85,17 +102,8 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 		}
 	}
 	if scope.Credentials {
-		get := func(prefix, id string) (string, error) {
-			if id == "" {
-				return "", nil
-			}
-			if !safeID(id) {
-				return "", errors.New("无效的凭据编号")
-			}
-			return credentials.Get(prefix+id)
-		}
 		for _, c := range s.Credentials {
-			value, e := get("password-", c.Secret)
+			value, e := readLoginSecret("password-", c.Secret)
 			if e != nil {
 				return nil, e
 			}
@@ -105,11 +113,11 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 			if p.Secret == "" && p.OTPRef == "" && p.Credential == "" {
 				return nil
 			}
-			pass, e := get("password-", p.Secret)
+			pass, e := readLoginSecret("password-", p.Secret)
 			if e != nil {
 				return e
 			}
-			seed, e := get("otp-", p.OTPRef)
+			seed, e := readLoginSecret("otp-", p.OTPRef)
 			if e != nil {
 				return e
 			}
@@ -195,6 +203,11 @@ func validateExtra(k string, v json.RawMessage) error {
 	kind, id, _ := strings.Cut(k, "/")
 	bad := errors.New("备份包含无效记录")
 	switch kind {
+	case "export-keys":
+		var x hostExportKeys
+		if k != exportKeysRecord || json.Unmarshal(v, &x) != nil || !x.valid() {
+			return bad
+		}
 	case "api-key":
 		var x backupProviderKey
 		if !safeID(id) || json.Unmarshal(v, &x) != nil || x.Value == "" || (x.Kind != "OpenAI" && x.Kind != "Anthropic") {
@@ -305,7 +318,7 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 				if e = validateCert(signer.PublicKey(), x.Certificate); e != nil {
 					return fail(e)
 				}
-				encoded, e := credentials.Get("key-"+id)
+				encoded, e := credentials.Get("key-" + id)
 				if e != nil {
 					return fail(e)
 				}
@@ -455,6 +468,13 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 			}
 			p.KeyRef = "ai-" + id
 		}
+	}
+	if scope.enabled("export-keys") && !bytes.Equal(r[exportKeysRecord], old[exportKeysRecord]) {
+		ref, err := set("export-", string(r[exportKeysRecord]))
+		if err != nil {
+			return fail(err)
+		}
+		s.ExportKeyRef = ref
 	}
 	if scope.Trust && r[sshTrustBackupKey] != nil && !bytes.Equal(old[sshTrustBackupKey], r[sshTrustBackupKey]) {
 		var target, base string

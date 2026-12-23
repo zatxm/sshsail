@@ -1,0 +1,6 @@
+encrypted: true
+vault:
+  version: 1
+  keySalt: "3132333435363738"
+  iv: "30313233343536373839616263646566"
+  contents: MqKxhWxz6akWAHLH4Ri/zhEKrzsWYh4l5RFqA4tHnOmGd++mLaGkryMhlwYRiXGdrrPuY9ivkrhFUv6QOnzNQShSsgwC0MD1AtK0KPdRuZWb8nwfIyOkHepZKFZbHvKPPN2wTYLhPUtOh2/ryBl2614uyr2RKHjT46Yu/hg9HFpVGricUMTicw1I5nJ720oS8gkPigEdba2rq6TY3bcOPFAyIdo8L2HLFwtkoLKdt0gH7EylpHc81l5mnog4Rt4wBkEzkLOXczOMyVZjkYyIfg==

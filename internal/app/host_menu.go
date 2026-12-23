@@ -71,6 +71,7 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 		}},
 		ui.MenuItem{Label: a.tr("移动到目录"), Action: func() { a.moveHostToGroup(p, nil) }},
 		ui.MenuItem{Label: a.tr("复制"), Action: func() { a.copiedHostName = p.Name }},
+		a.hostExportItem("", p.Name),
 		ui.MenuItem{Label: a.tr("移除已保存密码"), Disabled: busy || p.Secret == "" || p.Credential != "", Action: func() {
 			a.confirmRemoveHostPassword(p)
 		}},
@@ -143,6 +144,8 @@ func (a *workspace) hostGroupMenu(group string) []ui.MenuItem {
 	return []ui.MenuItem{
 		{Label: a.tr("修改"), Action: func() { a.groupNameDialog(group, folderParent(group)) }},
 		a.pasteHostItem(group),
+		a.hostImportItem(group),
+		a.hostExportItem(group, ""),
 		{Label: a.tr("新建目录"), Disabled: folderDepth(group) >= maxFolderLevels, Action: func() { a.groupNameDialog("", group) }},
 		{Label: a.tr("移动目录"), Action: func() { a.moveGroupDialog(group) }},
 		{Label: a.tr("删除"), Action: func() { a.deleteHostGroup(group, nil) }},

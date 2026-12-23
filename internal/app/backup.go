@@ -246,7 +246,7 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 				return s, l, bad
 			}
 			s.MCP = prefs
-		case "trust", "identity", "key-link", "tunnel-key-link", "credential", "login", "tunnel-login", "api-key":
+		case "export-keys", "trust", "identity", "key-link", "tunnel-key-link", "credential", "login", "tunnel-login", "api-key":
 			if err := validateExtra(k, v); err != nil {
 				return s, l, err
 			}
@@ -553,6 +553,9 @@ func applyPortable(r, expected portableRecords, device bool, opts ...backupScope
 		e = finishRestore(dir)
 	} else {
 		undo()
+	}
+	if e == nil && len(opts) > 0 && opts[0].enabled("export-keys") {
+		releaseExportKeys(previous.ExportKeyRef, j.Settings.ExportKeyRef)
 	}
 	if e == nil && len(opts) > 0 && opts[0].Credentials {
 		needed := savedLoginRefs(j.Settings)

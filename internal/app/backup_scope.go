@@ -10,8 +10,8 @@ import (
 )
 
 type backupScope struct {
-	Omit                                        []string `json:",omitempty"`
-	PrivateKeys, Credentials, Trust, MCP, ZCode bool     `json:",omitempty"`
+	Omit                                                    []string `json:",omitempty"`
+	PrivateKeys, Credentials, Trust, MCP, ZCode, ExportKeys bool     `json:",omitempty"`
 	// Old settings opted into API keys separately. Reuse that consent for the combined AI category.
 	AI bool `json:"ProviderKeys,omitempty"`
 }
@@ -19,7 +19,7 @@ type backupScope struct {
 var backupSections = []struct{ id, title, icon string }{
 	{"hosts", "主机", "hosts"}, {"commands", "指令集", "command-set"}, {"notes", "笔记", "notes"},
 	{"preferences", "设置", "settings"}, {"ai", "AI", "ai"}, {"zcode", "ZCode", "terminal"}, {"mcp", "MCP", "mcp"}, {"bookmarks", "SFTP书签", "star"},
-	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "copy-private"},
+	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "copy-private"}, {"export-keys", "主机导出密钥", "keychain"},
 }
 
 func (s backupScope) enabled(id string) bool {
@@ -33,6 +33,8 @@ func (s backupScope) enabled(id string) bool {
 		return s.ZCode
 	case "mcp":
 		return s.MCP
+	case "export-keys":
+		return s.ExportKeys
 	case "keys":
 		return s.PrivateKeys
 	case "credentials":
@@ -49,6 +51,9 @@ func (s *backupScope) set(id string, on bool) {
 		return
 	case "mcp":
 		s.MCP = on
+		return
+	case "export-keys":
+		s.ExportKeys = on
 		return
 	case "keys":
 		s.PrivateKeys = on
@@ -82,7 +87,7 @@ func backupCategory(key string) string {
 		return "api-keys"
 	case "provider", "ai":
 		return "ai"
-	case "mcp", "zcode":
+	case "mcp", "zcode", "export-keys":
 		return k
 	case "bookmark":
 		return "bookmarks"

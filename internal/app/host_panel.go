@@ -496,6 +496,8 @@ func (a *workspace) buildControlRow(i int) *ui.Element {
 				return []ui.MenuItem{
 					{Label: a.tr("新建目录"), Action: func() { a.groupNameDialog("", "") }},
 					a.pasteHostItem(""),
+					a.hostImportItem(""),
+					a.hostExportItem("", ""),
 					{Label: a.tr("已知主机"), Action: a.knownHostsPage},
 				}
 			}))

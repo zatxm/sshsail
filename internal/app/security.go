@@ -378,6 +378,7 @@ func (a *workspace) securityPage() {
 		knownRow := settingsRow("certificate", known, glyph("right")).Label(known).OnClick(a.knownHostsPage)
 		a.featurePage("security", "安全", settingsSection(a.tr("应用锁"), settingsCard(lock)),
 			settingsSection(a.tr("登录凭证"), a.loginCard), settingsSection(a.tr("SSH主机信任记录"), settingsCard(knownRow)),
+			settingsSection(a.tr("主机导出"), settingsCard(settingsRow("keychain", a.tr("主机导出密钥"), glyph("right")).Label(a.tr("主机导出密钥")).OnClick(a.editHostExportKeys))),
 			settingsSection(a.tr("会话历史"), settingsCard(history)))
 		a.preferences.pairLayouts = []func(){fitLock, fitHistory}
 	}

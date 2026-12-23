@@ -1,0 +1,1 @@
+{"format": "uniterm", "encrypted": true, "kdf": {"algo": "pbkdf2-sha256", "iterations": 10000, "salt": "MTIzNDU2Nzg="}, "connections": [{"type": "ssh", "name": "srv", "host": "node.test", "user": "run", "password": "enc:v1:MDEyMzQ1Njc4OWFi:I2PypKnwfBhQ7avxpxmvStIHT9bP"}]}
