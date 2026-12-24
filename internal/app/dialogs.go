@@ -53,6 +53,10 @@ func (a *workspace) filePicker(title, action, start string, save bool, chosen fu
 }
 
 func (a *workspace) pickFile(title, action, start string, save bool, chosen func(string), rejected func(string), extra ...zenity.Option) {
+	a.pickFiles(a.ctx, title, action, start, save, false, func(names []string) { chosen(names[0]) }, rejected, extra...)
+}
+
+func (a *workspace) pickFiles(ctx context.Context, title, action, start string, save, multiple bool, chosen func([]string), rejected func(string), extra ...zenity.Option) {
 	reject := func(reason string) {
 		if rejected != nil {
 			rejected(reason)
@@ -64,7 +68,7 @@ func (a *workspace) pickFile(title, action, start string, save bool, chosen func
 	}
 	options := []zenity.Option{
 		zenity.Title(title), zenity.OKLabel(action), zenity.CancelLabel(a.tr("取消")),
-		zenity.Context(a.ctx), zenity.Modal(), zenity.ShowHidden(),
+		zenity.Context(ctx), zenity.Modal(), zenity.ShowHidden(),
 	}
 	if start != "" {
 		dir := filepath.Clean(start)
@@ -85,11 +89,19 @@ func (a *workspace) pickFile(title, action, start string, save bool, chosen func
 	a.fileDialogOpen = true
 	dialog, tab := a.currentDialog(), a.active
 	go func() {
-		name, err := choose(options...)
+		var names []string
+		var err error
+		if multiple {
+			names, err = zenity.SelectFileMultiple(options...)
+		} else {
+			var name string
+			name, err = choose(options...)
+			names = []string{name}
+		}
 		a.post(func() {
 			a.fileDialogOpen = false
 			defer a.showPendingAppUpdate()
-			if a.isLocked() || a.currentDialog() != dialog || (dialog == nil && a.active != tab) || errors.Is(err, zenity.ErrCanceled) {
+			if ctx.Err() != nil || a.isLocked() || a.currentDialog() != dialog || (dialog == nil && a.active != tab) || errors.Is(err, zenity.ErrCanceled) || (err == nil && (len(names) == 0 || names[0] == "")) {
 				reject("已取消选择，未开始传输")
 				return
 			}
@@ -98,7 +110,7 @@ func (a *workspace) pickFile(title, action, start string, save bool, chosen func
 				a.showDialog(ui.Dialog(a.tr("无法选择文件"), ui.WrappedText(err.Error()).TextColor(a.cfg.colorTheme().Danger), ui.Button(a.tr("关闭"), a.doc.CloseDialog)), nil)
 				return
 			}
-			chosen(name)
+			chosen(names)
 		})
 	}()
 }

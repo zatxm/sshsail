@@ -13,9 +13,11 @@ import (
 	"github.com/zatxm/sshsail/internal/sshconn"
 	"github.com/zatxm/sshsail/internal/term"
 	"github.com/zatxm/sshsail/internal/termsize"
+	"github.com/zatxm/sshsail/internal/termtransfer"
 )
 
 type session struct {
+	transfer        *termtransfer.Filter
 	a               *phone
 	h               host
 	conn            *sshconn.Conn
@@ -56,6 +58,7 @@ func (s *session) close() {
 		return
 	}
 	s.closed = true
+	s.transfer.Close()
 	s.logins, s.draft = nil, ""
 	c, sh := s.conn, s.shell
 	go func() {
@@ -106,6 +109,7 @@ func (s *session) end(msg string) {
 		return
 	}
 	s.reason = msg
+	s.transfer.Close()
 	s.logins = nil
 	if s.a.active == s {
 		s.view()
@@ -165,7 +169,15 @@ func (s *session) update() {
 					}
 					s.shell = sh
 					s.screen = term.New(48, 25, 1000)
-					s.screen.SetReply(func(data []byte) { sh.Write(data) })
+					s.transfer = &termtransfer.Filter{
+						Post: s.a.Post, Print: s.display, Send: sh.Write,
+						Choose: s.pickTransfer, Notify: s.transferStatus,
+					}
+					s.screen.SetReply(func(data []byte) {
+						if !s.transfer.Active() {
+							sh.Write(data)
+						}
+					})
 					if s.a.active == s {
 						s.view()
 					}
@@ -187,18 +199,21 @@ func (s *session) wake() {
 		s.a.Post(func() { s.queued.Store(false); s.drain() })
 	}
 }
+func (s *session) display(data []byte) {
+	s.screen.Write(data)
+	if s.a.active == s && s.canvas != nil {
+		s.canvas.Refresh()
+	}
+}
 func (s *session) drain() {
 	if s.closed || s.shell == nil {
 		return
 	}
 	s.buf = s.shell.Drain(s.buf[:0])
 	if len(s.buf) > 0 {
-		s.screen.Write(s.buf)
+		s.transfer.Feed(s.buf)
 		if cap(s.buf) > 65536 {
 			s.buf = nil
-		}
-		if s.a.active == s && s.canvas != nil {
-			s.canvas.Refresh()
 		}
 	}
 	select {
@@ -341,9 +356,16 @@ func (s *session) console() {
 		}
 	})
 	send := func() {
+		if s.transfer.Active() {
+			s.transfer.Cancel()
+			return
+		}
 		if !s.shell.Write([]byte(input.Text() + "\r")) {
 			a.fail(errors.New("发送失败，请检查连接"))
 			return
+		}
+		if !mode.Checked() {
+			s.transfer.Command(input.Text())
 		}
 		input.SetText("")
 		s.draft = ""
@@ -357,6 +379,7 @@ func (s *session) console() {
 	a.show(s.h.Name, a.sessionList, area, action("文件", s.files).Hidden(s.h.InteractiveOnly), glyph("更多", s.menu))
 	a.command = commandSend{input: input, button: button, submit: send}
 	a.active, s.canvas = s, canvas
+	s.transferControls()
 }
 func (s *session) menu() {
 	a := s.a
@@ -392,7 +415,7 @@ func (s *session) terminal() *ui.Element {
 		screen := s.screen
 		if cols, rows := screen.Size(); cols != w || rows != h {
 			screen.Resize(w, h)
-			if s.shell != nil {
+			if s.shell != nil && !s.transfer.Active() {
 				s.shell.Resize(termsize.Size{Cols: w, Rows: h, PixelWidth: w * 8, PixelHeight: h * 18})
 			}
 		}

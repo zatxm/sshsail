@@ -19,6 +19,7 @@ import (
 	"github.com/zatxm/sshsail/internal/telnet"
 	"github.com/zatxm/sshsail/internal/term"
 	"github.com/zatxm/sshsail/internal/termsize"
+	"github.com/zatxm/sshsail/internal/termtransfer"
 	"go.uber.org/zap"
 )
 
@@ -31,6 +32,7 @@ type terminalRow struct {
 	blinks  bool
 }
 type terminalTab struct {
+	transfer                                             *termtransfer.Filter
 	onNetworkResult                                      func(connected bool)
 	latestJobID                                          string
 	recording                                            *terminalRecording
@@ -132,7 +134,7 @@ func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) *terminalTab {
 		a.problem(err)
 		return nil
 	}
-	t.link = stream
+	t.attachLink(stream)
 	if p == nil {
 		t.localDir = startDir
 		t.titleWake = make(chan struct{}, 1)
@@ -178,6 +180,13 @@ func (t *terminalTab) onUI(fn func()) bool {
 }
 func (t *terminalTab) output(b []byte) bool { return t.onUI(func() { t.feedRemote(b) }) }
 func (t *terminalTab) feedRemote(b []byte) {
+	if t.transfer != nil {
+		t.transfer.Feed(b)
+		return
+	}
+	t.decodeRemote(b)
+}
+func (t *terminalTab) decodeRemote(b []byte) {
 	if t.decoder != nil {
 		t.decoded = t.decoder.Append(t.decoded[:0], b)
 		b = t.decoded
@@ -254,7 +263,7 @@ func (t *terminalTab) connectNetwork(p Profile) {
 	zap.L().Debug("终端已连接", zap.String("protocol", p.Protocol), zap.Int64("elapsed_ms", time.Since(start).Milliseconds()))
 	defer client.close()
 	if !t.onUI(func() {
-		t.link = client
+		t.attachLink(client)
 		t.a.visitConnected(t.tab)
 		t.reportNetworkResult(true)
 		client.resize(t.screen.Size())
@@ -298,6 +307,7 @@ func (t *terminalTab) reportNetworkResult(connected bool) {
 }
 
 func (t *terminalTab) finish(err error) {
+	t.transfer.Close()
 	t.reportNetworkResult(false)
 	if t.a.monitor != nil && t.a.monitor.owner == t {
 		t.a.closeMonitor()
@@ -334,6 +344,7 @@ func (t *terminalTab) finish(err error) {
 	t.feed([]byte("\r\n" + t.a.tr(message) + "\r\n" + t.a.tr("按回车关闭标签页。") + "\r\n"))
 }
 func (t *terminalTab) close() {
+	t.transfer.Close()
 	t.reportNetworkResult(false)
 	t.hideCompletion()
 	t.completion = nil
@@ -383,7 +394,7 @@ func (t *terminalTab) writeInput(b []byte, userInput bool) bool {
 }
 
 func (t *terminalTab) queueInput(b []byte) bool {
-	if len(b) == 0 || t.link == nil {
+	if len(b) == 0 || t.link == nil || t.transfer.Active() {
 		return false
 	}
 	if t.decoder != nil {
@@ -411,7 +422,7 @@ func (t *terminalTab) layout(scale float32) {
 	if oldC != cols || oldR != rows {
 		t.screen.Resize(cols, rows)
 		cols, rows = t.screen.Size()
-		if t.link != nil {
+		if t.link != nil && !t.transfer.Active() {
 			t.link.resize(cols, rows)
 		}
 	}
@@ -726,6 +737,10 @@ func (t *terminalTab) drawRow(p *ui.Painter, y int) {
 	}
 }
 func (t *terminalTab) handle(e fego.Event) bool {
+	if t.transfer.Active() && e.Kind == fego.KeyDown && e.Control && strings.EqualFold(e.Key, "c") {
+		t.transfer.Cancel()
+		return true
+	}
 	switch e.Kind {
 	case fego.Focus:
 		if !e.Focused {

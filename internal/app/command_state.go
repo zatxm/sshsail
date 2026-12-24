@@ -10,7 +10,7 @@ import (
 // report OSC 133, readline can bracket its prompt, or a device can echo its prompt.
 func (t *terminalTab) canSendSnippet() bool {
 	return t != nil && t.link != nil && !t.ended && t.command == "" &&
-		!t.shellBusy && !t.screen.Modes().AltScreen
+		!t.shellBusy && !t.transfer.Active() && !t.screen.Modes().AltScreen
 }
 
 func (t *terminalTab) watchPrompt() {
@@ -45,6 +45,15 @@ func (t *terminalTab) noteInput(input []byte) {
 	}
 	last := input[len(input)-1]
 	if last == '\r' || last == '\n' {
+		if t.transfer != nil {
+			// X/YMODEM need the submitted command. Use the echoed line so
+			// readline edits are respected and hidden input isn't recorded.
+			if _, line, ok := t.completionLine(); ok {
+				if cmd, ok := strings.CutPrefix(line, t.lastPrompt); ok {
+					t.transfer.Command(cmd + strings.TrimRight(string(input), "\r\n"))
+				}
+			}
+		}
 		t.editingLine = false
 		// Raw devices without command prompts may just consume lines of data.
 		t.shellBusy = t.shellMarkers || t.lastPrompt != "" || t.screen.Modes().BracketedPaste

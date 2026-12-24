@@ -1,4 +1,6 @@
 {
+  "终端文件传输失败，请检查文件、权限和连接": ["Terminal transfer failed. Check the files, permissions and connection.", "終端檔案傳輸失敗，請檢查檔案、權限和連線"],
+  "按 Ctrl+C 取消": ["Press Ctrl+C to cancel", "按 Ctrl+C 取消"],
   "主机导出": ["Host export", "主機匯出"],
   "主机导出密钥": ["Host export keys", "主機匯出金鑰"],
   "自动生成": ["Generate keys", "自動產生"],
