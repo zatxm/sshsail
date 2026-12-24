@@ -16,7 +16,7 @@ on:
         description: Platform to package
         type: choice
         default: all
-        options: [all, linux, windows, macos]
+        options: [all, linux, windows, macos, android]
       verify_only:
         description: Build and test installers without publishing
         type: boolean
@@ -207,6 +207,70 @@ jobs:
   macos-checksums:
     needs: macos
     if: ${{ !cancelled() && !inputs.verify_only && needs.macos.result != 'skipped' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-checksums.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+
+  android:
+    if: inputs.platform == 'android' || inputs.platform == 'all'
+    needs: [verify, prepare-release]
+    runs-on: ubuntu-24.04
+    environment: android-release
+    permissions:
+      contents: write
+    env:
+      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
+      APK: build/mobile/sshsail-${{ needs.verify.outputs.version }}-android.apk
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Set up Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build and sign Android APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s' "${KEYSTORE_BASE64:?Missing Android keystore}" | base64 --decode > "$keys/android.p12"
+          printf '%s\n' "${KEYSTORE_PASSWORD:?Missing Android signing password}" > "$keys/password"
+          unset KEYSTORE_BASE64 KEYSTORE_PASSWORD
+          FEGO_KEYSTORE="$keys/android.p12" bash scripts/build-mobile.sh android "$APK" < "$keys/password"
+      - name: Verify release certificate, version and architectures
+        shell: bash
+        run: |
+          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$APK"
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$APK" |
+            grep -F 'certificate SHA-256 digest: 8686162371fadd79b27dd07127a41dd40eea9c27c92c06893dd3f3e2a9a202a6'
+          info=$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$APK")
+          grep -F "package: name='io.github.zatxm.sshsail'" <<< "$info" | grep -F "versionName='$SSHSAIL_VERSION'"
+          grep -F "native-code: 'arm64-v8a' 'x86_64'" <<< "$info"
+      - name: Publish the signed APK
+        if: ${{ !inputs.verify_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installers-android
+          path: ${{ env.APK }}
+          if-no-files-found: error
+
+  android-checksums:
+    needs: android
+    if: ${{ !inputs.verify_only }}
     permissions:
       contents: write
     uses: ./.github/workflows/release-checksums.yml

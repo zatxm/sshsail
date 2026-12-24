@@ -1,0 +1,14 @@
+name: Release Android APK
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    uses: ./.github/workflows/release.yml
+    with:
+      platform: android
