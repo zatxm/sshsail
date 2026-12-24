@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
@@ -9,10 +11,50 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
+func TestProcessTreeMemory(t *testing.T) {
+	proc := t.TempDir()
+	for path, data := range map[string]string{
+		"10/statm":            "100 20",
+		"10/smaps_rollup":     "Pss: 40 kB\n",
+		"10/task/10/children": "11 ",
+		"10/task/15/children": "12 11 13 ", // Another thread, duplicate and exited child.
+		"11/stat":             "11 (child shell) S 10 11 11",
+		"11/statm":            "80 12",
+		"11/smaps_rollup":     "Pss: 16 kB\n",
+		"11/task/11/children": "14 ",
+		"12/stat":             "12 (cli) S 10 12 12",
+		"12/statm":            "20 3",
+		"14/stat":             "14 (sub) command) R 11 12 12",
+		"14/statm":            "10 2",
+		"20/stat":             "20 (other) S 1 20 20",
+		"20/statm":            "500 300", // Unrelated process.
+	} {
+		name := filepath.Join(proc, path)
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := uint64(os.Getpagesize() / 1024)
+	if got, want := processTreeMemoryKiB(proc, 10, false), 37*page; got != want {
+		t.Fatalf("RSS %d KiB, want %d", got, want)
+	}
+	if err := os.RemoveAll(filepath.Join(proc, "10/task")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := processTreeMemoryKiB(proc, 10, true), 56+5*page; got != want {
+		t.Fatalf("PSS with per-process RSS fallback %d KiB, want %d", got, want)
+	}
+}
+
 func TestAndroidMemory(t *testing.T) {
-	pss, rss := androidMemory("Rss: 192000 kB\nPss: 49000 kB\nPss_Anon: 32000 kB\nSwapPss: 10 kB\n")
-	if pss != 49000 || rss != 192000 {
-		t.Fatalf("PSS %d, RSS %d", pss, rss)
+	if got := androidPSS("Rss: 192000 kB\nPss: 49000 kB\nPss_Anon: 32000 kB\nSwapPss: 10 kB\n"); got != 49000 {
+		t.Fatalf("PSS %d", got)
+	}
+	if got := androidPSS("Rss: 192000 kB\nPss_Anon: 32000 kB\nSwapPss: 10 kB\n"); got != 0 {
+		t.Fatalf("expected fallback without PSS, got %d", got)
 	}
 }
 

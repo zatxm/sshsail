@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -525,36 +524,10 @@ func AboutFields(version string) [][2]string {
 		{"Golang", runtime.Version()},
 		{"Fego", fegoVersion},
 	}
-	if runtime.GOOS == "android" {
-		if data, err := os.ReadFile("/proc/self/smaps_rollup"); err == nil {
-			if pss, rss := androidMemory(string(data)); pss > 0 && rss >= pss {
-				return append(rows, [2]string{"内存", fmt.Sprintf("%.1f MiB (PSS)", float64(pss)/1024)},
-					[2]string{"驻留内存", fmt.Sprintf("%.1f MiB (RSS)", float64(rss)/1024)})
-			}
-		}
-	}
-	if data, err := os.ReadFile("/proc/self/statm"); err == nil {
-		if fields := strings.Fields(string(data)); len(fields) > 1 {
-			if pages, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
-				rows = append(rows, [2]string{"内存", fmt.Sprintf("%.1f MiB", float64(pages)*float64(os.Getpagesize())/(1<<20))})
-			}
+	if runtime.GOOS == "linux" || runtime.GOOS == "android" {
+		if kib := processTreeMemoryKiB("/proc", os.Getpid(), runtime.GOOS == "android"); kib > 0 {
+			rows = append(rows, [2]string{"内存", fmt.Sprintf("%.1f MiB", float64(kib)/1024)})
 		}
 	}
 	return rows
-}
-
-func androidMemory(rollup string) (pss, rss uint64) {
-	for line := range strings.Lines(rollup) {
-		fields := strings.Fields(line)
-		if len(fields) != 3 || fields[2] != "kB" {
-			continue
-		}
-		switch fields[0] {
-		case "Pss:":
-			pss, _ = strconv.ParseUint(fields[1], 10, 64)
-		case "Rss:":
-			rss, _ = strconv.ParseUint(fields[1], 10, 64)
-		}
-	}
-	return pss, rss
 }
