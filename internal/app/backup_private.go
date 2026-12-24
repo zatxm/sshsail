@@ -11,32 +11,22 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zatxm/sshsail/internal/backup"
 	"github.com/zatxm/sshsail/internal/keyidentity"
 	"github.com/zatxm/sshsail/internal/otp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-type backupIdentity struct {
-	Name, Certificate string
-	Material          identitySecret
-}
+type backupIdentity = backup.Identity
 type backupProviderKey struct{ Endpoint, Kind, Value string }
-type backupCredential struct{ Name, User, Password string }
-type backupAccount struct {
-	Protocol, Address, User string
-	Port                    int
-}
+type backupCredential = backup.Credential
+type backupAccount = backup.Account
+type backupLogin = backup.Login
+type backupKeyLink = backup.KeyLink
 
-func accountOf(p Profile) backupAccount { return backupAccount{p.Protocol, p.Address, p.User, p.Port} }
-
-type backupLogin struct {
-	Account               backupAccount
-	Password, OTP, Shared string
-}
-type backupKeyLink struct {
-	Account  backupAccount
-	Identity string
+func accountOf(p Profile) backupAccount {
+	return backupAccount{Protocol: p.Protocol, Address: p.Address, User: p.User, Port: p.Port}
 }
 
 func readLoginSecret(prefix, id string) (string, error) {
@@ -88,16 +78,16 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 			if e != nil {
 				return nil, e
 			}
-			put("identity/"+k.ID, backupIdentity{k.Name, k.Certificate, material})
+			put("identity/"+k.ID, backupIdentity{Name: k.Name, Certificate: k.Certificate, Material: material})
 			clear(material.Private)
 			clear(material.Passphrase)
 		}
 		for _, p := range s.Hosts {
 			if p.Identity != "" {
-				put("key-link/"+p.Name, backupKeyLink{accountOf(p), p.Identity})
+				put("key-link/"+p.Name, backupKeyLink{Account: accountOf(p), Identity: p.Identity})
 			}
 			if p.Tunnel.Identity != "" {
-				put("tunnel-key-link/"+p.Name, backupKeyLink{accountOf(p.Tunnel.profile()), p.Tunnel.Identity})
+				put("tunnel-key-link/"+p.Name, backupKeyLink{Account: accountOf(p.Tunnel.profile()), Identity: p.Tunnel.Identity})
 			}
 		}
 	}
@@ -107,7 +97,7 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 			if e != nil {
 				return nil, e
 			}
-			put("credential/"+c.ID, backupCredential{c.Name, c.User, value})
+			put("credential/"+c.ID, backupCredential{Name: c.Name, User: c.User, Password: value})
 		}
 		login := func(key string, p Profile) error {
 			if p.Secret == "" && p.OTPRef == "" && p.Credential == "" {
@@ -121,7 +111,7 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 			if e != nil {
 				return e
 			}
-			put(key, backupLogin{accountOf(p), pass, seed, p.Credential})
+			put(key, backupLogin{Account: accountOf(p), Password: pass, OTP: seed, Shared: p.Credential})
 			return nil
 		}
 		for _, p := range s.Hosts {

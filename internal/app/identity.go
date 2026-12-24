@@ -9,16 +9,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/zatxm/sshsail/internal/keyidentity"
-	"golang.org/x/crypto/ssh"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/zatxm/sshsail/internal/backup"
+	"github.com/zatxm/sshsail/internal/keyidentity"
+	"golang.org/x/crypto/ssh"
 )
 
 type Identity struct{ ID, Name, Public, Certificate string }
-type identitySecret struct{ Private, Passphrase []byte }
+type identitySecret = backup.IdentitySecret
 type identityRecord struct {
 	Identity
 	Encrypted []byte
@@ -74,7 +76,7 @@ func readIdentity(id string) (identityRecord, error) {
 	return r, err
 }
 func safeID(id string) bool {
-	return len(id) >= 26 && len(id) <= 64 && strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
+	return backup.ValidID(id)
 }
 func saveRecord(r identityRecord) error {
 	dir, err := identityDirectory()
@@ -151,7 +153,7 @@ func storeIdentityID(id, name string, private, pass []byte, cert string) (Identi
 	if err != nil {
 		return empty, err
 	}
-	plain, err := json.Marshal(identitySecret{private, pass})
+	plain, err := json.Marshal(identitySecret{Private: private, Passphrase: pass})
 	if err != nil {
 		return empty, err
 	}
@@ -161,7 +163,7 @@ func storeIdentityID(id, name string, private, pass []byte, cert string) (Identi
 		return empty, fmt.Errorf("无法保存在系统密钥库：%w", err)
 	}
 	if err = saveRecord(r); err != nil {
-		_ = credentials.Delete("key-"+id)
+		_ = credentials.Delete("key-" + id)
 		return empty, err
 	}
 	return r.Identity, nil
@@ -171,7 +173,7 @@ func identityMaterial(id string) (Identity, identitySecret, error) {
 	if err != nil {
 		return r.Identity, identitySecret{}, err
 	}
-	encoded, err := credentials.Get("key-"+id)
+	encoded, err := credentials.Get("key-" + id)
 	if err != nil {
 		return r.Identity, identitySecret{}, err
 	}

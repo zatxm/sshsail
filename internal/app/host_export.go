@@ -170,7 +170,7 @@ func (s Settings) encodeHosts(b HostBundle, k *hostExportKeys, ask func(string) 
 						return err
 					}
 					i := slices.IndexFunc(s.Credentials, func(x sharedCredential) bool { return x.ID == p.Credential })
-					b.Credentials[p.Credential] = backupCredential{s.Credentials[i].Name, c.User, v}
+					b.Credentials[p.Credential] = backupCredential{Name: s.Credentials[i].Name, User: c.User, Password: v}
 				}
 			}
 			p.Secret = ""
@@ -222,7 +222,7 @@ func (s Settings) encodeHosts(b HostBundle, k *hostExportKeys, ask func(string) 
 				id = rand.Text()
 				size += len(data)
 				files[p.Key] = id
-				b.Keys[id] = backupIdentity{Name: filepath.Base(p.Key), Material: identitySecret{data, []byte(phrase)}}
+				b.Keys[id] = backupIdentity{Name: filepath.Base(p.Key), Material: identitySecret{Private: data, Passphrase: []byte(phrase)}}
 			}
 			p.Identity, p.Key = id, ""
 		}
@@ -233,7 +233,7 @@ func (s Settings) encodeHosts(b HostBundle, k *hostExportKeys, ask func(string) 
 					return e
 				}
 				size += len(material.Private) + len(material.Passphrase)
-				b.Keys[id] = backupIdentity{key.Name, key.Certificate, material}
+				b.Keys[id] = backupIdentity{Name: key.Name, Certificate: key.Certificate, Material: material}
 			}
 		}
 		return nil

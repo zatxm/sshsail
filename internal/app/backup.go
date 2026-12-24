@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path"
@@ -18,7 +17,7 @@ import (
 	"github.com/zatxm/sshsail/internal/sshconn"
 )
 
-type portableRecords map[string]json.RawMessage
+type portableRecords = backup.Records
 type backupDevice struct {
 	Terminal         terminalDisplay `json:",omitzero"`
 	Language, Theme  string
@@ -138,34 +137,12 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 	return r
 }
 func mergePortable(base, local, remote portableRecords) (portableRecords, error) {
-	out := maps.Clone(local)
-	keys := map[string]bool{}
-	for _, r := range []portableRecords{base, local, remote} {
-		for k := range r {
-			keys[k] = true
+	return backup.Merge(base, local, remote, sameBackupRecord, func(k string, b, x, y json.RawMessage) (json.RawMessage, bool) {
+		if k == sshTrustBackupKey && b == nil {
+			return mergeInitialSSHTrust(x, y)
 		}
-	}
-	for k := range keys {
-		b, x, y := base[k], local[k], remote[k]
-		if sameBackupRecord(k, x, y) || sameBackupRecord(k, y, b) {
-			continue
-		}
-		if !sameBackupRecord(k, x, b) {
-			if k == sshTrustBackupKey && b == nil {
-				if combined, ok := mergeInitialSSHTrust(x, y); ok {
-					out[k] = combined
-					continue
-				}
-			}
-			return nil, fmt.Errorf("同步冲突 · %s", k)
-		}
-		if y == nil {
-			delete(out, k)
-		} else {
-			out[k] = y
-		}
-	}
-	return out, nil
+		return nil, false
+	})
 }
 func validNoteFolder(f string) bool {
 	return f == "" || f != "." && !path.IsAbs(f) && path.Clean(f) == f && f != ".." && !strings.HasPrefix(f, "../") && !strings.ContainsAny(f, "\\\x00\r\n") && strings.Count(f, "/") < 64

@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
-version=$(sed -n 's/^var version = "\([0-9.]*\)"/\1/p' main.go)
+version=$(sed -n 's/^var version = "\([0-9.]*\)"/\1/p' cmd/desktop/main.go)
 platforms=(windows darwin)
 arches=(amd64 arm64)
 release=false
@@ -39,7 +39,7 @@ for GOOS in "${platforms[@]}"; do
    install -m644 assets/sshsail.icns "$contents/Resources/SshSail.icns"
    sed "s/@VERSION@/$version/g" packaging/Info.plist > "$contents/Info.plist"
   fi
-  go build -mod=readonly -trimpath -buildvcs=false -ldflags="$flags" -o "$exe" .
+  go build -mod=readonly -trimpath -buildvcs=false -ldflags="$flags" -o "$exe" ./cmd/desktop
   bash scripts/install-notices.sh "$doc"
   if [[ $GOOS == darwin ]] && ! $release; then
    (cd "$bundle" && zip -qr -9 "$stage/app.zip" .)
@@ -64,7 +64,7 @@ for GOOS in "${platforms[@]}"; do
    portable_dir="$stage/portable-$GOARCH"
    mkdir -p "$portable_dir/user-data"
    go build -mod=readonly -trimpath -buildvcs=false \
-    -ldflags="$flags -X github.com/zatxm/sshsail/internal/app.portableBuild=1" -o "$portable_dir/SshSail.exe" .
+    -ldflags="$flags -X github.com/zatxm/sshsail/internal/app.portableBuild=1" -o "$portable_dir/SshSail.exe" ./cmd/desktop
    # The ICO is used by NSIS, but the app gets its icons from the Go resource object.
    python3 - assets/sshsail.ico "$exe" "$portable_dir/SshSail.exe" "$stage/$setup" <<'PY'
 import sys
@@ -91,7 +91,7 @@ for filename in sys.argv[2:]:
             if frames and all(frame and frame in resources for frame in frames):
                 break
     else:
-        sys.exit(f"{filename}: stale or missing icon resources. Run go generate . after changing the ICO.")
+        sys.exit(f"{filename}: stale or missing icon resources. Run go generate ./cmd/desktop after changing the ICO.")
 PY
    install -m644 "$notices" "$portable_dir/SshSail-notices.zip"
    (cd "$portable_dir" && zip -q -9 "$stage/$portable" SshSail.exe SshSail-notices.zip user-data/)

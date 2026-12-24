@@ -1,0 +1,48 @@
+name: Mobile test builds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build Android APK
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          go test -mod=readonly ./internal/mobile
+          bash scripts/build-mobile.sh android
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SshSail-Android-test
+          path: dist/SshSail.apk
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build for the iOS simulator
+        run: APPLE_SDK=iphonesimulator bash scripts/build-mobile.sh ios
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SshSail-iOS-simulator
+          path: dist/SshSail.ipa
+          if-no-files-found: error
