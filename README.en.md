@@ -2,11 +2,11 @@
 
 [简体中文](README.md) · **English**
 
-SshSail is a lightweight SSH client for **Android phones** and **Linux, Windows, and macOS desktops**. Organize hosts on your computer, restore an encrypted backup on your phone, then connect to servers, check their load, or transfer files on the go.
+SshSail is a lightweight SSH client for **desktops** (Linux, Windows, and macOS) and **phones**. Organize hosts on your computer, restore an encrypted backup on your phone, then connect to servers, check their load, or transfer files on the go.
 
-Both mobile and desktop include an **AI assistant**. On desktop, **[ZCode](#zcode)** lets multiple AI coding agents work together on the same project.
+Both the desktop and phone apps include an **AI assistant**. On desktop, **[ZCode](#zcode)** lets multiple AI coding agents work together on the same project.
 
-[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [Android](#android) · [Desktop installation](#desktop) · [First desktop connection](#connect-for-the-first-time) · [LINUX DO community](https://linux.do)
+[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [Desktop installation](#desktop) · [First desktop connection](#connect-for-the-first-time) · [Phone installation](#phones) · [LINUX DO community](https://linux.do)
 
 ## ZCode
 
@@ -57,16 +57,7 @@ The lead’s permissions limit what other agents can do. **Always allow** covers
 
 ## Download and install
 
-Download the package for your device from [GitHub Releases](https://github.com/zatxm/sshsail/releases/latest). For iOS, build from source.
-
-### Android
-
-Most Android phones use **`-android-arm64.apk`**. Choose `-android-amd64.apk` only for x86_64 devices or emulators. Open the downloaded APK and follow the installation prompts.
-
-- **Connect for the first time.** Tap **＋** under **Hosts**, choose SSH or SFTP, enter the address and login details, then tap **Save and connect**. Verify the host key fingerprint on first connection.
-- **Bring your hosts over from desktop.** Go to **Settings → Backup and sync → Restore backup** and select the encrypted backup you exported on your computer. To import just your host configuration, use **Hosts → More → Import**.
-- **Work on the go.** Switch connections under **Sessions**. Open **More** in the upper right of an SSH session to monitor the host. Under **Tools**, you can find command sets, notes, and AI chat in App and General modes.
-- **Update the app.** Open **Settings → App updates** to check for updates or enable automatic checks. When an update is available, confirm the download for your device’s architecture and follow the installation prompts.
+Download the package for your device from [GitHub Releases](https://github.com/zatxm/sshsail/releases/latest).
 
 ### Desktop
 
@@ -86,6 +77,15 @@ Move `user-data` along with the portable app. Saved passwords and private keys a
 
 To update SshSail, go to **Settings → General → App updates** and select **Check for updates**. When automatic updates are on, SshSail checks when you turn them on, at each launch, and every 6 hours while the app is open. Choose **Update** to see the download progress. The update closes open sessions and restarts the app after installation.
 
+### Phones
+
+For most phones, download the file ending in **`arm64.apk`**. For x86_64 devices or emulators, choose the file ending in `amd64.apk`. Open the APK and follow the installation prompts. For iOS, build from source.
+
+- **Connect for the first time.** Tap **＋** under **Hosts**, choose SSH or SFTP, enter the address and login details, then tap **Save and connect**. Verify the host key fingerprint on first connection.
+- **Bring your hosts over from desktop.** Go to **Settings → Backup and sync → Restore backup** and select the encrypted backup you exported on your computer. To import just your host configuration, use **Hosts → More → Import**.
+- **Work on the go.** Switch connections under **Sessions**. Open **More** in the upper right of an SSH session to monitor the host. Under **Tools**, you can find command sets, notes, and AI chat in App and General modes.
+- **Update the app.** Open **Settings → App updates** to check for updates or enable automatic checks. When an update is available, confirm the download for your device’s architecture and follow the installation prompts.
+
 ## Connect for the first time
 
 On desktop, connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
@@ -101,7 +101,7 @@ The interface starts in Simplified Chinese. To switch to English, click the sett
 
 You can also connect over Telnet, serial, Mosh, VNC, RDP, or ADB. Import or generate SSH private keys in **Keys**, and open **Known hosts** from the **Hosts** header. To reuse a login across several hosts, add a shared credential under **Settings → Security**.
 
-For Android connections, install Android SDK Platform-Tools. In an **ADB** host, detect an authorized device or enter its serial number or wireless debugging address and port. Install scrcpy to open screen mirroring when connecting.
+To connect a device over ADB, install SDK Platform-Tools. In an **ADB** host, detect an authorized device or enter its serial number or wireless debugging address and port. Install scrcpy to open screen mirroring when connecting.
 
 ## Everyday tasks
 
