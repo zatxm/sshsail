@@ -3,10 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"runtime"
 
 	"github.com/zatxm/fego/v26/ui"
 	"github.com/zatxm/sshsail/internal/sshconn"
 )
+
+// Mobile provides its own prompts. Linking desktop dialogs pulls in the entire workspace.
+const desktopPrompts = runtime.GOOS != "android" && runtime.GOOS != "ios"
 
 type promptWorkspace struct{}
 type authReply struct {
@@ -22,7 +26,7 @@ func authDialog(ctx context.Context, title, detail string, questions []sshconn.Q
 
 func authDialogWithPreview(ctx context.Context, title, detail, preview string, questions []sshconn.Question, choices []string) (string, []string, error) {
 	a, _ := ctx.Value(promptWorkspace{}).(*workspace)
-	if a == nil {
+	if !desktopPrompts || a == nil {
 		return "", nil, errors.New("需要交互式认证")
 	}
 	var reply authReply

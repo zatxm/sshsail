@@ -16,6 +16,9 @@ import (
 const savedSecretMask = "••••••••"
 
 func systemPrompt(ctx context.Context, kind, title, prompt string) (string, error) {
+	if !desktopPrompts {
+		return "", errors.New("需要交互式认证")
+	}
 	opts := []zenity.Option{zenity.Title(title), zenity.Context(ctx)}
 	switch kind {
 	case "password", "passphrase":

@@ -222,7 +222,7 @@ jobs:
       contents: write
     env:
       SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
-      APK: build/mobile/sshsail-${{ needs.verify.outputs.version }}-android.apk
+      APK: build/mobile/sshsail-${{ needs.verify.outputs.version }}-android
     steps:
       - uses: actions/checkout@v6
         with:
@@ -235,7 +235,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Build and sign Android APK
+      - name: Build, sign and verify Android APKs
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -247,25 +248,27 @@ jobs:
           printf '%s' "${KEYSTORE_BASE64:?Missing Android keystore}" | base64 --decode > "$keys/android.p12"
           printf '%s\n' "${KEYSTORE_PASSWORD:?Missing Android signing password}" > "$keys/password"
           unset KEYSTORE_BASE64 KEYSTORE_PASSWORD
-          FEGO_KEYSTORE="$keys/android.p12" bash scripts/build-mobile.sh android "$APK" < "$keys/password"
-      - name: Verify release certificate, version and architectures
-        shell: bash
-        run: |
-          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$APK"
-          "$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$APK" |
-            grep -F 'certificate SHA-256 digest: 8686162371fadd79b27dd07127a41dd40eea9c27c92c06893dd3f3e2a9a202a6'
-          info=$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$APK")
-          grep -F "package: name='io.github.zatxm.sshsail'" <<< "$info" | grep -F "versionName='$SSHSAIL_VERSION'"
-          grep -F "native-code: 'arm64-v8a' 'x86_64'" <<< "$info"
-      - name: Publish the signed APK
+          build_apk() {
+            local file="$APK-$1.apk" info
+            ANDROID_ARCHS="$1" FEGO_KEYSTORE="$keys/android.p12" bash scripts/build-mobile.sh android "$file" < "$keys/password"
+            "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$file"
+            "$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$file" |
+              grep -F 'certificate SHA-256 digest: 8686162371fadd79b27dd07127a41dd40eea9c27c92c06893dd3f3e2a9a202a6'
+            info=$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$file")
+            grep -F "package: name='io.github.zatxm.sshsail'" <<< "$info" | grep -F "versionName='$SSHSAIL_VERSION'"
+            grep -Fx "native-code: '$2'" <<< "$info"
+          }
+          build_apk arm64 arm64-v8a
+          build_apk amd64 x86_64
+      - name: Publish the signed APKs
         if: ${{ !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "$RELEASE_TAG" "$APK"-*.apk --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v6
         with:
           name: installers-android
-          path: ${{ env.APK }}
+          path: ${{ env.APK }}-*.apk
           if-no-files-found: error
 
   android-checksums:

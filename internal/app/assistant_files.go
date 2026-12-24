@@ -63,12 +63,15 @@ func readAttachment(file string, limit int) (string, *chatImage, error) {
 	if !st.Mode().IsRegular() || st.Size() > 32<<20 {
 		return "", nil, errors.New("附件过大或格式不支持")
 	}
-	if st.Size() > int64(limit) {
+	return ParseAttachment(file, io.NewSectionReader(f, 0, st.Size()), limit)
+}
+func ParseAttachment(file string, f *io.SectionReader, limit int) (string, *chatImage, error) {
+	if f.Size() > int64(limit) {
 		return "", nil, errors.New("附件超过大小上限")
 	}
 	ext := strings.ToLower(filepath.Ext(file))
 	if slices.Contains([]string{".docx", ".pptx", ".xlsx", ".odt", ".ods", ".odp"}, ext) {
-		z, e := zip.NewReader(f, st.Size())
+		z, e := zip.NewReader(f, f.Size())
 		if e != nil {
 			return "", nil, e
 		}
@@ -93,7 +96,7 @@ func readAttachment(file string, limit int) (string, *chatImage, error) {
 		if info.Width <= 0 || info.Height <= 0 || int64(info.Width)*int64(info.Height) > 24_000_000 {
 			return "", nil, errors.New("附件超过大小上限")
 		}
-		if st.Size() > 3584<<10 || max(info.Width, info.Height) > 8000 || !slices.Contains([]string{"jpeg", "png", "gif", "webp"}, format) {
+		if f.Size() > 3584<<10 || max(info.Width, info.Height) > 8000 || !slices.Contains([]string{"jpeg", "png", "gif", "webp"}, format) {
 			src, _, e := image.Decode(f)
 			if e != nil {
 				return "", nil, e

@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +45,7 @@ func appUpdateClient(enabled bool, proxy string) (*http.Client, func(), error) {
 	return &client, transport.CloseIdleConnections, nil
 }
 
-type appUpdate struct {
+type AppUpdate struct {
 	Version  string
 	Newer    bool
 	Asset    updateAsset
@@ -76,6 +78,8 @@ func updatePackage(version, system, arch, format string) string {
 		return ""
 	}
 	switch system {
+	case "android":
+		return "sshsail-" + version + "-android-" + arch + ".apk"
 	case "windows":
 		if format == "portable" {
 			return "SshSail-" + version + "-windows-" + arch + "-portable.zip"
@@ -132,8 +136,71 @@ func linuxUpdateFormat(executable, osRelease string) string {
 	return ""
 }
 
-func fetchAppUpdate(ctx context.Context, client *http.Client, endpoint, current, system, arch, format string) (appUpdate, error) {
-	var update appUpdate
+func CheckAppUpdate(ctx context.Context, current, system, format string, useProxy bool, proxy string) (AppUpdate, error) {
+	client, closeClient, err := appUpdateClient(useProxy, proxy)
+	if err != nil {
+		return AppUpdate{}, err
+	}
+	defer closeClient()
+	if system == "ios" {
+		return checkAppStore(ctx, client, current)
+	}
+	return fetchAppUpdate(ctx, client, updateLatestAPI, current, system, runtime.GOARCH, format)
+}
+
+func checkAppStore(ctx context.Context, client *http.Client, current string) (AppUpdate, error) {
+	const bundle = "io.github.zatxm.sshsail"
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://itunes.apple.com/lookup?bundleId="+bundle, nil)
+	if err != nil {
+		return AppUpdate{}, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return AppUpdate{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return AppUpdate{}, fmt.Errorf("App Store HTTP %d", resp.StatusCode)
+	}
+	var data struct {
+		Results []struct {
+			BundleID, Version string
+			TrackID           int64
+		}
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
+		return AppUpdate{}, err
+	}
+	for _, item := range data.Results {
+		if item.BundleID == bundle && item.TrackID > 0 {
+			currentVersion, err := updateVersion(current)
+			if err != nil {
+				return AppUpdate{}, err
+			}
+			latest, err := updateVersion(item.Version)
+			if err != nil {
+				return AppUpdate{}, err
+			}
+			return AppUpdate{Version: item.Version, Newer: slices.Compare(latest[:], currentVersion[:]) > 0,
+				NotesURL: fmt.Sprintf("https://apps.apple.com/app/id%d", item.TrackID)}, nil
+		}
+	}
+	return AppUpdate{}, errors.New("App Store 暂无可用的 SshSail 版本")
+}
+
+func (u AppUpdate) Download(ctx context.Context, useProxy bool, proxy, path string, report func(int)) error {
+	client, closeClient, err := appUpdateClient(useProxy, proxy)
+	if err != nil {
+		return err
+	}
+	defer closeClient()
+	return downloadAppUpdate(ctx, client, u.Asset, path, report)
+}
+
+func fetchAppUpdate(ctx context.Context, client *http.Client, endpoint, current, system, arch, format string) (AppUpdate, error) {
+	var update AppUpdate
 	local, err := updateVersion(current)
 	if err != nil {
 		return update, err
@@ -178,12 +245,7 @@ func fetchAppUpdate(ctx context.Context, client *http.Client, endpoint, current,
 	}
 	update.Version = strings.TrimPrefix(wire.Tag, "v")
 	update.NotesURL = updateReleasesURL + "/tag/" + wire.Tag
-	for i := range latest {
-		if latest[i] != local[i] {
-			update.Newer = latest[i] > local[i]
-			break
-		}
-	}
+	update.Newer = slices.Compare(latest[:], local[:]) > 0
 	if !update.Newer {
 		return update, nil
 	}

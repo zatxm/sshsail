@@ -50,6 +50,15 @@ func Seal(records map[string]json.RawMessage, pass string) ([]byte, error) {
 	return box.Seal(header, nil, data, header), nil
 }
 func Open(data []byte, pass string) (map[string]json.RawMessage, error) {
+	return open(data, pass, false)
+}
+
+// OpenInPlace consumes the caller's buffer so restoring a large archive needs no plaintext copy.
+func OpenInPlace(data []byte, pass string) (Records, error) {
+	return open(data, pass, true)
+}
+
+func open(data []byte, pass string, inPlace bool) (Records, error) {
 	start := len(backupMagic) + 16
 	if len(data) < start+28 || len(data) > MaxSize || !bytes.HasPrefix(data, []byte(backupMagic)) {
 		return nil, errors.New("无效的SshSail备份")
@@ -61,7 +70,11 @@ func Open(data []byte, pass string) (map[string]json.RawMessage, error) {
 	defer clear(key)
 	c, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCMWithRandomNonce(c)
-	plain, err := box.Open(nil, nil, data[start:], data[:start])
+	var dst []byte
+	if inPlace {
+		dst = data[start:start]
+	}
+	plain, err := box.Open(dst, nil, data[start:], data[:start])
 	if err != nil {
 		return nil, errors.New("备份密码错误或文件损坏")
 	}

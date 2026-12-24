@@ -19,16 +19,17 @@ import (
 
 type portableRecords = backup.Records
 type backupDevice struct {
-	Terminal         terminalDisplay `json:",omitzero"`
-	Language, Theme  string
-	Shortcuts        map[string]shortcutKey
-	StartupWindow    string       `json:",omitempty"`
-	WindowSizes      []windowSize `json:",omitzero"`
-	WindowPreset     windowSize   `json:",omitzero"`
-	Maximized        *bool
-	GPU              bool
-	Display          string `json:",omitempty"`
-	AutoCheckUpdates *bool  `json:",omitempty"`
+	MobilePaletteOnly bool            `json:",omitempty"`
+	Terminal          terminalDisplay `json:",omitzero"`
+	Language, Theme   string
+	Shortcuts         map[string]shortcutKey
+	StartupWindow     string       `json:",omitempty"`
+	WindowSizes       []windowSize `json:",omitzero"`
+	WindowPreset      windowSize   `json:",omitzero"`
+	Maximized         *bool
+	GPU               bool
+	Display           string `json:",omitempty"`
+	AutoCheckUpdates  *bool  `json:",omitempty"`
 }
 
 type backupProxy struct {
@@ -37,7 +38,10 @@ type backupProxy struct {
 }
 
 func unsealBackup(data []byte, pass string) (portableRecords, error) {
-	records, err := backup.Open(data, pass)
+	return normalizeBackup(backup.Open(data, pass))
+}
+
+func normalizeBackup(records portableRecords, err error) (portableRecords, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -314,6 +318,10 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			var d backupDevice
 			if id != "preferences" || json.Unmarshal(v, &d) != nil {
 				return s, l, bad
+			}
+			if d.MobilePaletteOnly {
+				s.Terminal.Palette = d.Terminal.Palette
+				continue
 			}
 			s.Terminal = d.Terminal
 			s.StartupWindow = d.StartupWindow

@@ -9,6 +9,13 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
+func TestAndroidMemory(t *testing.T) {
+	pss, rss := androidMemory("Rss: 192000 kB\nPss: 49000 kB\nPss_Anon: 32000 kB\nSwapPss: 10 kB\n")
+	if pss != 49000 || rss != 192000 {
+		t.Fatalf("PSS %d, RSS %d", pss, rss)
+	}
+}
+
 func TestAppThemeVariants(t *testing.T) {
 	if themeIndex("") != themeIndex("light") || themeIndex("unknown") != themeIndex("light") {
 		t.Fatal("missing and unknown themes must use classic white")

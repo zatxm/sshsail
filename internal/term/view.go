@@ -6,6 +6,34 @@ import (
 	"unicode/utf8"
 )
 
+// Single-character cell labels, so repainting a screen does not allocate.
+var asciiCellText = func() (text [utf8.RuneSelf]string) {
+	for i := range text {
+		text[i] = string(rune(i))
+	}
+	return
+}()
+
+const maxCellText = 4096
+
+// GlyphCache reuses single-rune labels when drawing a terminal.
+type GlyphCache map[rune]string
+
+func (cache *GlyphCache) Text(r rune) string {
+	if r >= 0 && r < utf8.RuneSelf {
+		return asciiCellText[r]
+	}
+	if s, ok := (*cache)[r]; ok {
+		return s
+	}
+	if *cache == nil || len(*cache) >= maxCellText {
+		*cache = make(map[rune]string)
+	}
+	s := string(r)
+	(*cache)[r] = s
+	return s
+}
+
 func (t *Terminal) Cursor() Cursor {
 	y := t.cy + t.view
 	return Cursor{

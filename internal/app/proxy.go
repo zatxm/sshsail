@@ -111,3 +111,10 @@ func cliProxyEnv(env []string, enabled bool, address string) ([]string, error) {
 	}
 	return out, nil
 }
+
+func MobileProxy(address string) (*sshconn.Proxy, error) {
+	if address == "" {
+		return nil, errMissingProxy
+	}
+	return (Profile{UseProxy: true, syncProxyURL: address}).proxy()
+}

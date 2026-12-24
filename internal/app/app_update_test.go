@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -122,6 +124,8 @@ func TestAppUpdateProxySwitchRequiresAddress(t *testing.T) {
 func TestAppUpdateSelectsVerifiedInstaller(t *testing.T) {
 	const latest = "26.1202.100005"
 	const name = "SshSail-" + latest + "-macos-arm64.pkg"
+	const armAPK = "sshsail-" + latest + "-android-arm64.apk"
+	const amdAPK = "sshsail-" + latest + "-android-amd64.apk"
 	const size = 1000
 	digest := strings.Repeat("a", 64)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,8 +133,10 @@ func TestAppUpdateSelectsVerifiedInstaller(t *testing.T) {
 			{"name":"%s","state":"starter","size":%d,"digest":"sha256:%s"},
 			{"name":"SshSail-%s-macos-amd64.pkg","state":"uploaded","size":%d,"digest":"sha256:%s"},
 			{"name":"%s","state":"uploaded","size":%d,"digest":"sha256:invalid"},
+			{"name":"%s","state":"uploaded","size":%d,"digest":"sha256:%s"},
+			{"name":"%s","state":"uploaded","size":%d,"digest":"sha256:%s"},
 			{"name":"%s","state":"uploaded","size":%d,"digest":"sha256:%s"}
-		]}`, latest, name, size, digest, latest, size, digest, name, size, name, size, digest)
+		]}`, latest, name, size, digest, latest, size, digest, name, size, name, size, digest, armAPK, size, digest, amdAPK, size, digest)
 	}))
 	defer server.Close()
 
@@ -143,13 +149,18 @@ func TestAppUpdateSelectsVerifiedInstaller(t *testing.T) {
 		{latest, "darwin", "arm64", "", false},
 		{"26.1202.110005", "darwin", "arm64", "", false},
 		{"0.1.108", "windows", "arm64", "", true},
+		{"26.1201.100005", "android", "arm64", armAPK, true},
+		{"26.1201.100005", "android", "amd64", amdAPK, true},
+		{latest, "android", "arm64", "", false},
+		{"26.1203.100005", "android", "arm64", "", false},
+		{"26.1201.100005", "android", "arm", "", true},
 	} {
 		update, err := fetchAppUpdate(t.Context(), server.Client(), server.URL, tc.current, tc.system, tc.arch, "")
 		if err != nil || update.Version != latest || update.Newer != tc.newer || update.Asset.Name != tc.want {
 			t.Fatalf("%+v returned %+v, %v", tc, update, err)
 		}
 		if tc.want != "" && (update.Asset.SHA256 != digest || update.Asset.Size != size ||
-			update.Asset.URL != updateReleasesURL+"/download/v"+latest+"/"+name) {
+			update.Asset.URL != updateReleasesURL+"/download/v"+latest+"/"+tc.want) {
 			t.Fatalf("wrong asset %+v", update.Asset)
 		}
 	}
@@ -257,7 +268,7 @@ func TestAppUpdatePromptShowsAfterAnotherDialog(t *testing.T) {
 
 	current := ui.Dialog("Existing dialog", ui.Text("Keep this interaction"))
 	a.showDialog(current, nil)
-	a.update.release = appUpdate{
+	a.update.release = AppUpdate{
 		Version: "26.1202.235959",
 		Newer:   true,
 		Asset:   updateAsset{Name: "sshsail.deb", Size: 1000},
@@ -299,5 +310,48 @@ func TestAppUpdateProgressCanBeDismissedDuringDownload(t *testing.T) {
 	progress.set(84)
 	if progress.shown || a.update.phase != updateDownloading {
 		t.Fatal("closing the progress popup altered the download")
+	}
+}
+
+func TestAppStoreUpdateOnlyAcceptsSshSail(t *testing.T) {
+	for _, tc := range []struct {
+		records string
+		want    bool
+	}{
+		{`{"bundleId":"io.github.zatxm.sshsail","version":"26.1224.113000","trackId":101}`, true},
+		{`{"bundleId":"io.github.zatxm.other","version":"26.1224.113000","trackId":101}`, false},
+		{`{"bundleId":"io.github.zatxm.sshsail","version":"26.1224.113000","trackId":0}`, false},
+		{"", false},
+	} {
+		client := &http.Client{Transport: driveTestTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != "itunes.apple.com" || r.URL.Query().Get("bundleId") != "io.github.zatxm.sshsail" {
+				t.Fatal(r.URL)
+			}
+			return driveReply(r, 200, `{"results":[`+tc.records+`]}`), nil
+		})}
+		u, err := checkAppStore(t.Context(), client, "26.1224.100000")
+		if tc.want != (err == nil) || tc.want && (!u.Newer || u.NotesURL != "https://apps.apple.com/app/id101" || u.Asset.Name != "") {
+			t.Fatalf("got %+v, %v", u, err)
+		}
+	}
+}
+
+func TestAppUpdateCanceledDownload(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "start")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	u := AppUpdate{Asset: updateAsset{URL: server.URL, Size: 100}}
+	err := u.Download(ctx, false, "", filepath.Join(dir, "update.apk"), func(int) { cancel() })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) > 0 {
+		t.Fatal("partial APK left on disk", err)
 	}
 }

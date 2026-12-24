@@ -302,8 +302,7 @@ func (a *workspace) readDiagnostic(ctx context.Context, t *tab, name string) (st
 			done <- result{stream: t.term.monitorStream()}
 			return
 		case "utc_time", "uptime", "disk_free":
-			lookup := map[string]string{"utc_time": "date -u", "uptime": "uptime", "disk_free": "df -h /"}
-			r := result{command: lookup[name]}
+			r := result{command: remoteDiagnostics[name]}
 			if t.profile != nil {
 				link, ok := t.term.link.(nativeShell)
 				if !ok || link.conn == nil || t.profile.InteractiveOnly {
@@ -360,20 +359,28 @@ func (a *workspace) readDiagnostic(ctx context.Context, t *tab, name string) (st
 		if r.command == "" {
 			return r.text, r.err
 		}
+		if r.remote != nil {
+			return runDiagnostic(ctx, r.remote, r.command)
+		}
 		run, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
-		if r.remote == nil {
-			return localDiagnostic(run, name)
-		}
-		res, err := r.remote.Exec(run, r.command, 4096)
-		if err != nil {
-			return "", err
-		}
-		if res.ExitCode != 0 {
-			return fmt.Sprintf("Unavailable (exit %d)", res.ExitCode), nil
-		}
-		return redactSensitive(string(res.Output)), nil
+		return localDiagnostic(run, name)
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+var remoteDiagnostics = map[string]string{"utc_time": "date -u", "uptime": "uptime", "disk_free": "df -h /"}
+
+func runDiagnostic(ctx context.Context, conn *sshconn.Conn, command string) (string, error) {
+	run, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	res, err := conn.Exec(run, command, 4096)
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Sprintf("Unavailable (exit %d)", res.ExitCode), nil
+	}
+	return redactSensitive(string(res.Output)), nil
 }

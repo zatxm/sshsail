@@ -24,6 +24,7 @@ type aiProvider struct {
 	ID, Name, Kind, Endpoint, Model, KeyRef        string
 	UseProxy                                       bool `json:",omitempty"`
 	proxyURL                                       string
+	mobile                                         bool
 	Preset, ModelsURL, Format, AuthHeader, CLIPath string            `json:",omitempty"`
 	Disabled                                       bool              `json:",omitempty"`
 	Models, HiddenModels                           []string          `json:",omitempty"`
@@ -102,7 +103,7 @@ func (p aiProvider) chatRoute() string {
 func providerAnswer(ctx context.Context, p aiProvider, key string, history []chatTurn, update func(string), usage *tokenUsage, tools *[]assistantCall) (string, error) {
 	if p.cli() {
 		if tools != nil {
-			history = textToolHistory(history)
+			history = p.textToolHistory(history)
 		}
 		return cliReply(ctx, p, history, usage)
 	}
@@ -180,7 +181,7 @@ func providerAnswer(ctx context.Context, p aiProvider, key string, history []cha
 		msg := strings.ToLower(string(detail))
 		if strings.Contains(msg, "tool") || strings.Contains(msg, "function") {
 			res.Body.Close()
-			return providerAnswer(ctx, p, key, textToolHistory(original), update, usage, nil)
+			return providerAnswer(ctx, p, key, p.textToolHistory(original), update, usage, nil)
 		}
 	}
 	if res.StatusCode/100 != 2 {

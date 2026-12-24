@@ -232,42 +232,55 @@ func readHostSource(kind, file string, input hostSourceInput) (HostBundle, int, 
 			return b, 0, e
 		}
 		defer clear(data)
-		if kind == "SshSail" {
-			keys := input.keys
-			b, e = decodeHosts(data, keys)
-			if errors.Is(e, errHostKeys) && keys == (hostExportKeys{}) {
-				if cfg, err := loadSettings(); err == nil {
-					if saved, err := cfg.exportKeys(); err == nil {
-						b, e = decodeHosts(data, saved)
-					}
+		return r.readFile(filepath.Base(file), data)
+	}
+	return r.finish(err)
+}
+
+func (r *hostReader) readFile(file string, data []byte) (HostBundle, int, error) {
+	var b HostBundle
+	var err, e error
+	kind, input := r.kind, r.input
+	if kind == "SshSail" {
+		keys := input.keys
+		b, e = decodeHosts(data, keys)
+		if errors.Is(e, errHostKeys) && keys == (hostExportKeys{}) {
+			if cfg, err := loadSettings(); err == nil {
+				if saved, err := cfg.exportKeys(); err == nil {
+					b, e = decodeHosts(data, saved)
 				}
 			}
-			return b, 0, e
 		}
-		if kind == "Motty" {
-			return readMottyCatalog(bytes.TrimPrefix(data, []byte{239, 187, 191}), input.password)
+		return b, 0, e
+	}
+	if kind == "Motty" {
+		return readMottyCatalog(bytes.TrimPrefix(data, []byte{239, 187, 191}), input.password)
+	}
+	if kind == "ServerBox" && bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
+		gz, e := gzip.NewReader(bytes.NewReader(data))
+		if e != nil {
+			return b, 0, errHostFile
 		}
-		if kind == "ServerBox" && bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
-			gz, e := gzip.NewReader(bytes.NewReader(data))
-			if e != nil {
-				return b, 0, errHostFile
-			}
-			data, e = io.ReadAll(io.LimitReader(gz, hostFileLimit+1))
-			gz.Close()
-			if e != nil {
-				return b, 0, errHostFile
-			}
-		}
-		if kind == "Xshell" && bytes.HasPrefix(data, []byte("PK")) {
-			err = r.xshellArchive(data)
-		} else {
-			err = r.parse(filepath.Base(file), data)
+		data, e = io.ReadAll(io.LimitReader(gz, hostFileLimit+1))
+		gz.Close()
+		if e != nil {
+			return b, 0, errHostFile
 		}
 	}
+	if kind == "Xshell" && bytes.HasPrefix(data, []byte("PK")) {
+		err = r.xshellArchive(data)
+	} else {
+		err = r.parse(filepath.Base(file), data)
+	}
+	return r.finish(err)
+}
+
+func (r *hostReader) finish(err error) (HostBundle, int, error) {
+	var b HostBundle
 	if err != nil {
 		return b, 0, err
 	}
-	if kind == "XPipe" {
+	if r.kind == "XPipe" {
 		r.xpipeHosts()
 	}
 	return r.bundle(b)

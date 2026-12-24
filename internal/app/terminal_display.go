@@ -139,3 +139,19 @@ func displayColors(name string, theme ui.Theme) terminalColors {
 	v.cursorText = contrastInk(v.cursor)
 	return v
 }
+
+func PaletteNames() []string {
+	var names []string
+	for _, p := range terminalPalettes() {
+		names = append(names, p.name)
+	}
+	return names
+}
+func PaletteColors(name string, light bool) (ui.Color, ui.Color, ui.Color, [16][3]uint8) {
+	t := ui.Dark
+	if light {
+		t = ui.Light
+	}
+	c := displayColors(name, t)
+	return c.ink, c.paper, c.cursor, c.ansi
+}

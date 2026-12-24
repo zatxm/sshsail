@@ -7,11 +7,15 @@ import (
 	"image/png"
 	"maps"
 	"os"
+	"runtime/debug"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
 	"github.com/zatxm/sshsail/assets"
+	"github.com/zatxm/sshsail/internal/app"
 	"github.com/zatxm/sshsail/internal/backup"
 )
 
@@ -28,27 +32,43 @@ var (
 )
 
 type phone struct {
+	browse              func(string) bool
+	install             func(string) bool
+	checkingUpdate      context.Context
+	stopUpdateTimer     func()
+	background, syncing bool
+	revision            uint64
+
+	locked bool
 	*fego.Application
-	doc          *ui.Document
-	root, status *ui.Element
-	win          *fego.Window
-	store        vault
+	doc                  *ui.Document
+	root, status, notice *ui.Element
+	win                  *fego.Window
+	store                vault
 	state
-	pick     func(string) (*os.File, error)
-	back     func()
-	page     context.Context
-	leave    context.CancelFunc
-	sessions []*session
-	active   *session
-	listing  bool
-	busy     bool
-	chat     []message
+	pick                        func(string) (*os.File, error)
+	back                        func()
+	page                        context.Context
+	leave                       context.CancelFunc
+	sessions                    []*session
+	active                      *session
+	command                     commandSend
+	listing, rootPage           bool
+	busy                        bool
+	chat                        []message
+	general                     bool
+	chatID, modelID, chatSource string
+	chatSession                 *session
+	collapsed                   map[string]bool
 }
 
-func Run(dir string, key []byte, pick func(string) (*os.File, error)) {
-	a := &phone{Application: fego.NewApp(), pick: pick}
+func Run(dir string, key []byte, pick func(string) (*os.File, error), browse, install func(string) bool) {
+	a := &phone{Application: fego.NewApp(), pick: pick, browse: browse, install: install}
 	var err error
 	a.store, a.state, err = openVault(dir, key)
+	if err == nil {
+		a.migrateAI()
+	}
 	clear(key)
 	a.init(err)
 	a.WhenReady(func() {
@@ -58,6 +78,11 @@ func Run(dir string, key []byte, pick func(string) (*os.File, error)) {
 			return
 		}
 		a.win = w
+		w.After(time.Second, ReleaseMemory)
+		w.After(3*time.Second, a.autoSync)
+		if err == nil {
+			a.scheduleUpdate(6 * time.Second)
+		}
 		w.OnClose(func(e *fego.CloseEvent) {
 			if a.doc.OverlayOpen() {
 				e.PreventDefault()
@@ -87,6 +112,10 @@ func (a *phone) init(err error) {
 		a.root.Children(ui.WrappedText(err.Error()).TextColor(red).Padding(24))
 		return
 	}
+	if a.Lock.Enabled() {
+		a.lock()
+		return
+	}
 	a.home()
 }
 
@@ -99,11 +128,47 @@ type documentView interface {
 
 type view struct {
 	documentView
-	a *phone
+	a    *phone
+	host fego.Host
 }
 
-func (a *phone) Mount(h fego.Host) fego.View { return &view{a.doc.Mount(h).(documentView), a} }
+func (a *phone) Mount(h fego.Host) fego.View { return &view{a.doc.Mount(h).(documentView), a, h} }
+
+var releasing atomic.Bool
+
+// ReleaseMemory keeps reclamation off the UI thread and coalesces platform notifications.
+func ReleaseMemory() {
+	if releasing.CompareAndSwap(false, true) {
+		go func() {
+			defer releasing.Store(false)
+			debug.FreeOSMemory()
+			releaseImagePages()
+		}()
+	}
+}
+
 func (v *view) Event(e fego.Event) {
+	if c := &v.a.command; c.input != nil {
+		switch e.Kind {
+		case fego.PointerDown, fego.PointerUp:
+			if e.Button == 1 && c.input.ContainsFocus() && !v.a.doc.OverlayOpen() {
+				_, _, scale := v.host.Size()
+				if c.tap(e, scale) {
+					return
+				}
+			} else {
+				c.pressed = false
+			}
+		case fego.PointerCancel, fego.Focus, fego.Resize:
+			c.pressed = false
+		}
+	}
+	if e.Kind == fego.Focus {
+		if !e.Focused && !v.a.background {
+			ReleaseMemory()
+		}
+		v.a.background = !e.Focused
+	}
 	if s := v.a.active; s != nil && s.canvas != nil && e.Kind == fego.Scroll && !v.a.doc.OverlayOpen() {
 		if s.scroll(e) {
 			return
@@ -133,6 +198,9 @@ func badge(name string) *ui.Element {
 	return ui.Row(ui.Text(name).FontSize(12).TextColor(blue).Bold()).Padding(6, 9).Background(pale).Radius(9).Center()
 }
 func icon(name string, c ui.Color) *ui.Element {
+	if name == "设置" {
+		return app.MobileIcon("settings", 22, c)
+	}
 	return ui.Canvas(22, 22, func(p *ui.Painter) {
 		line := func(x, y, u, v float32) { p.Line(x, y, u, v, 1.8, c) }
 		rect := func(x, y, w, h float32) {
@@ -157,10 +225,6 @@ func icon(name string, c ui.Color) *ui.Element {
 			rect(13, 2, 7, 7)
 			rect(2, 13, 7, 7)
 			rect(13, 13, 7, 7)
-		case "我的":
-			p.Circle(11, 11, 9, c)
-			p.Circle(11, 11, 6.8, white)
-			p.Circle(11, 11, 3, c)
 		case "返回":
 			line(14, 3, 6, 11)
 			line(6, 11, 14, 19)
@@ -183,26 +247,32 @@ func glyph(name string, fn func()) *ui.Element {
 func (a *phone) show(name string, back func(), content *ui.Element, actions ...*ui.Element) {
 	a.leave()
 	a.page, a.leave = context.WithCancel(context.Background())
+	if a.active != nil {
+		a.active.canvas = nil
+	}
 	a.active = nil
+	a.command = commandSend{}
 	a.listing = false
+	a.rootPage = back == nil
 	a.busy = false
 	a.back = back
 	bar := row().Height(60).Padding(0, 12).Background(white).Radius(0).Gap(4)
 	var top []*ui.Element
-	if back != nil {
+	if back != nil && !a.locked {
 		top = append(top, glyph("返回", back))
-	} else {
+	} else if !a.locked {
 		top = append(top, ui.Image(logo).Size(35, 35))
 	}
 	top = append(top, title(name).FontSize(20).Grow(1))
 	bar.Children(append(top, actions...)...)
-	a.status = ui.WrappedText("").Hidden(true).Padding(8, 16).FontSize(14)
-	elems := []*ui.Element{bar, ui.Separator(), a.status, content}
+	a.status = ui.WrappedText("").FontSize(14).FillWidth()
+	a.notice = col(a.status).Padding(8, 16).Hidden(true)
+	elems := []*ui.Element{bar, ui.Separator(), a.notice, content}
 	if back == nil {
 		links := []struct {
 			name string
 			fn   func()
-		}{{"主机", a.home}, {"会话", a.sessionList}, {"工具", a.tools}, {"我的", a.settings}}
+		}{{"主机", a.home}, {"会话", a.sessionList}, {"工具", a.tools}, {"设置", a.settings}}
 		nav := row().Padding(4, 8).Gap(2).Background(white).Radius(0).Height(65)
 		var items []*ui.Element
 		for _, link := range links {
@@ -225,13 +295,14 @@ func (a *phone) show(name string, back func(), content *ui.Element, actions ...*
 	}
 	a.root.Children(elems...)
 }
-func (a *phone) info(msg string) { a.status.TextColor(blue).SetText(msg).Hidden(msg == "") }
+func (a *phone) info(msg string) { a.status.TextColor(blue).SetText(msg); a.notice.Hidden(msg == "") }
 func (a *phone) fail(err error) {
 	if errors.Is(err, context.Canceled) {
 		a.info("")
 		return
 	}
-	a.status.TextColor(red).SetText(err.Error()).Hidden(false)
+	a.status.TextColor(red).SetText(err.Error())
+	a.notice.Hidden(false)
 }
 func (a *phone) confirm(name, msg, verb string, fn func()) {
 	a.doc.ShowDialog(ui.Dialog(name, ui.WrappedText(msg), button("取消", a.doc.CloseDialog), primary(verb, func() { a.doc.CloseDialog(); fn() })).Width(330))
@@ -242,6 +313,7 @@ func (a *phone) save(next state) bool {
 		return false
 	}
 	a.state = next
+	a.revision++
 	return true
 }
 func (a *phone) change(fn func(backup.Records) error, after func()) {
@@ -288,45 +360,4 @@ func task[T any](a *phone, status string, control *ui.Element, fn func(context.C
 
 func virtual(n int, height float32, build func(int) *ui.Element) *ui.Element {
 	return ui.VirtualList(ui.VirtualListOptions{Count: n, EstimatedHeight: height}, build).Element.Fill()
-}
-
-func (a *phone) home() {
-	search := ui.TextInput("").Placeholder("搜索主机、地址或目录").Height(44).FillWidth()
-	list := ui.Column().Fill()
-	names := keys(a.Items, "host")
-	render := func(query string) {
-		var hosts []host
-		for _, name := range names {
-			h := get[host](a.Items, "host/"+name)
-			if h.mobileProtocol() && strings.Contains(strings.ToLower(h.Name+" "+h.Address+" "+h.User+" "+h.Group), strings.ToLower(strings.TrimSpace(query))) {
-				hosts = append(hosts, h)
-			}
-		}
-		if len(hosts) == 0 {
-			if query != "" {
-				list.Children(hint("没有匹配的主机"))
-				return
-			}
-			search.Hidden(true)
-			list.Children(ui.ScrollView(col(tile(
-				title("连接你的第一台主机").FontSize(19),
-				hint("添加 SSH 或 SFTP 主机，也可导入桌面备份。"),
-				primary("新增主机", func() { a.editHost("") }),
-				button("备份和同步", a.backups),
-			).Padding(20).Gap(14))).Fill())
-			return
-		}
-		list.Children(virtual(len(hosts), 84, func(i int) *ui.Element {
-			h := hosts[i]
-			detail := fmt.Sprintf("%s@%s · %d", h.User, h.Address, h.Port)
-			if h.Group != "" {
-				detail = h.Group + "  /  " + detail
-			}
-			open := row(badge(h.Protocol), col(title(h.Name), ui.Text(detail).FontSize(13).Muted().Clip()).Gap(5).Grow(1).Clip()).Grow(1).Label(h.Name).OnClick(func() { a.connect(h) })
-			return col(row(open, glyph("更多", func() { a.editHost(h.Name) })).Background(white).Radius(14).Border(edge).Padding(10, 8, 10, 14).Height(73)).Padding(0, 0, 9, 0)
-		}))
-	}
-	search.OnChange(render)
-	render("")
-	a.show("主机", nil, col(search, list).Padding(14).Fill(), action("目录", a.groups), glyph("新增", func() { a.editHost("") }).Background(pale))
 }

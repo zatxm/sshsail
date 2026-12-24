@@ -110,11 +110,14 @@ func syncFileObject(ctx context.Context, p syncPrefs, secret, method string, dat
 	if !ok {
 		return remoteBackup{}, errors.New("此连接不支持云备份文件操作")
 	}
+	return syncRemoteFile(remote, p.File, method, data, previous)
+}
+func syncRemoteFile(remote syncFileRemote, remotePath, method string, data []byte, previous string) (remoteBackup, error) {
 	home, err := remote.Getwd()
 	if err != nil {
 		return remoteBackup{}, err
 	}
-	folder := path.Dir(p.File)
+	folder := path.Dir(remotePath)
 	write := method == "probe" || method == "PUT"
 	if err := prepareSyncFileDirectory(remote, home, folder, write); err != nil {
 		if !write && errors.Is(err, fs.ErrNotExist) {
@@ -122,7 +125,7 @@ func syncFileObject(ctx context.Context, p syncPrefs, secret, method string, dat
 		}
 		return remoteBackup{}, err
 	}
-	file := path.Join(home, p.File)
+	file := path.Join(home, remotePath)
 	switch method {
 	case "probe":
 		return remoteBackup{}, nil

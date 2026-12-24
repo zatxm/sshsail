@@ -2,9 +2,11 @@
 
 **简体中文** · [English](README.en.md)
 
-SshSail 是一款适用于 Linux、Windows 和 macOS 的轻量桌面终端，内置 **AI 助手** 和 **[ZCode](#zcode)**。你可以让 AI 按简称打开 SSH 连接、查看主机负载，也可以用 ZCode 让多个 AI 编程助手在同一个项目里分工协作。
+SshSail 是一款轻量 SSH 客户端，支持 **Android 手机** 和 **Linux、Windows、macOS 桌面**。你可以在电脑上整理主机，在手机上恢复加密备份，随时连接服务器、查看负载或传输文件。
 
-[下载 SshSail](https://github.com/zatxm/sshsail/releases/latest) · [安装指南](#下载与安装) · [第一次连接](#第一次连接) · [LINUX DO 社区](https://linux.do)
+手机端和桌面端都内置 **AI 助手**。桌面端还提供 **[ZCode](#zcode)**，让多个 AI 编程助手在同一个项目里分工协作。
+
+[下载 SshSail](https://github.com/zatxm/sshsail/releases/latest) · [Android 手机端](#android) · [桌面端安装](#桌面端) · [桌面端首次连接](#第一次连接) · [LINUX DO 社区](https://linux.do)
 
 ## ZCode
 
@@ -55,7 +57,20 @@ ZCode 在项目任务中按需使用节省 Token、提高缓存命中率、任�
 
 ## 下载与安装
 
-Ubuntu 的 amd64 安装包约 8.6 MiB。下载与你的系统和处理器匹配的安装包。Intel 或 AMD 电脑一般选 `amd64` 或 `x86_64`，ARM 电脑选 `arm64` 或 `aarch64`。Mac 可在「关于本机」查看芯片，Apple M 系列选 `arm64`，Intel 选 `amd64`。[下载 SshSail](https://github.com/zatxm/sshsail/releases/latest)
+从 [GitHub Releases](https://github.com/zatxm/sshsail/releases/latest) 下载适合你设备的安装包。iOS 请自行编译。
+
+### Android
+
+大多数安卓手机选择 **`-android-arm64.apk`**。只有使用 x86_64 处理器的设备或模拟器才选 `-android-amd64.apk`。下载后打开 APK，按系统提示安装。
+
+- **第一次连接**　在 **主机** 页点 **＋**，选择 SSH 或 SFTP，填写地址和登录信息，点 **保存并连接**。首次连接前请核对主机指纹。
+- **从电脑迁移**　在 **设置 → 备份和同步 → 恢复备份** 选择桌面端导出的加密备份。也可以在 **主机 → 更多 → 导入** 中只导入主机配置。
+- **日常使用**　在 **会话** 中切换连接，在 SSH 会话右上角的 **更多** 中查看主机监控。打开 **工具** 可使用指令集、笔记和 AI 的 App、通用两种对话模式。
+- **在线更新**　在 **设置 → 应用更新** 中检查更新或开启自动检查。发现新版本后，确认下载与设备架构匹配的 APK，再按系统提示安装。
+
+### 桌面端
+
+Ubuntu 的 amd64 安装包约 8.6 MiB。Intel 或 AMD 电脑一般选 `amd64` 或 `x86_64`，ARM 电脑选 `arm64` 或 `aarch64`。Mac 可在「关于本机」查看芯片，Apple M 系列选 `arm64`，Intel 选 `amd64`。
 
 | 系统 | 选择的文件 | 安装方法 |
 | --- | --- | --- |
@@ -73,7 +88,7 @@ Ubuntu 的 amd64 安装包约 8.6 MiB。下载与你的系统和处理器匹配�
 
 ## 第一次连接
 
-你可以在同一个窗口连接多台主机、传输文件、使用远程桌面和查看主机负载，也可以把常用命令和巡检记录保存在关联笔记里。
+在桌面端，你可以在同一个窗口连接多台主机、传输文件、使用远程桌面和查看主机负载，也可以把常用命令和巡检记录保存在关联笔记里。
 
 ![经典白主题下，左侧按目录管理主机，中间是 SSH 终端，右侧显示 CPU、内存、磁盘和网络监控](docs/screenshots/terminal-classic-white.png)
 

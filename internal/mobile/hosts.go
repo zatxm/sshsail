@@ -17,18 +17,20 @@ import (
 	"github.com/zatxm/sshsail/internal/sshconn"
 )
 
-func (a *phone) editHost(old string) {
+func (a *phone) editHost(old string) { a.hostForm(old, "") }
+func (a *phone) hostForm(old, folder string) {
 	h := get[host](a.Items, "host/"+old)
 	heading := "修改主机"
 	if old == "" {
 		h.Protocol = "SSH"
 		h.Port = 22
+		h.Group = folder
 		heading = "新增主机"
 	}
 	protocols := []string{"SSH", "SFTP"}
 	protocol := ui.Select(protocols, max(0, slices.Index(protocols, h.Protocol))).FloatingLabel("协议").Width(118).Height(46)
 	name := field("名称", h.Name)
-	groups := append([]string{""}, keys(a.Items, "host-group")...)
+	groups := append([]string{""}, hostFolders(a.Items)...)
 	if !slices.Contains(groups, h.Group) {
 		groups = append(groups, h.Group)
 	}
@@ -51,13 +53,33 @@ func (a *phone) editHost(old string) {
 	password := field("密码", "").Password(true)
 	login := h.login(a.Items)
 	keep := ui.Checkbox("保留已保存的密码", true).Hidden(login.Password == "" && login.Shared == "")
+	credential, shared := a.loginPicker(login, user, password, keep)
 	ids := append([]string{""}, keys(a.Items, "identity")...)
 	labels := []string{"不使用私钥"}
 	for _, id := range ids[1:] {
 		labels = append(labels, get[backup.Identity](a.Items, "identity/"+id).Name)
 	}
 	key := ui.Select(labels, max(0, slices.Index(ids, h.identity(a.Items)))).FloatingLabel("私钥").Height(46).FillWidth()
-	fields := tile(row(name.Grow(1), protocol), group, row(address.Grow(1), port), row(user.Grow(1), auth), password, keep, key).Gap(18).Padding(15, 14)
+	keepAlive := field("保活间隔（秒，0 使用 30 秒）", strconv.Itoa(h.KeepAlive))
+	interactive := ui.Switch("仅交互式登录", h.InteractiveOnly)
+	proxy := ui.Switch("出站代理", h.UseProxy)
+	hops := []string{"不使用通道"}
+	for _, id := range keys(a.Items, "host") {
+		if id != old && get[host](a.Items, "host/"+id).Protocol == "SSH" {
+			hops = append(hops, id)
+		}
+	}
+	preserved := -1
+	start := max(0, slices.Index(hops, h.JumpHost))
+	if h.Tunnel.Address != "" || h.Jump != "" || h.JumpHost != "" && start == 0 {
+		preserved = len(hops)
+		start = preserved
+		hops = append(hops, "保留原 SSH 通道")
+	}
+	hop := ui.Select(hops, start).FloatingLabel("SSH 通道").FillWidth().Height(46)
+	advanced := col(keepAlive, interactive, proxy, hop).Hidden(true)
+	toggle := ui.Switch("高级设置", false).OnToggle(func(on bool) { advanced.Hidden(!on) })
+	fields := tile(row(name.Grow(1), protocol), group, row(address.Grow(1), port), row(user.Grow(1), auth), credential, password, keep, key, toggle, advanced).Gap(18).Padding(15, 14)
 	save := func(open bool) {
 		next := h
 		next.Name = strings.TrimSpace(name.Text())
@@ -70,13 +92,58 @@ func (a *phone) editHost(old string) {
 		next.User = strings.TrimSpace(user.Text())
 		next.Auth = methods[auth.Selected()]
 		if next.Auth == "key" && key.Selected() == 0 {
-			a.fail(errors.New("请选择私钥，或先到「我的」导入私钥"))
+			a.fail(errors.New("请选择私钥，或先到「设置」导入私钥"))
 			return
 		}
 		next.Group = groups[group.Selected()]
+		if i := hop.Selected(); i != preserved {
+			next.JumpHost, next.Tunnel, next.Jump = "", tunnel{}, ""
+			if i > 0 {
+				next.JumpHost = hops[i]
+			}
+		}
+
+		var err error
+		next.KeepAlive, err = strconv.Atoi(strings.TrimSpace(keepAlive.Text()))
+		if err != nil {
+			a.fail(errors.New("请输入有效的保活间隔"))
+			return
+		}
+		next.InteractiveOnly, next.UseProxy = interactive.Checked(), proxy.Checked()
+		if next.UseProxy && a.Proxy == "" {
+			a.fail(errors.New("请先在设置中填写代理地址"))
+			return
+		}
 		a.change(func(r backup.Records) error {
-			return writeHost(r, old, next, password.Text(), ids[key.Selected()], keep.Checked())
+			pass := password.Text()
+			id := shared()
+			if id != "" {
+				pass = ""
+			}
+			if err := writeHost(r, old, next, pass, ids[key.Selected()], keep.Checked() && login.Shared == ""); err != nil {
+				return err
+			}
+			if next.JumpHost != "" && hop.Selected() != preserved {
+				seen := map[string]bool{next.Name: true}
+				for id := next.JumpHost; id != ""; {
+					p := get[host](r, "host/"+id)
+					if seen[id] || p.Protocol != "SSH" {
+						return errors.New("SSH 通道无效或形成循环")
+					}
+					seen[id] = true
+					id = p.JumpHost
+				}
+			}
+			if id != "" {
+				c := get[backup.Credential](r, "credential/"+id)
+				if c.Password == "" || c.User != "" && c.User != next.User {
+					return errors.New("登录凭证已更改，请重新选择")
+				}
+				put(r, "login/"+next.Name, backup.Login{Shared: id, Account: next.Account})
+			}
+			return nil
 		}, func() {
+			a.reveal(next.Group)
 			a.home()
 			if open {
 				a.connect(get[host](a.Items, "host/"+next.Name))
@@ -87,34 +154,10 @@ func (a *phone) editHost(old string) {
 	content := []*ui.Element{fields, buttons, hint("密码留空可在连接时输入。更改连接地址或用户后需重新输入密码。")}
 	if old != "" {
 		content = append(content, button("删除主机", func() {
-			a.confirm("删除主机", fmt.Sprintf("删除“%s”及其保存的登录信息？", old), "删除", func() { a.change(func(r backup.Records) error { dropHost(r, old); return nil }, a.home) })
+			a.confirm("删除主机", fmt.Sprintf("删除“%s”及其保存的登录信息？", old), "删除", func() { a.change(func(r backup.Records) error { return dropHost(r, old) }, a.home) })
 		}).TextColor(red).FillWidth())
 	}
 	a.show(heading, a.home, scroll(content...))
-}
-
-func (a *phone) groups() {
-	input := field("新目录", "")
-	content := []*ui.Element{row(input.Grow(1), primary("新增", func() {
-		name := strings.TrimSpace(input.Text())
-		if !validName(name) {
-			a.fail(errors.New("请输入目录名称"))
-			return
-		}
-		a.change(func(r backup.Records) error { put(r, "host-group/"+name, name); return nil }, a.groups)
-	}))}
-	for _, name := range keys(a.Items, "host-group") {
-		n := 0
-		for _, id := range keys(a.Items, "host") {
-			if get[host](a.Items, "host/"+id).Group == name {
-				n++
-			}
-		}
-		content = append(content, tile(row(title(name).Grow(1), badge(fmt.Sprintf("%d 台", n)), button("删除", func() {
-			a.confirm("删除目录", "仅可删除空目录。", "删除", func() { a.change(func(r backup.Records) error { delete(r, "host-group/"+name); return nil }, a.groups) })
-		}).Disabled(n != 0))))
-	}
-	a.show("目录", a.home, scroll(content...))
 }
 
 func (a *phone) identities() {
@@ -122,9 +165,16 @@ func (a *phone) identities() {
 	for _, id := range keys(a.Items, "identity") {
 		key := get[backup.Identity](a.Items, "identity/"+id)
 		views = append(views, tile(row(title(key.Name).Grow(1), button("删除", func() {
-			for _, name := range keys(a.Items, "key-link") {
-				if get[backup.KeyLink](a.Items, "key-link/"+name).Identity == id {
+			for k := range a.Items {
+				kind, name, _ := strings.Cut(k, "/")
+				if (kind == "key-link" || kind == "tunnel-key-link") && get[backup.KeyLink](a.Items, k).Identity == id {
 					a.fail(fmt.Errorf("主机 %s 正在使用该私钥", name))
+					return
+				}
+			}
+			for _, c := range append(slices.Clone(a.Others), a.Sync) {
+				if c.KeyID == id {
+					a.fail(errors.New("同步服务正在使用该私钥"))
 					return
 				}
 			}

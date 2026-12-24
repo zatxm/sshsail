@@ -13,13 +13,14 @@ static void setup(JNIEnv *env, jclass cls) {
 }
 static int length(JNIEnv *env,jbyteArray bytes){return bytes ? (*env)->GetArrayLength(env,bytes) : 0;}
 static void readBytes(JNIEnv *env,jbyteArray src, void *out,int n){(*env)->GetByteArrayRegion(env,src,0,n,out);}
-static int pickDocument(void *name, int n){
+static int requestActivity(void *name, int n, int operation){
  JNIEnv *env;
  int attach=(*vm)->GetEnv(vm,(void**)&env,JNI_VERSION_1_6)==JNI_EDETACHED;
  if(attach && (*vm)->AttachCurrentThread(vm,&env,NULL)!=JNI_OK)return 0;
  jbyteArray arg=(*env)->NewByteArray(env,n);
  if(n)(*env)->SetByteArrayRegion(env,arg,0,n,name);
- jmethodID method=(*env)->GetStaticMethodID(env,activity,"pick","([B)V");
+ const char *action=operation==2 ? "install" : operation==1 ? "browse" : "pick";
+ jmethodID method=(*env)->GetStaticMethodID(env,activity,action,"([B)V");
  if(method)(*env)->CallStaticVoidMethod(env,activity,method,arg);
  int ok=!(*env)->ExceptionCheck(env);
  if(!ok)(*env)->ExceptionClear(env);
@@ -70,7 +71,15 @@ func Java_org_fego_SailActivity_chosen(env *C.JNIEnv, cls C.jclass, fd C.jint, n
 }
 
 func choose(name string) {
-	if C.pickDocument(unsafe.Pointer(unsafe.StringData(name)), C.int(len(name))) == 0 {
+	if C.requestActivity(unsafe.Pointer(unsafe.StringData(name)), C.int(len(name)), 0) == 0 {
 		chosen(-2, "")
 	}
+}
+
+func browse(target string) bool {
+	return C.requestActivity(unsafe.Pointer(unsafe.StringData(target)), C.int(len(target)), 1) != 0
+}
+
+func install(version string) bool {
+	return C.requestActivity(unsafe.Pointer(unsafe.StringData(version)), C.int(len(version)), 2) != 0
 }

@@ -615,3 +615,9 @@ func sizedIconButton(id, label string, size float32, fn func(), palette ...*ui.T
 	return button
 }
 func rule() *ui.Element { return ui.Separator().Size(1, 0).FillHeight() }
+
+func MobileIcon(name string, size float32, color ui.Color) *ui.Element {
+	t := ui.Light
+	t.Muted, t.Text, t.Accent = color, color, color
+	return sizedGlyph(name, size, &t)
+}

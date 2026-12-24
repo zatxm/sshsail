@@ -114,17 +114,26 @@ func (c *assistantCall) parameters() []assistantParameter {
 func assistantFunctions(p aiProvider) []any {
 	var tools []any
 	for _, name := range slices.Sorted(maps.Keys(assistantTools)) {
+		if p.mobile && !mobileTool(name) {
+			continue
+		}
 		t := assistantTools[name]
 		props := map[string]any{}
 		required := []string{}
 		description := localize("en", t.label)
 		call := assistantCall{name: name}
 		for _, arg := range call.parameters() {
+			if p.mobile && (arg.key == "transfer" || arg.key == "encoding") {
+				continue
+			}
 			props[arg.key] = map[string]string{"type": "string", "description": arg.help}
 			var choices []string
 			switch arg.key {
 			case "protocol":
-				if name == "list_hosts" || name == "move_hosts_to_folder" {
+				if p.mobile && name == "create_host" {
+					choices = []string{"SSH", "SFTP"}
+					arg.help = "SSH (default) or SFTP"
+				} else if name == "list_hosts" || name == "move_hosts_to_folder" {
 					choices = protocols
 				}
 			case "provider":
@@ -132,6 +141,9 @@ func assistantFunctions(p aiProvider) []any {
 			case "kind":
 				if name == "list_snippets" {
 					choices = slices.Sorted(maps.Keys(chatSnippetKinds))
+					if p.mobile {
+						choices = []string{"command"}
+					}
 				} else {
 					choices = slices.Sorted(maps.Keys(chatFileKinds))
 				}
@@ -245,7 +257,13 @@ func assistantFunctions(p aiProvider) []any {
 			description = "Restart SshSail itself now. Closes local sessions. Never restart a host or a service."
 		case "set_preferences":
 			description = "Save and apply SshSail settings. Include only fields explicitly requested by the user. For black or dark mode use theme dark, white or light mode use theme light."
+			if p.mobile {
+				description = "Apply a terminal color palette. Use SshSail to restore the default."
+			}
 			for key, opt := range preferenceTools() {
+				if p.mobile && key != "terminal_palette" {
+					continue
+				}
 				values := slices.Sorted(maps.Keys(opt.options))
 				label := opt.label
 				if key == "theme" {
@@ -257,6 +275,9 @@ func assistantFunctions(p aiProvider) []any {
 			}
 		case "get_preferences":
 			description = "Read current appearance, language, terminal and update preferences."
+			if p.mobile {
+				description = "Read the terminal color palette."
+			}
 		case "list_hosts":
 			description = "Find saved host names, protocols and folders without reading addresses or credentials."
 		case "move_hosts_to_folder":
@@ -290,16 +311,22 @@ func assistantFunctions(p aiProvider) []any {
 	return tools
 }
 
-func textToolHistory(history []chatTurn) []chatTurn {
+func (p aiProvider) textToolHistory(history []chatTurn) []chatTurn {
 	var text strings.Builder
-	text.WriteString(appInstructions)
+	text.WriteString(history[0].Content)
 	text.WriteString(` For a tool call, return only one JSON object {"sshsail_tool":"name"} with arguments in the same object. Use strings for all arguments except boolean more. Example: {"sshsail_tool":"create_host","host":"Lab","address":"lab.example","port":"2222","keepalive":"30"}. Available tools: `)
 	for _, name := range slices.Sorted(maps.Keys(assistantTools)) {
+		if p.mobile && !mobileTool(name) {
+			continue
+		}
 		text.WriteString(name)
 		t := assistantTools[name]
 		call := assistantCall{name: name}
 		var args []string
 		for _, arg := range call.parameters() {
+			if p.mobile && (arg.key == "transfer" || arg.key == "encoding") {
+				continue
+			}
 			key := arg.key
 			if arg.optional {
 				key += "?"
@@ -314,10 +341,14 @@ func textToolHistory(history []chatTurn) []chatTurn {
 		}
 		text.WriteString(" ")
 	}
-	text.WriteString(`For set_preferences include only requested keys, e.g. {"sshsail_tool":"set_preferences","theme":"dark"}. Allowed values: `)
-	for _, key := range slices.Sorted(maps.Keys(preferenceTools())) {
-		choices, _ := json.Marshal(preferenceTools()[key].options)
-		text.WriteString(key + "=" + string(choices) + " ")
+	if p.mobile {
+		text.WriteString("For set_preferences use terminal_palette only. Allowed values: " + strings.Join(slices.Sorted(maps.Keys(preferenceTools()["terminal_palette"].options)), ", "))
+	} else {
+		text.WriteString(`For set_preferences include only requested keys, e.g. {"sshsail_tool":"set_preferences","theme":"dark"}. Allowed values: `)
+		for _, key := range slices.Sorted(maps.Keys(preferenceTools())) {
+			choices, _ := json.Marshal(preferenceTools()[key].options)
+			text.WriteString(key + "=" + string(choices) + " ")
+		}
 	}
 	history = slices.Clone(history)
 	history[0].Content = text.String()

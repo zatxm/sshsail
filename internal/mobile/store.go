@@ -1,26 +1,22 @@
 // Package mobile implements SshSail's touch interface. Only portable records
-// cross the device boundary. Routes, vault keys and trust decisions stay local.
+// cross the device boundary. Vault keys and service credentials stay local.
 package mobile
 
 import (
 	"bytes"
-	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/zatxm/sshsail/internal/app"
 	"github.com/zatxm/sshsail/internal/backup"
 )
 
@@ -29,18 +25,33 @@ type host struct {
 	backup.Account
 	Auth, Jump, JumpHost string
 	InteractiveOnly      bool
-	Tunnel               struct{ Address string }
+	Tunnel               tunnel
 	UseProxy             bool
 	KeepAlive            int
 }
 type config struct {
+	Target   app.SyncTarget
+	HostName string
+	KeyID    string
+
 	URL, User, Password, Pass string
 	Private                   bool
 }
 type state struct {
-	Items, Base backup.Records
-	Sync        config
-	AI          aiConfig
+	DisableAutoUpdate bool
+	TestNotified      string
+	Others            []config
+	Auto              bool
+	Scope             app.BackupScope
+	LastSync          string
+
+	Lock          app.MobileLock
+	LightTerminal bool
+	Items, Base   backup.Records
+	Sync          config
+	AI            aiConfig
+	History       []conversation
+	Proxy         string
 }
 type vault struct {
 	dir string
@@ -49,7 +60,7 @@ type vault struct {
 
 func openVault(dir string, key []byte) (vault, state, error) {
 	var v vault
-	s := state{Items: backup.Records{}}
+	s := state{Items: backup.Records{}, DisableAutoUpdate: version == development}
 	if dir == "" || len(key) != 32 {
 		return v, s, errors.New("无法访问设备安全存储")
 	}
@@ -72,13 +83,19 @@ func openVault(dir string, key []byte) (vault, state, error) {
 	if err != nil {
 		return v, s, err
 	}
-	plain, err := v.box.Open(nil, nil, raw, nil)
+	plain, err := v.box.Open(raw[:0], nil, raw, nil)
 	if err != nil {
 		return v, s, errors.New("本机数据无法解锁，已保留原文件")
 	}
 	defer clear(plain)
 	if err = json.Unmarshal(plain, &s); err != nil || s.Items == nil {
 		return v, s, errors.New("本机数据损坏，已保留原文件")
+	}
+	// Records are replaced on edit. Reuse unchanged payloads for the sync baseline.
+	for k, b := range s.Base {
+		if local := s.Items[k]; bytes.Equal(b, local) {
+			s.Base[k] = local
+		}
 	}
 	return v, s, nil
 }
@@ -94,7 +111,7 @@ func (v vault) save(s state) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(v.box.Seal(nil, nil, b, nil))
+	_, err = f.Write(v.box.Seal(b[:0], nil, b, nil))
 	if err == nil {
 		err = f.Sync()
 	}
@@ -174,10 +191,17 @@ func (h host) identity(r backup.Records) string {
 	}
 	return ""
 }
-func dropHost(r backup.Records, name string) {
+func dropHost(r backup.Records, name string) error {
+	for _, id := range keys(r, "host") {
+		if id != name && get[host](r, "host/"+id).JumpHost == name {
+			return fmt.Errorf("主机 %s 正在使用此 SSH 通道", id)
+		}
+	}
+
 	for _, kind := range []string{"host", "login", "key-link", "tunnel-login", "tunnel-key-link"} {
 		delete(r, kind+"/"+name)
 	}
+	return nil
 }
 
 func writeHost(r backup.Records, old string, h host, password, key string, keep bool) error {
@@ -197,8 +221,43 @@ func writeHost(r backup.Records, old string, h host, password, key string, keep 
 		h.Auth = "auto"
 	}
 	put(fields, "Auth", h.Auth)
+	put(fields, "KeepAlive", h.KeepAlive)
+	put(fields, "InteractiveOnly", h.InteractiveOnly)
+	put(fields, "UseProxy", h.UseProxy)
+	if h.JumpHost != "" {
+		put(fields, "JumpHost", h.JumpHost)
+	} else {
+		delete(fields, "JumpHost")
+	}
+	if h.Tunnel.Address == "" {
+		delete(fields, "Tunnel")
+	}
+	if h.Jump == "" {
+		delete(fields, "Jump")
+	}
+	if old != "" && (old != h.Name || h.Protocol != "SSH") {
+		for _, id := range keys(r, "host") {
+			k := "host/" + id
+			if get[host](r, k).JumpHost != old {
+				continue
+			}
+			if h.Protocol != "SSH" {
+				return errors.New("其他主机正在使用此 SSH 通道，无法更改协议")
+			}
+			obj := get[backup.Records](r, k)
+			put(obj, "JumpHost", h.Name)
+			put(r, k, obj)
+		}
+	}
 	if old != "" && old != h.Name {
-		dropHost(r, old)
+		for _, kind := range []string{"tunnel-login/", "tunnel-key-link/"} {
+			if v := r[kind+old]; v != nil {
+				r[kind+h.Name] = v
+			}
+		}
+		if e := dropHost(r, old); e != nil {
+			return e
+		}
 	}
 	// Preserve settings unknown on mobile, including desktop-only display preferences.
 	put(fields, "Name", h.Name)
@@ -210,6 +269,10 @@ func writeHost(r backup.Records, old string, h host, password, key string, keep 
 	put(r, "host/"+h.Name, fields)
 	if h.Group != "" {
 		put(r, "host-group/"+h.Group, h.Group)
+	}
+	if h.Tunnel.Address == "" {
+		delete(r, "tunnel-login/"+h.Name)
+		delete(r, "tunnel-key-link/"+h.Name)
 	}
 	delete(r, "login/"+h.Name)
 	delete(r, "key-link/"+h.Name)
@@ -226,96 +289,8 @@ func writeHost(r backup.Records, old string, h host, password, key string, keep 
 
 func (h host) mobileProtocol() bool { return h.Protocol == "SSH" || h.Protocol == "SFTP" }
 
-func selected(r backup.Records, private bool) backup.Records {
-	out := backup.Records{}
-	for k, b := range r {
-		kind, _, _ := strings.Cut(k, "/")
-		switch kind {
-		case "host", "host-group", "note", "command", "command-group":
-			if kind == "host" && !get[host](r, k).mobileProtocol() {
-				continue
-			}
-			if kind == "note" && get[note](r, k).Document != nil {
-				continue
-			}
-			out[k] = b
-		case "login", "credential", "identity", "key-link":
-			if private {
-				if kind == "login" || kind == "key-link" {
-					_, id, _ := strings.Cut(k, "/")
-					if !get[host](r, "host/"+id).mobileProtocol() {
-						continue
-					}
-				}
-				out[k] = b
-			}
-		}
-	}
-	return out
-}
-
 func equalRecord(a, b json.RawMessage) bool { return bytes.Equal(a, b) }
 
-func syncState(ctx context.Context, s state) (state, error) {
-	cfg := s.Sync
-	u, e := url.Parse(cfg.URL)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.Path == "" || strings.HasSuffix(u.Path, "/") {
-		return s, errors.New("请填写包含备份文件名的 HTTPS 地址")
-	}
-	if len([]rune(cfg.Pass)) < 8 {
-		return s, errors.New("备份密码至少需要 8 个字符")
-	}
-	store := backup.HTTPStore{Kind: "WebDAV", URL: cfg.URL, User: cfg.User}
-	client := &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	obj, err := store.Request(ctx, client, cfg.Password, "GET", nil, "")
-	if err != nil {
-		return s, err
-	}
-	remote := backup.Records{}
-	if obj.Data != nil {
-		remote, err = backup.Open(obj.Data, cfg.Pass)
-		if err != nil {
-			return s, err
-		}
-	} else if len(s.Base) > 0 {
-		return s, errors.New("云端文件已移除，请确认同步地址")
-	}
-	incoming := selected(remote, cfg.Private)
-	local := selected(s.Items, cfg.Private)
-	next, err := backup.Merge(s.Base, local, incoming, func(_ string, a, b json.RawMessage) bool { return equalRecord(a, b) }, nil)
-	if err != nil {
-		return s, err
-	}
-	if err = checkItems(next); err != nil {
-		return s, err
-	}
-	// Patch only records in scope, never strip other desktop data on upload.
-	for k := range next {
-		if remote[k] != nil && incoming[k] == nil {
-			return s, fmt.Errorf("记录类型冲突 · %s", k)
-		}
-	}
-	if !maps.EqualFunc(next, incoming, equalRecord) {
-		for k := range incoming {
-			delete(remote, k)
-		}
-		maps.Copy(remote, next)
-		b, err := backup.Seal(remote, cfg.Pass)
-		if err != nil {
-			return s, err
-		}
-		if _, err = store.Request(ctx, client, cfg.Password, "PUT", b, obj.Version); err != nil {
-			return s, err
-		}
-	}
-	s.Items = maps.Clone(s.Items)
-	for k := range local {
-		delete(s.Items, k)
-	}
-	maps.Copy(s.Items, next)
-	s.Base = next
-	return s, nil
-}
 func checkItems(items backup.Records) error {
 	for k, b := range items {
 		kind, id, _ := strings.Cut(k, "/")
@@ -348,12 +323,12 @@ func checkItems(items backup.Records) error {
 			}
 		case "login":
 			x := get[backup.Login](items, k)
-			if x.Account != get[host](items, "host/"+id).Account || x.Shared != "" && !backup.ValidID(x.Shared) {
+			if items["host/"+id] != nil && x.Account != get[host](items, "host/"+id).Account || x.Shared != "" && !backup.ValidID(x.Shared) {
 				return bad
 			}
 		case "key-link":
 			x := get[backup.KeyLink](items, k)
-			if !backup.ValidID(x.Identity) || x.Account != get[host](items, "host/"+id).Account {
+			if !backup.ValidID(x.Identity) || items["host/"+id] != nil && x.Account != get[host](items, "host/"+id).Account {
 				return bad
 			}
 		case "credential":
@@ -368,10 +343,10 @@ func checkItems(items backup.Records) error {
 			}
 		case "note":
 			n := get[note](items, k)
-			if n.ID != id || n.Link != "" || n.Canvas || len(n.Body) > 1<<20 {
+			if n.ID != id || n.Link != "" || len(n.Body) > 1<<20 {
 				return bad
 			}
 		}
 	}
-	return nil
+	return app.ValidateBackup(items)
 }

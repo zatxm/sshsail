@@ -258,6 +258,10 @@ func (s Settings) encodeHosts(b HostBundle, k *hostExportKeys, ask func(string) 
 		}
 		b.Hosts[i] = h
 	}
+	return b.encode(k)
+}
+
+func (b HostBundle) encode(k *hostExportKeys) ([]byte, error) {
 	doc := hostDocument{Format: hostFileFormat, HostBundle: &b}
 	if k != nil {
 		doc.Salt = make([]byte, 16)

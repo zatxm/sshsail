@@ -23,11 +23,13 @@ jobs:
           export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           go test -mod=readonly ./internal/mobile
-          bash scripts/build-mobile.sh android
+          for arch in arm64 amd64; do
+            ANDROID_ARCHS="$arch" bash scripts/build-mobile.sh android "dist/SshSail-$arch.apk"
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: SshSail-Android-test
-          path: dist/SshSail.apk
+          path: dist/SshSail-*.apk
           if-no-files-found: error
 
   ios:

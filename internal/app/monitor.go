@@ -48,7 +48,7 @@ type monitorPanel struct {
 	resizeOffset                                                           float32
 	failure                                                                string
 	snapshot                                                               hostmonitor.Snapshot
-	history                                                                [5]monitorHistory
+	history                                                                monitorTrends
 	status, statusRow, pause, retry, body                                  *ui.Element
 	pauseIcon                                                              string
 	tabs                                                                   *ui.Segments
@@ -205,19 +205,7 @@ func (a *workspace) startMonitorWorker(p *monitorPanel) {
 }
 
 func (p *monitorPanel) apply(snapshot hostmonitor.Snapshot) {
-	if snapshot.CPU >= 0 {
-		p.history[0].add(snapshot.CPU)
-	}
-	if snapshot.Memory.Total > 0 {
-		p.history[1].add(memoryUsage(snapshot.Memory))
-	}
-	if len(snapshot.Disks) != 0 {
-		p.history[2].add(diskUsage(snapshot.Disks[0]))
-	}
-	if snapshot.Network.Valid {
-		p.history[3].add(snapshot.Network.Read)
-		p.history[4].add(snapshot.Network.Write)
-	}
+	p.history.add(&snapshot)
 	// Each request omits the other tabs' detail fields. Keep only their last
 	// rows for this panel, without feeding cached values back into the charts.
 	previous := &p.snapshot

@@ -13,62 +13,82 @@ import (
 	"github.com/zatxm/sshsail/internal/hostmonitor"
 )
 
+const (
+	monitorCPU = iota
+	monitorMemory
+	monitorDisk
+	monitorDiskWrite
+	monitorNetwork
+	monitorNetworkUpload
+)
+
+var monitorColors = [...]ui.Color{
+	ui.RGB(22, 117, 143), ui.RGB(29, 133, 100), ui.RGB(173, 109, 27), ui.RGB(22, 117, 143),
+	ui.RGB(113, 76, 178), ui.RGB(20, 123, 160),
+}
+
 const monitorHistoryLength = 60
 
 type monitorHistory struct {
-	data        [monitorHistoryLength]float32
-	next, count int
+	data [monitorHistoryLength]float32
+	next int
 }
 
 func (h *monitorHistory) add(value float64) {
 	h.data[h.next] = float32(value)
 	h.next = (h.next + 1) % len(h.data)
-	h.count = min(h.count+1, len(h.data))
 }
 
-func (h *monitorHistory) at(index int) float32 {
-	return h.data[(h.next-h.count+index+len(h.data))%len(h.data)]
+type monitorTrends [len(monitorColors)]monitorHistory
+
+func (h *monitorTrends) add(s *hostmonitor.Snapshot) {
+	if s.CPU >= 0 {
+		h[monitorCPU].add(s.CPU)
+	}
+	if s.Memory.Total > 0 {
+		h[monitorMemory].add(memoryUsage(s.Memory))
+	}
+	if io := mainDiskIO(s); io.Valid {
+		h[monitorDisk].add(io.Read)
+		h[monitorDiskWrite].add(io.Write)
+	}
+	if s.Network.Valid {
+		h[monitorNetwork].add(s.Network.Read)
+		h[monitorNetworkUpload].add(s.Network.Write)
+	}
 }
 
-var monitorColors = [...]ui.Color{
-	ui.RGB(22, 117, 143), ui.RGB(29, 133, 100), ui.RGB(173, 109, 27),
-	ui.RGB(113, 76, 178), ui.RGB(20, 123, 160),
-}
-
-func (p *monitorPanel) chart(series []int, limit float32, height float32) *ui.Element {
+func (h *monitorTrends) chart(kind int, height float32) *ui.Element {
 	var path ui.Path
 	return ui.Canvas(1, height, func(painter *ui.Painter) {
 		r := painter.Bounds()
-		maxY := limit
-		if maxY == 0 {
-			maxY = 1
-			for _, index := range series {
-				s := &p.history[index]
-				for i := range s.count {
-					maxY = max(maxY, s.at(i))
-				}
-			}
+		end, maxY := kind+1, float32(100)
+		if kind == monitorDisk || kind == monitorNetwork {
+			end++
+			maxY = max(1, slices.Max(h[kind].data[:]), slices.Max(h[kind+1].data[:]))
 		}
-		painter.Rect(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 1}, painter.Theme().Border)
-		step := max(0, r.W-2) / float32(monitorHistoryLength-1)
-		for _, index := range series {
-			s := &p.history[index]
+		bottom := r.H - 1
+		step := max(0, r.W-1) / (monitorHistoryLength - 1)
+		for index := kind; index < end; index++ {
+			s := &h[index]
 			path.Reset()
-			for i := range s.count {
-				x := r.X + float32(i)*step
-				y := r.Y + r.H - 2 - min(1, s.at(i)/maxY)*max(0, r.H-4)
+			// The next write slot is the oldest sample, or zero until the window fills.
+			for i := range s.data {
+				v := s.data[(s.next+i)%len(s.data)]
+				y := bottom - min(1, v/maxY)*max(0, r.H-2)
 				if i == 0 {
-					path.MoveTo(x, y)
-					if s.count == 1 {
-						path.LineTo(x+1, y)
-					}
+					path.MoveTo(0, y)
 				} else {
-					path.LineTo(x, y)
+					path.LineTo(float32(i)*step, y)
 				}
 			}
-			if s.count > 0 {
-				painter.StrokePath(&path, 1.5, monitorColors[index])
-			}
+			color := monitorColors[index]
+			painter.StrokePath(&path, 1.5, color)
+			path.LineTo(r.W-1, bottom)
+			path.LineTo(0, bottom)
+			path.Close()
+			color.A = 35
+			painter.FillPath(&path, color)
 		}
 	}).Height(height).FillWidth()
 }
@@ -234,17 +254,17 @@ type monitorTile struct {
 	card, value, detail, chart *ui.Element
 }
 
-func (p *monitorPanel) tile(label string, series []int, limit, height float32) monitorTile {
-	value := ui.Text("—").FontSize(22).Bold().TextColor(monitorColors[series[0]]).Clip()
+func (p *monitorPanel) tile(label string, kind int, height float32) monitorTile {
+	value := ui.Text("—").FontSize(22).Bold().TextColor(monitorColors[kind]).Clip()
 	detail := ui.Text("—").FontSize(11).Muted().Clip()
-	chart := p.chart(series, limit, height)
+	chart := p.history.chart(kind, height)
 	return monitorTile{p.card(ui.Text(label).FontSize(13).Muted().Clip(), value, detail, chart), value, detail, chart}
 }
 
 func (p *monitorPanel) cpuMemoryTiles(height float32) (*ui.Element, func()) {
 	a := p.a
-	cpu := p.tile("CPU", []int{0}, 100, height)
-	memory := p.tile(a.tr("内存"), []int{1}, 100, height)
+	cpu := p.tile("CPU", monitorCPU, height)
+	memory := p.tile(a.tr("内存"), monitorMemory, height)
 	row := ui.Row(cpu.card.Grow(1), memory.card.Grow(1)).FillWidth().Gap(8)
 	return row, func() {
 		s := &p.snapshot
@@ -265,13 +285,43 @@ func (p *monitorPanel) cpuMemoryTiles(height float32) (*ui.Element, func()) {
 	}
 }
 
-func (p *monitorPanel) networkTile(height float32) (monitorTile, func()) {
-	net := p.tile(p.a.tr("网络"), []int{3, 4}, 0, height)
-	return net, func() {
-		read, write := monitorTransfer(p.snapshot.Network)
-		net.value.SetText("↓ " + read)
-		net.detail.SetText("↑ " + write)
-		net.chart.Refresh()
+func mainDiskIO(s *hostmonitor.Snapshot) hostmonitor.Transfer {
+	if len(s.Disks) == 0 {
+		return hostmonitor.Transfer{}
+	}
+	return s.Disks[0].IO
+}
+
+func (p *monitorPanel) transferTile(label string, kind int, height float32) (*ui.Element, func()) {
+	read := "—"
+	value := ui.Canvas(1, 27, func(painter *ui.Painter) {
+		r := painter.Bounds()
+		// Keep the unit visible when the panel is narrowed or the rate gains digits.
+		size := float32(22)
+		w, h := painter.Measure(read, size, true)
+		if w > r.W {
+			size = max(1, float32(math.Floor(float64(size*r.W/w))))
+			_, h = painter.Measure(read, size, true)
+		}
+		painter.Label(read, 0, (r.H-h)/2, size, monitorColors[kind], true)
+	}).FillWidth().Label(read)
+	detail := ui.Text("—").FontSize(11).TextColor(monitorColors[kind+1]).Clip()
+	chart := p.history.chart(kind, height)
+	card := p.card(ui.Text(p.a.tr(label)).FontSize(13).Muted().Clip(), value, detail, chart)
+	if kind == monitorDisk {
+		value.Tooltip(p.a.tr("读取"))
+		detail.Tooltip(p.a.tr("写入"))
+	}
+	return card, func() {
+		rate := p.snapshot.Network
+		if kind == monitorDisk {
+			rate = mainDiskIO(&p.snapshot)
+		}
+		down, up := monitorTransfer(rate)
+		read = "↓ " + down
+		value.Label(read)
+		detail.SetText("↑ " + up)
+		chart.Refresh()
 	}
 }
 
@@ -334,9 +384,9 @@ func (p *monitorPanel) coreSection(open *bool) (*ui.Element, func()) {
 func (p *monitorPanel) overviewPage() (*ui.Element, func()) {
 	a := p.a
 	pair, refreshCPU := p.cpuMemoryTiles(28)
-	disk := p.tile(a.tr("主磁盘"), []int{2}, 100, 28)
-	net, refreshNetwork := p.networkTile(28)
-	top := ui.Row(disk.card.Grow(1), net.card.Grow(1)).Gap(8).FillWidth()
+	disk, refreshDisk := p.transferTile("主磁盘", monitorDisk, 28)
+	net, refreshNetwork := p.transferTile("网络", monitorNetwork, 28)
+	top := ui.Row(disk.Grow(1), net.Grow(1)).Gap(8).FillWidth()
 	host := ui.Text(p.owner.tab.displayTitle()).Bold().FontSize(13).FillWidth().Clip()
 	memory, available := monitorLine(a.tr("可用内存"))
 	load, averages := monitorLine(a.tr("负载（1 / 5 / 15分钟）"))
@@ -356,15 +406,7 @@ func (p *monitorPanel) overviewPage() (*ui.Element, func()) {
 		}
 		refreshCPU()
 		refreshNetwork()
-		if len(s.Disks) != 0 {
-			d := s.Disks[0]
-			disk.value.SetText(monitorPercent(diskUsage(d)))
-			disk.detail.SetText(sizeText(int64(d.Used)) + " / " + sizeText(int64(d.Total)))
-			disk.chart.Refresh()
-		} else {
-			disk.value.SetText("—")
-			disk.detail.SetText("—")
-		}
+		refreshDisk()
 		available.SetText(sizeText(int64(s.Memory.Available)))
 		averages.SetText(strings.Join(s.Load[:], " / "))
 		uptime.SetText(monitorUptime(s.Uptime))
@@ -512,8 +554,8 @@ func (p *monitorPanel) processPage() (*ui.Element, func()) {
 		proc := p.snapshot.Processes[matches[i]]
 		name := proc.Name + " · " + strconv.Itoa(proc.PID)
 		mem := monitorPercent(float64(proc.RSS) * 100 / float64(max(1, p.snapshot.Memory.Total)))
-		return ui.Column(ui.Row(ui.Text(name).FontSize(12).Grow(1).Clip(), ui.Text(monitorPercent(proc.CPU)).FontSize(12).TextColor(monitorColors[0])).Gap(5),
-			ui.Row(ui.Text(sizeText(int64(proc.RSS))).FontSize(11).Muted().Grow(1), ui.Text(mem).FontSize(11).TextColor(monitorColors[1])).Gap(5)).
+		return ui.Column(ui.Row(ui.Text(name).FontSize(12).Grow(1).Clip(), ui.Text(monitorPercent(proc.CPU)).FontSize(12).TextColor(monitorColors[monitorCPU])).Gap(5),
+			ui.Row(ui.Text(sizeText(int64(proc.RSS))).FontSize(11).Muted().Grow(1), ui.Text(mem).FontSize(11).TextColor(monitorColors[monitorMemory])).Gap(5)).
 			Padding(2, 4).Gap(1).FillWidth().Tooltip(name)
 	})
 	list.Height(0).Grow(1)
@@ -573,7 +615,7 @@ func (p *monitorPanel) processPage() (*ui.Element, func()) {
 
 func (p *monitorPanel) networkPage() (*ui.Element, func()) {
 	a := p.a
-	graph, refreshNetwork := p.networkTile(48)
+	graph, refreshNetwork := p.transferTile("网络", monitorNetwork, 48)
 	ifaces := monitorList(39, func(i int) *ui.Element {
 		face := p.snapshot.Interfaces[i]
 		read, write := monitorTransfer(face.Traffic)
@@ -587,7 +629,7 @@ func (p *monitorPanel) networkPage() (*ui.Element, func()) {
 	empty := ui.Text("—").FontSize(12).Muted().Hidden(true)
 	ports := monitorList(39, func(i int) *ui.Element {
 		row := p.snapshot.Listeners[i]
-		return ui.Column(ui.Row(ui.Text(strings.ToUpper(row.Protocol)).FontSize(11).TextColor(monitorColors[3]).Width(35),
+		return ui.Column(ui.Row(ui.Text(strings.ToUpper(row.Protocol)).FontSize(11).TextColor(monitorColors[monitorNetwork]).Width(35),
 			ui.Text(row.Address).FontSize(12).Grow(1).Clip()).Gap(5),
 			ui.Text(defaultMonitorText(row.Process, "—")).FontSize(11).Muted().Clip()).
 			Padding(2, 3).Gap(1).FillWidth().Tooltip(row.Address)
@@ -622,5 +664,5 @@ func (p *monitorPanel) networkPage() (*ui.Element, func()) {
 			monitorRows(ports, n, 39, func(i int) string { return p.snapshot.Listeners[i].Address }, nil)
 		}
 	}
-	return ui.Column(graph.card, interfaceCard, listeners).Fill().Gap(7), update
+	return ui.Column(graph, interfaceCard, listeners).Fill().Gap(7), update
 }

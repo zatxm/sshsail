@@ -448,27 +448,9 @@ func (a *workspace) about() {
 		return ui.Row(ui.Text(a.tr(label)).Muted().Width(126), ui.Text(value).Grow(1)).
 			Height(34).Gap(12).FillWidth()
 	}
-	fegoVersion := ""
-	if build, ok := debug.ReadBuildInfo(); ok {
-		for _, dep := range build.Deps {
-			if dep.Path == "github.com/zatxm/fego/v26" {
-				fegoVersion = strings.TrimPrefix(dep.Version, "v")
-				break
-			}
-		}
-	}
-	rows := []*ui.Element{
-		row("名称", appName),
-		row("版本号", version),
-		row("Golang", runtime.Version()),
-		row("Fego", fegoVersion),
-	}
-	if data, err := os.ReadFile("/proc/self/statm"); err == nil {
-		if fields := strings.Fields(string(data)); len(fields) > 1 {
-			if pages, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
-				rows = append(rows, row("本进程内存", fmt.Sprintf("%.1f MiB", float64(pages)*float64(os.Getpagesize())/(1<<20))))
-			}
-		}
+	var rows []*ui.Element
+	for _, field := range AboutFields(version) {
+		rows = append(rows, row(field[0], field[1]))
 	}
 	a.showDialog(ui.Dialog(a.tr("关于"), ui.Column(rows...).Gap(8), ui.Button(a.tr("关闭"), a.doc.CloseDialog)).Width(560).Radius(12), nil)
 }
@@ -525,4 +507,54 @@ func (a *workspace) previousSettingsPage() {
 
 func (a *workspace) settingsBackIcon() *ui.Element {
 	return iconButton("back", a.tr("返回上一页"), a.previousSettingsPage)
+}
+
+func AboutFields(version string) [][2]string {
+	fegoVersion := ""
+	if build, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range build.Deps {
+			if dep.Path == "github.com/zatxm/fego/v26" {
+				fegoVersion = strings.TrimPrefix(dep.Version, "v")
+				break
+			}
+		}
+	}
+	rows := [][2]string{
+		{"名称", appName},
+		{"版本号", version},
+		{"Golang", runtime.Version()},
+		{"Fego", fegoVersion},
+	}
+	if runtime.GOOS == "android" {
+		if data, err := os.ReadFile("/proc/self/smaps_rollup"); err == nil {
+			if pss, rss := androidMemory(string(data)); pss > 0 && rss >= pss {
+				return append(rows, [2]string{"内存", fmt.Sprintf("%.1f MiB (PSS)", float64(pss)/1024)},
+					[2]string{"驻留内存", fmt.Sprintf("%.1f MiB (RSS)", float64(rss)/1024)})
+			}
+		}
+	}
+	if data, err := os.ReadFile("/proc/self/statm"); err == nil {
+		if fields := strings.Fields(string(data)); len(fields) > 1 {
+			if pages, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
+				rows = append(rows, [2]string{"内存", fmt.Sprintf("%.1f MiB", float64(pages)*float64(os.Getpagesize())/(1<<20))})
+			}
+		}
+	}
+	return rows
+}
+
+func androidMemory(rollup string) (pss, rss uint64) {
+	for line := range strings.Lines(rollup) {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[2] != "kB" {
+			continue
+		}
+		switch fields[0] {
+		case "Pss:":
+			pss, _ = strconv.ParseUint(fields[1], 10, 64)
+		case "Rss:":
+			rss, _ = strconv.ParseUint(fields[1], 10, 64)
+		}
+	}
+	return pss, rss
 }

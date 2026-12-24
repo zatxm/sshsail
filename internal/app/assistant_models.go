@@ -553,6 +553,10 @@ func testProviderModel(ctx context.Context, p aiProvider, name string) (time.Dur
 func (p aiProvider) supportsEffort() bool { return !p.cli() || p.Kind == antigravityCLI }
 
 func (a *workspace) effortOptions(p aiProvider, current string, compact bool) ([]string, []string, int) {
+	labels, levels, index := p.ReasoningChoices(current, compact)
+	return a.trOptions(labels), levels, index
+}
+func (p aiProvider) ReasoningChoices(current string, compact bool) ([]string, []string, int) {
 	levels := []string{"", "minimal", "low", "medium", "high", "xhigh", "max"}
 	labels := []string{"服务默认", "极低", "低", "中", "高", "极高", "最高"}
 	if compact {
@@ -562,7 +566,7 @@ func (a *workspace) effortOptions(p aiProvider, current string, compact bool) ([
 		levels = slices.Delete(levels, 1, 2)
 		labels = slices.Delete(labels, 1, 2)
 	}
-	return a.trOptions(labels), levels, max(0, slices.Index(levels, current))
+	return labels, levels, max(0, slices.Index(levels, current))
 }
 
 func (a *workspace) modelEffortDialog(p aiProvider, name string, save func(func(*aiProvider)) bool) {

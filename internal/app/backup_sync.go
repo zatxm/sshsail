@@ -258,28 +258,12 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 	if !uploadOnly {
 		ancestor := scope.part(base, true)
 		shared := scope.part(remote, true)
-		defaults := portable(Settings{}, noteLibrary{}, true)
-		defaults[sshTrustBackupKey] = json.RawMessage(`""`)
-		for _, records := range []portableRecords{ancestor, shared, defaults} {
+		for _, records := range []portableRecords{ancestor, shared} {
 			if e = copyBackupDeviceSettings(records, nil); e != nil {
 				return nil, nil, backupFailureAt("select-remote-records", e)
 			}
 		}
-		// A missing local service is not a request to erase another device's route.
-		for k, v := range shared {
-			if strings.HasPrefix(k, "sync-route/") {
-				if merged[k] == nil {
-					merged[k] = v
-				}
-				defaults[k] = json.RawMessage(`""`)
-			}
-		}
-		for k, v := range defaults {
-			if ancestor[k] == nil && merged[k] != nil && shared[k] != nil && (sameBackupRecord(k, merged[k], v) || sameBackupRecord(k, shared[k], v)) {
-				ancestor[k] = v
-			}
-		}
-		merged, e = mergePortable(ancestor, merged, shared)
+		merged, e = MergeRecords(ancestor, merged, shared)
 		if e != nil {
 			return nil, nil, backupFailureAt("merge", e)
 		}
@@ -337,4 +321,48 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 		sealed, e = backup.Seal(baseline, pass)
 	}
 	return result, sealed, backupFailureAt("encrypt-baseline", e)
+}
+
+// MergeRecords combines already selected portable records. Local and base are
+// working copies. Keep remote service routes even on devices without the service.
+func MergeRecords(base, local, remote portableRecords) (portableRecords, error) {
+	if base == nil {
+		base = portableRecords{}
+	}
+	if local == nil {
+		local = portableRecords{}
+	}
+	defaults := portable(Settings{}, noteLibrary{}, true)
+	defaults[sshTrustBackupKey] = json.RawMessage(`""`)
+	if err := copyBackupDeviceSettings(defaults, nil); err != nil {
+		return nil, err
+	}
+	for k, v := range remote {
+		if strings.HasPrefix(k, "sync-route/") {
+			if local[k] == nil {
+				local[k] = v
+			}
+			defaults[k] = json.RawMessage(`""`)
+		}
+	}
+	const device = "device/preferences"
+	// On first sync a phone may supply only a palette. Compare that field
+	// independently of desktop fonts, theme, language and shortcuts.
+	if base[device] == nil && remote[device] != nil && local[device] != nil {
+		var here, there backupDevice
+		if json.Unmarshal(remote[device], &there) == nil && there.MobilePaletteOnly && json.Unmarshal(local[device], &here) == nil {
+			switch {
+			case there.Terminal.Palette == "" || there.Terminal.Palette == here.Terminal.Palette:
+				base[device] = remote[device]
+			case here.Terminal.Palette == "":
+				base[device] = local[device]
+			}
+		}
+	}
+	for k, v := range defaults {
+		if base[k] == nil && local[k] != nil && remote[k] != nil && (sameBackupRecord(k, local[k], v) || sameBackupRecord(k, remote[k], v)) {
+			base[k] = v
+		}
+	}
+	return mergePortable(base, local, remote)
 }

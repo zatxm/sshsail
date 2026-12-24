@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"io"
@@ -11,13 +12,106 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
+	"github.com/zatxm/sshsail/internal/app"
 	"github.com/zatxm/sshsail/internal/backup"
+	"github.com/zatxm/sshsail/internal/sshconn"
+	"github.com/zatxm/sshsail/internal/term"
 )
 
 func sampleHost() host {
 	return host{Name: "Demo", Group: "Lab", Account: backup.Account{Address: "server.test", Protocol: "SSH", User: "demo", Port: 22}}
+}
+
+func TestMobileKeepAlive(t *testing.T) {
+	for seconds, want := range map[int]int{0: 30, 12: 12} {
+		h := sampleHost()
+		h.KeepAlive = seconds
+		cfg, _, err := connectionConfig(h, nil, "", "", nil)
+		k := cfg.KeepAlive
+		if err != nil || k.Interval != time.Duration(want)*time.Second || k.Timeout != 0 || k.CountMax == nil || *k.CountMax != 3 {
+			t.Fatalf("interval %d: %+v, %v", seconds, k, err)
+		}
+	}
+}
+
+func TestCommandSendKeepsKeyboard(t *testing.T) {
+	a := &phone{}
+	a.init(nil)
+	defer func() { a.leave() }()
+	s := &session{a: a, h: sampleHost(), shell: &sshconn.Shell{}, screen: term.New(40, 12, 50)}
+	s.console()
+	host := &ui.Tester{Width: 720, Height: 1100, Scale: 2, Document: a.doc}
+	v := a.Mount(host)
+	defer v.Close()
+	v.Event(fego.Event{Kind: fego.Paint})
+	touch := func(kind fego.EventKind, el *ui.Element) {
+		r := el.Bounds()
+		v.Event(fego.Event{Kind: kind, X: (r.X + r.W/2) * host.Scale, Y: (r.Y + r.H/2) * host.Scale, Button: 1})
+	}
+	input, button := a.command.input, a.command.button
+	touch(fego.PointerDown, input)
+	touch(fego.PointerUp, input)
+	for _, text := range []string{"first", "second"} {
+		v.Event(fego.Event{Kind: fego.Text, Text: text})
+		touch(fego.PointerDown, button)
+		v.Event(fego.Event{Kind: fego.PointerCancel})
+		touch(fego.PointerUp, button)
+		touch(fego.PointerDown, button)
+		touch(fego.PointerUp, input)
+		touch(fego.PointerDown, button)
+		if !host.Editing || input.Text() != text {
+			t.Fatal("press or cancelled tap hid the keyboard or sent the command")
+		}
+		touch(fego.PointerUp, button)
+		v.Event(fego.Event{Kind: fego.Paint})
+		if !host.Editing || input.Text() != "" || s.draft != "" {
+			t.Fatal("send must clear the input without dismissing the keyboard")
+		}
+	}
+}
+
+func TestVaultSharesOnlyUnchangedRecords(t *testing.T) {
+	key := make([]byte, 32)
+	v, s, err := openVault(t.TempDir(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(s.Items, "same", "value")
+	put(s.Items, "changed", "old")
+	s.Base = maps.Clone(s.Items)
+	put(s.Items, "changed", "new")
+	if err := v.save(s); err != nil {
+		t.Fatal(err)
+	}
+	_, s, err = openVault(v.dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if &s.Items["same"][0] != &s.Base["same"][0] || get[string](s.Base, "changed") != "old" {
+		t.Fatal("sync baseline lost or duplicated")
+	}
+	put(s.Items, "same", "edited")
+	if get[string](s.Base, "same") != "value" {
+		t.Fatal("edit modified sync baseline")
+	}
+}
+
+func TestMobileDocumentSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup")
+	if err := os.WriteFile(path, []byte("abcd"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := phone{pick: func(string) (*os.File, error) { return os.Open(path) }}
+	if doc, err := a.readDocument(4); err != nil || string(doc.data) != "abcd" {
+		t.Fatalf("exact limit: %q %v", doc.data, err)
+	}
+	if _, err := a.readDocument(3); err == nil {
+		t.Fatal("oversized document accepted")
+	}
 }
 
 func TestVaultAndCredentialBinding(t *testing.T) {
@@ -47,10 +141,10 @@ func TestVaultAndCredentialBinding(t *testing.T) {
 	if err != nil || h.login(s.Items).Password != "test-password" || h.identity(s.Items) != id {
 		t.Fatal("vault did not reopen", err)
 	}
-	if err = checkItems(selected(s.Items, true)); err != nil {
+	if err = checkItems((state{Sync: config{Private: true}}).selection(s.Items)); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(selected(s.Items, false)); n != 2 {
+	if n := len(s.selection(s.Items)); n != 2 {
 		t.Fatal("private records in public selection", n)
 	}
 	if err = writeHost(s.Items, "", h, "", id, false); err == nil {
@@ -65,6 +159,9 @@ func TestVaultAndCredentialBinding(t *testing.T) {
 	}
 }
 
+func syncState(ctx context.Context, s state) (state, error) {
+	return (&cloudClient{s: s}).transfer(ctx, "sync")
+}
 func TestWebDAVPreservesDesktopAndStopsOnConflict(t *testing.T) {
 	h := sampleHost()
 	items := backup.Records{}
@@ -147,10 +244,26 @@ func TestPhonePages(t *testing.T) {
 	if e := writeHost(a.Items, "", sampleHost(), "", "", false); e != nil {
 		t.Fatal(e)
 	}
+	s := &session{a: a, h: sampleHost(), screen: term.New(40, 12, 50), reason: "ended"}
+	s.view()
+	tester.Step()
+	if s.canvas == nil {
+		t.Fatal("missing terminal canvas")
+	}
+	a.sessionList()
+	if s.canvas != nil {
+		t.Fatal("hidden session retained its canvas")
+	}
 	a.AI = aiConfig{URL: "https://example.invalid", Model: "A B"}
 	a.chat = []message{{"user", "hello"}, {"assistant", "reply"}}
-	for _, page := range []func(){a.home, a.groups, a.sessionList, a.tools, a.notes, a.settings, a.identities, a.addKey, a.known, a.backups, a.aiSettings, a.assistant} {
+	for _, page := range []func(){a.home, a.groups, a.sessionList, a.tools, a.notes, a.settings, a.identities, a.addKey, a.known, a.backups, a.aiSettings, a.assistant,
+		a.security, a.about, a.updates, a.terminalSettings, a.credentials, a.exportKeys, a.lockForm,
+		func() { a.providerForm(app.AIProvider{}) }, func() { a.importHosts("") }, func() { a.exportHosts("", "") }} {
 		page()
+		tester.Step()
+	}
+	for _, kind := range app.SyncKinds() {
+		a.syncForm(config{Target: app.SyncTarget{Kind: kind}})
 		tester.Step()
 	}
 }
@@ -184,5 +297,41 @@ func TestWelcomeCard(t *testing.T) {
 		}
 		view.Close()
 		a.leave()
+	}
+}
+
+func TestUpdatePreferencesAndForeground(t *testing.T) {
+	dir := t.TempDir()
+	key := make([]byte, 32)
+	v, s, err := openVault(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &phone{store: v, state: s}
+	a.init(nil)
+	defer func() { a.leave() }()
+	a.DisableAutoUpdate = false
+	if !a.canAutoUpdate() {
+		t.Fatal("home should allow checking for releases")
+	}
+	for _, flag := range []*bool{&a.DisableAutoUpdate, &a.locked, &a.background, &a.busy, &a.syncing} {
+		*flag = true
+		if a.canAutoUpdate() {
+			t.Fatal("automatic check when disabled or unavailable")
+		}
+		*flag = false
+	}
+	a.updates()
+	if a.canAutoUpdate() {
+		t.Fatal("automatic prompt during editing")
+	}
+	a.DisableAutoUpdate = true
+	put(a.Items, "proxy/preferences", map[string]any{"ProxyURL": "socks5://127.0.0.1:1081", "UseUpdateProxy": true})
+	if err := v.save(a.state); err != nil {
+		t.Fatal(err)
+	}
+	_, saved, err := openVault(dir, key)
+	if err != nil || !saved.DisableAutoUpdate || !saved.updateProxy() {
+		t.Fatal("lost update preferences", err)
 	}
 }

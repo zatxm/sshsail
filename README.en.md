@@ -2,9 +2,11 @@
 
 [简体中文](README.md) · **English**
 
-SshSail is a lightweight desktop terminal for Linux, Windows, and macOS with a built-in **AI assistant** and **[ZCode](#zcode)**. Ask the assistant to open an SSH connection by nickname or check server load. Use ZCode to bring several AI coding agents into the same project.
+SshSail is a lightweight SSH client for **Android phones** and **Linux, Windows, and macOS desktops**. Organize hosts on your computer, restore an encrypted backup on your phone, then connect to servers, check their load, or transfer files on the go.
 
-[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [Installation guide](#download-and-install) · [First connection](#connect-for-the-first-time) · [LINUX DO community](https://linux.do)
+Both mobile and desktop include an **AI assistant**. On desktop, **[ZCode](#zcode)** lets multiple AI coding agents work together on the same project.
+
+[Download SshSail](https://github.com/zatxm/sshsail/releases/latest) · [Android](#android) · [Desktop installation](#desktop) · [First desktop connection](#connect-for-the-first-time) · [LINUX DO community](https://linux.do)
 
 ## ZCode
 
@@ -55,7 +57,20 @@ The lead’s permissions limit what other agents can do. **Always allow** covers
 
 ## Download and install
 
-The Ubuntu amd64 package is about 8.6 MiB. Choose a package for your system and processor. Most Intel and AMD computers use `amd64` or `x86_64`. ARM computers use `arm64` or `aarch64`. On a Mac, check **About This Mac** and choose `arm64` for Apple silicon or `amd64` for Intel. [Download SshSail](https://github.com/zatxm/sshsail/releases/latest)
+Download the package for your device from [GitHub Releases](https://github.com/zatxm/sshsail/releases/latest). For iOS, build from source.
+
+### Android
+
+Most Android phones use **`-android-arm64.apk`**. Choose `-android-amd64.apk` only for x86_64 devices or emulators. Open the downloaded APK and follow the installation prompts.
+
+- **Connect for the first time.** Tap **＋** under **Hosts**, choose SSH or SFTP, enter the address and login details, then tap **Save and connect**. Verify the host key fingerprint on first connection.
+- **Bring your hosts over from desktop.** Go to **Settings → Backup and sync → Restore backup** and select the encrypted backup you exported on your computer. To import just your host configuration, use **Hosts → More → Import**.
+- **Work on the go.** Switch connections under **Sessions**. Open **More** in the upper right of an SSH session to monitor the host. Under **Tools**, you can find command sets, notes, and AI chat in App and General modes.
+- **Update the app.** Open **Settings → App updates** to check for updates or enable automatic checks. When an update is available, confirm the download for your device’s architecture and follow the installation prompts.
+
+### Desktop
+
+The Ubuntu amd64 package is about 8.6 MiB. Most Intel and AMD computers use `amd64` or `x86_64`. ARM computers use `arm64` or `aarch64`. On a Mac, check **About This Mac** and choose `arm64` for Apple silicon or `amd64` for Intel.
 
 | System | File | How to install |
 | --- | --- | --- |
@@ -73,7 +88,7 @@ To update SshSail, go to **Settings → General → App updates** and select **C
 
 ## Connect for the first time
 
-Connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
+On desktop, connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
 
 ![Classic White with hosts grouped into folders on the left, an SSH terminal in the center, and CPU, memory, disk, and network metrics on the right](docs/screenshots/terminal-classic-white.png)
 

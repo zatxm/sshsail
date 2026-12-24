@@ -11,6 +11,37 @@ import (
 	"github.com/zatxm/sshsail/internal/hostmonitor"
 )
 
+func TestMonitorChartScrollsFromRight(t *testing.T) {
+	var h monitorTrends
+	h.add(&hostmonitor.Snapshot{CPU: 75})
+	chart := h.chart(monitorCPU, 42)
+	view := ui.NewTester(chart, 237, 42)
+	defer view.Close()
+	first := view.Snapshot()
+	bg := first.RGBAAt(3, 3)
+	if first.RGBAAt(3, 40) == bg || first.RGBAAt(3, 20) != bg || first.RGBAAt(235, 20) == bg {
+		t.Fatal("first sample should appear at the right with a zero line to the left")
+	}
+	h.add(&hostmonitor.Snapshot{CPU: 0})
+	chart.Refresh()
+	second := view.Snapshot()
+	if second.RGBAAt(232, 10) == bg || second.RGBAAt(235, 10) != bg {
+		t.Fatal("previous sample did not move left")
+	}
+	for range monitorHistoryLength - 2 {
+		h[monitorCPU].add(0)
+	}
+	chart.Refresh()
+	if view.Snapshot().RGBAAt(0, 20) == bg {
+		t.Fatal("oldest sample missing from the left edge of a full chart")
+	}
+	h[monitorCPU].add(0)
+	chart.Refresh()
+	if view.Snapshot().RGBAAt(0, 20) != bg {
+		t.Fatal("expired sample still present after wrapping")
+	}
+}
+
 func TestMonitorPanelTabsAndRelease(t *testing.T) {
 	a := &workspace{monitorUnfocused: true}
 	a.build()
@@ -245,9 +276,13 @@ func TestMonitorSwitchKeepsOnlyRequestedDetails(t *testing.T) {
 	}
 	paint()
 	m := hostmonitor.Memory{Total: 1000, Available: 500}
-	p.apply(hostmonitor.Snapshot{Memory: m, CPU: 12, Disks: []hostmonitor.Disk{{Mount: "/", Total: 120, Used: 30, Available: 90}}, System: hostmonitor.System{Processor: "test cpu"}})
+	p.apply(hostmonitor.Snapshot{Memory: m, CPU: 12, Disks: []hostmonitor.Disk{{Mount: "/", Total: 120, Used: 30, Available: 90, IO: hostmonitor.Transfer{Valid: true, Read: 512, Write: 1024}}}, System: hostmonitor.System{Processor: "test cpu"}})
 	paint()
 	overview := p.pages[hostmonitor.Overview].body
+	if h.node("↓ 512 B/s").ID == 0 || h.node("↑ 1.0 KiB/s").ID == 0 ||
+		p.history[monitorDisk].data[0] != 512 || p.history[monitorDiskWrite].data[0] != 1024 {
+		t.Fatal("main disk should show and chart read and write speeds")
+	}
 	if overview == nil || p.pages[hostmonitor.Processes].body != nil || p.pages[hostmonitor.Network].body != nil {
 		t.Fatal("inactive pages were built eagerly")
 	}
@@ -257,7 +292,7 @@ func TestMonitorSwitchKeepsOnlyRequestedDetails(t *testing.T) {
 	}
 	p.warming = true
 	p.apply(hostmonitor.Snapshot{Memory: m, CPU: -1, Processes: []hostmonitor.Process{{Name: "cachedProc", PID: 7}}})
-	if p.snapshot.CPU != 12 || p.history[0].count != 1 || p.history[2].count != 1 {
+	if p.snapshot.CPU != 12 || p.history[monitorCPU].next != 1 || p.history[monitorDisk].next != 1 {
 		t.Fatal("stream restart replaced or double-counted cached samples")
 	}
 	paint()

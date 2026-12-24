@@ -1,16 +1,28 @@
 package org.fego;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.security.KeyStore;
 import java.security.SecureRandom;
@@ -24,10 +36,12 @@ public final class SailActivity extends FegoActivity {
     private static WeakReference<SailActivity> active = new WeakReference<>(null);
     private static native void configure(byte[] dir, byte[] key);
     private static native void chosen(int fd, byte[] name);
-    private static final int OPEN = 20, SAVE = 21;
+    private static final int OPEN = 20, SAVE = 21, INSTALL = 22;
+    private String pendingVersion;
 
     @Override public void onCreate(Bundle state) {
         active = new WeakReference<>(this);
+        if (state != null) pendingVersion = state.getString("pendingVersion");
         byte[] key;
         try { key = storageKey(); } catch (Exception e) { key = new byte[0]; }
         configure(bytes(getFilesDir().getAbsolutePath()), key);
@@ -61,6 +75,104 @@ public final class SailActivity extends FegoActivity {
         return data;
     }
 
+    static void browse(byte[] target) {
+        SailActivity a = active.get();
+        Uri uri = Uri.parse(new String(target, java.nio.charset.StandardCharsets.UTF_8));
+        if (a == null || !"https".equals(uri.getScheme())) throw new IllegalStateException();
+        a.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("pendingVersion", pendingVersion);
+    }
+
+    static void install(byte[] version) {
+        SailActivity a = active.get();
+        if (a == null) throw new IllegalStateException();
+        a.runOnUiThread(() -> {
+            a.pendingVersion = new String(version, java.nio.charset.StandardCharsets.UTF_8);
+            if (a.needsPermission()) {
+                try {
+                    a.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + a.getPackageName())), INSTALL);
+                    return;
+                } catch (RuntimeException ignored) {}
+            }
+            a.finishDownload();
+        });
+    }
+
+    private boolean needsPermission() {
+        return Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void finishDownload() {
+        String version = pendingVersion;
+        pendingVersion = null;
+        File apk = new File(getFilesDir(), "update.apk");
+        if (version == null || needsPermission()) {
+            apk.delete();
+            Toast.makeText(this, "未获得安装权限，更新已取消", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            PackageManager pm = getPackageManager();
+            PackageInstaller installer = pm.getPackageInstaller();
+            int id = -1;
+            try {
+                PackageInfo current = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+                PackageInfo next = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
+                if (next == null || !getPackageName().equals(next.packageName)
+                        || !version.equals(next.versionName) || next.versionCode <= current.versionCode
+                        || next.signatures == null || next.signatures.length == 0
+                        || !Arrays.equals(current.signatures, next.signatures)) {
+                    runOnUiThread(() -> Toast.makeText(this, "安装包版本或签名不匹配，已停止更新", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(getPackageName());
+                id = installer.createSession(params);
+                try (PackageInstaller.Session session = installer.openSession(id)) {
+                    try (FileInputStream in = new FileInputStream(apk);
+                         OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                        byte[] buf = new byte[65536];
+                        for (int n; (n = in.read(buf)) > 0;) out.write(buf, 0, n);
+                        session.fsync(out);
+                    }
+                    int flags = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+                    PendingIntent callback = PendingIntent.getBroadcast(this, id, new Intent(this, InstallResult.class), flags);
+                    session.commit(callback.getIntentSender());
+                    id = -1;
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "无法启动安装，请检查剩余空间和安装权限", Toast.LENGTH_LONG).show());
+            } finally {
+                apk.delete();
+                if (id >= 0) installer.abandonSession(id);
+            }
+        }).start();
+    }
+
+    public static final class InstallResult extends BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (status == PackageInstaller.STATUS_SUCCESS) return;
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) {
+                    try {
+                        context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        return;
+                    } catch (RuntimeException ignored) {}
+                }
+            }
+            String message = status == PackageInstaller.STATUS_FAILURE_ABORTED ? "已取消更新" :
+                status == PackageInstaller.STATUS_FAILURE_STORAGE ? "存储空间不足" : "更新未完成，请重试";
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+        }
+    }
+
     static void pick(byte[] suggested) {
         SailActivity a = active.get();
         if (a == null) { chosen(-2,null); return; }
@@ -77,6 +189,7 @@ public final class SailActivity extends FegoActivity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == INSTALL) { finishDownload(); return; }
         if (code != SAVE && code != OPEN) return;
         if (result != Activity.RESULT_OK || data == null) { chosen(-1,null); return; }
         Uri uri = data.getData();

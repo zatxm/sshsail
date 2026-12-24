@@ -76,8 +76,9 @@ func (g *appGuard) change(old, next string, disable bool) error {
 	if e != nil {
 		return e
 	}
-	if len(r.Hash) > 0 && !verifies(r, old) {
-		return errors.New("主密码错误")
+	updated, e := r.Change(old, next, disable)
+	if e != nil {
+		return e
 	}
 	if disable {
 		if len(r.Hash) > 0 {
@@ -88,13 +89,7 @@ func (g *appGuard) change(old, next string, disable bool) error {
 		g.record = lockRecord{}
 		return nil
 	}
-	salt := make([]byte, 16)
-	rand.Read(salt)
-	hash, e := passwordKey(next, salt)
-	if e != nil {
-		return e
-	}
-	r = lockRecord{Salt: salt, Hash: hash, Epoch: rand.Text()}
+	r = updated
 	data, _ := json.Marshal(r)
 	if e = writeAtomic(g.file, bytes.NewReader(data)); e == nil {
 		g.record = r
@@ -484,4 +479,27 @@ func (a *workspace) lockForm(mode string) {
 			cancelVerification()
 		}
 	})
+}
+
+type MobileLock = lockRecord
+
+func (r lockRecord) Enabled() bool          { return len(r.Hash) != 0 }
+func (r lockRecord) Check(pass string) bool { return verifies(r, pass) }
+func (r lockRecord) Change(old, next string, disable bool) (MobileLock, error) {
+	if r.Enabled() && !r.Check(old) {
+		return r, errors.New("主密码错误")
+	}
+	if disable {
+		return MobileLock{}, nil
+	}
+	if utf8.RuneCountInString(next) < 6 {
+		return r, errors.New("主密码至少需要6个字符")
+	}
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	hash, err := passwordKey(next, salt)
+	if err != nil {
+		return r, err
+	}
+	return MobileLock{Salt: salt, Hash: hash, Epoch: rand.Text()}, nil
 }

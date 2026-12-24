@@ -3,6 +3,15 @@
 #import <fcntl.h>
 #import <unistd.h>
 extern void sailPicked(int fd, const char *name);
+extern void sailMemoryWarning(void);
+
+void watchMemoryWarnings(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+            object:nil queue:nil usingBlock:^(NSNotification *note) { sailMemoryWarning(); }];
+    });
+}
 
 int storageKey(void *data) {
  @autoreleasepool {
@@ -63,5 +72,16 @@ void pickDocument(const char *name) {
    p.delegate=delegate;
    [vc presentViewController:p animated:YES completion:nil];
   });
+ }
+}
+
+int browseURL(const char *target) {
+ @autoreleasepool {
+    NSURL *url=[NSURL URLWithString:[NSString stringWithUTF8String:target]];
+    if(![url.scheme isEqualToString:@"https"]) return 0;
+    dispatch_async(dispatch_get_main_queue(),^{
+       [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    });
+    return 1;
  }
 }

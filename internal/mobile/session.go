@@ -7,33 +7,31 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
-	"github.com/zatxm/sshsail/internal/backup"
 	"github.com/zatxm/sshsail/internal/sshconn"
 	"github.com/zatxm/sshsail/internal/term"
 	"github.com/zatxm/sshsail/internal/termsize"
 )
 
 type session struct {
-	a                *phone
-	h                host
-	conn             *sshconn.Conn
-	shell            *sshconn.Shell
-	screen           *term.Terminal
-	canvas           *ui.Element
-	phase            sshconn.Phase
-	last             uint64
-	opening, closed  bool
-	reason           string
-	password, phrase string
-	queued           atomic.Bool
-	buf              []byte
-	draft            string
-	scrollPixels     float32
-	path             string
+	a               *phone
+	h               host
+	conn            *sshconn.Conn
+	shell           *sshconn.Shell
+	screen          *term.Terminal
+	canvas          *ui.Element
+	phase           sshconn.Phase
+	last            uint64
+	opening, closed bool
+	reason          string
+	logins          loginSet
+	queued          atomic.Bool
+	buf             []byte
+	draft           string
+	scrollPixels    float32
+	path            string
 }
 
 func (a *phone) connect(h host) {
@@ -42,54 +40,13 @@ func (a *phone) connect(h host) {
 		a.fail(err)
 		return
 	}
-	if h.UseProxy || h.Jump != "" || h.JumpHost != "" || h.Tunnel.Address != "" {
-		a.fail(errors.New("此主机需要代理或 SSH 通道，手机端暂不支持此连接方式"))
-		return
-	}
-	auth := sshconn.Authentication{IdentityFiles: []string{}}
-	switch h.Auth {
-	case "auto", "":
-	case "password":
-		auth.Methods = sshconn.AuthPassword | sshconn.AuthKeyboardInteractive
-	case "key":
-		if h.identity(a.Items) == "" {
-			a.fail(errors.New("请先为此主机关联私钥"))
-			return
-		}
-		auth.Methods = sshconn.AuthPublicKey | sshconn.AuthKeyboardInteractive
-		auth.RequirePublicKey = true
-	case "interactive":
-		auth.Methods = sshconn.AuthKeyboardInteractive
-	default:
-		a.fail(errors.New("此主机使用桌面专属认证方式，请修改认证方式后再连接"))
-		return
-	}
 	s := &session{a: a, h: h}
-	login := h.login(a.Items)
-	s.password = login.Password
-	if login.Shared != "" {
-		c := get[backup.Credential](a.Items, "credential/"+login.Shared)
-		if c.User == "" || c.User == h.User {
-			s.password = c.Password
-		}
+	cfg, logins, err := connectionConfig(h, a.Items, a.trustPath(), a.Proxy, func() { a.Post(s.update) })
+	if err != nil {
+		a.fail(err)
+		return
 	}
-	cfg := sshconn.Config{Host: h.Address, Port: uint16(h.Port), User: h.User, KnownHostsPath: a.trustPath(), InteractiveOnly: h.InteractiveOnly, NoProbes: true, DialTimeout: 15 * time.Second, Notify: func() { a.Post(s.update) }}
-	if h.KeepAlive > 0 {
-		cfg.KeepAlive.Interval = time.Duration(h.KeepAlive) * time.Second
-	}
-	if id := h.identity(a.Items); id != "" {
-		key := get[backup.Identity](a.Items, "identity/"+id)
-		if len(key.Material.Private) == 0 {
-			a.fail(errors.New("未找到关联的私钥"))
-			return
-		}
-		auth.IdentityFiles = []string{sshconn.StoredKeyPrefix + id}
-		cfg.StoredKey = func(string) ([]byte, error) { return slices.Clone(key.Material.Private), nil }
-		cfg.StoredCertificate = func(string) ([]byte, error) { return []byte(key.Certificate), nil }
-		s.phrase = string(key.Material.Passphrase)
-	}
-	endpoint := sshconn.Endpoint{Host: cfg.Host, Port: cfg.Port, User: cfg.User}
-	cfg.Authentication = map[sshconn.Endpoint]sshconn.Authentication{endpoint: auth}
+	s.logins = logins
 	a.sessions = append(a.sessions, s)
 	s.conn = sshconn.Dial(cfg)
 	s.view()
@@ -99,7 +56,7 @@ func (s *session) close() {
 		return
 	}
 	s.closed = true
-	s.password, s.phrase, s.draft = "", "", ""
+	s.logins, s.draft = nil, ""
 	c, sh := s.conn, s.shell
 	go func() {
 		if c != nil {
@@ -149,7 +106,7 @@ func (s *session) end(msg string) {
 		return
 	}
 	s.reason = msg
-	s.password, s.phrase = "", ""
+	s.logins = nil
 	if s.a.active == s {
 		s.view()
 	} else if s.a.listing {
@@ -168,16 +125,8 @@ func (s *session) update() {
 	s.last = st.Version
 	s.phase = st.Phase
 	switch st.Phase {
-	case sshconn.PhasePasswordPrompt:
-		if s.password != "" && len(st.Questions) == 1 && st.Questions[0].Secret && st.Questions[0].Text == "" {
-			s.conn.SubmitPassword(s.password)
-			s.password = ""
-			return
-		}
-	case sshconn.PhaseKeyPassphrasePrompt:
-		if s.phrase != "" {
-			s.conn.SubmitKeyPassphrase(s.phrase)
-			s.phrase = ""
+	case sshconn.PhasePasswordPrompt, sshconn.PhaseKeyPassphrasePrompt:
+		if s.logins.submit(s.conn, st) {
 			return
 		}
 	case sshconn.PhaseFailed, sshconn.PhaseClosed:
@@ -197,7 +146,7 @@ func (s *session) update() {
 		if prev == st.Phase {
 			return
 		}
-		s.password, s.phrase = "", ""
+		s.logins = nil
 		if s.h.Protocol == "SSH" && !s.opening {
 			s.opening = true
 			go func() {
@@ -276,11 +225,13 @@ func (s *session) view() {
 			a.connect(h)
 		})
 		content := col(hint(s.reason), reconnect).Padding(12)
+		var canvas *ui.Element
 		if s.screen != nil {
-			content.Children(s.terminal(), hint(s.reason), reconnect)
+			canvas = s.terminal()
+			content.Children(canvas, hint(s.reason), reconnect)
 		}
 		a.show(s.h.Name, a.sessionList, content.Fill(), action("关闭", func() { a.disconnect(s) }))
-		a.active = s
+		a.active, s.canvas = s, canvas
 		return
 	}
 	if s.phase == sshconn.PhaseConnected {
@@ -296,6 +247,9 @@ func (s *session) view() {
 	st := s.conn.Status()
 	var parts []*ui.Element
 	server := s.h.User + "@" + net.JoinHostPort(s.h.Address, strconv.Itoa(s.h.Port))
+	if st.EndpointRole == sshconn.EndpointProxyJump {
+		server = "SSH 通道 · " + st.Endpoint.User + "@" + net.JoinHostPort(st.Endpoint.Host, strconv.Itoa(int(st.Endpoint.Port)))
+	}
 	parts = append(parts, title(s.h.Name), hint(server))
 	switch st.Phase {
 	case sshconn.PhaseHostKeyPrompt:
@@ -345,6 +299,31 @@ func (s *session) view() {
 	a.active = s
 }
 
+type commandSend struct {
+	input, button *ui.Element
+	submit        func()
+	pressed       bool
+}
+
+// Focusing the button on touch-down hides the keyboard and moves the button before touch-up.
+func (c *commandSend) tap(e fego.Event, scale float32) bool {
+	r := c.button.Bounds()
+	x, y := e.X/scale, e.Y/scale
+	inside := x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+	if e.Kind == fego.PointerDown {
+		c.pressed = inside
+		return inside
+	}
+	if !c.pressed {
+		return false
+	}
+	c.pressed = false
+	if inside {
+		c.submit()
+	}
+	return true
+}
+
 func (s *session) console() {
 	a := s.a
 	input := ui.TextInput(s.draft).Placeholder("输入命令").Grow(1).Height(44)
@@ -372,33 +351,43 @@ func (s *session) console() {
 	}
 	input.OnSubmit(send)
 
-	area := col(s.terminal(), row(input, mode, primary("发送", send)).Padding(8)).Gap(0).Fill()
+	canvas := s.terminal()
+	button := primary("发送", send)
+	area := col(canvas, row(input, mode, button).Padding(8)).Gap(0).Fill()
 	a.show(s.h.Name, a.sessionList, area, action("文件", s.files).Hidden(s.h.InteractiveOnly), glyph("更多", s.menu))
-	a.active = s
+	a.command = commandSend{input: input, button: button, submit: send}
+	a.active, s.canvas = s, canvas
 }
 func (s *session) menu() {
 	a := s.a
 	open := func(fn func()) func() { return func() { a.doc.CloseDialog(); fn() } }
-	a.doc.ShowDialog(ui.Dialog("会话", col(button("指令集", open(func() { a.commands(s) })), button("主机监控", open(s.monitor)).Hidden(s.h.InteractiveOnly), button("断开连接", open(func() { a.disconnect(s) })).TextColor(red)), button("取消", a.doc.CloseDialog)).Width(300))
+	a.doc.ShowDialog(ui.Dialog("会话", col(
+		button("指令集", open(func() { a.commands(s) })),
+		button("AI", open(func() { a.newChat(false, s) })),
+		button("主机监控", open(s.monitor)).Hidden(s.h.InteractiveOnly),
+		button("断开连接", open(func() { a.disconnect(s) })).TextColor(red),
+	), button("取消", a.doc.CloseDialog)).Width(300))
 }
 
 var dark = ui.RGB(14, 24, 42)
 var palette = [16][3]uint8{{22, 32, 54}, {255, 118, 126}, {107, 219, 170}, {247, 203, 119}, {115, 177, 255}, {211, 156, 255}, {92, 213, 230}, {222, 230, 246}, {115, 132, 158}, {255, 147, 141}, {130, 231, 175}, {255, 222, 133}, {153, 200, 255}, {224, 186, 254}, {128, 231, 245}, {255, 255, 255}}
 
-func ansi(c term.Color, fallback ui.Color) ui.Color {
+func ansi(c term.Color, fallback ui.Color, palette *[16][3]uint8) ui.Color {
 	if c.Kind() == term.DefaultColor {
 		return fallback
 	}
 	r, g, b := c.Components()
 	if c.Kind() == term.PaletteColor {
-		r, g, b = term.Resolve(c.Index(), &palette)
+		r, g, b = term.Resolve(c.Index(), palette)
 	}
 	return ui.RGB(r, g, b)
 }
 func (s *session) terminal() *ui.Element {
-	s.canvas = ui.Canvas(1, 1, func(p *ui.Painter) {
+	fgDefault, background, cursorColor, colors := s.a.terminalColors()
+	var glyphs term.GlyphCache
+	return ui.Canvas(1, 1, func(p *ui.Painter) {
 		bounds := p.Bounds()
-		p.Rect(bounds, dark)
+		p.Rect(bounds, background)
 		w, h := max(1, int(bounds.W-12)/8), max(1, int(bounds.H-12)/18)
 		screen := s.screen
 		if cols, rows := screen.Size(); cols != w || rows != h {
@@ -420,15 +409,15 @@ func (s *session) terminal() *ui.Element {
 				if c.Attr&term.WideHead != 0 {
 					area.W = 16
 				}
-				fg, bg := ansi(c.FG, ui.RGB(222, 230, 246)), ansi(c.BG, dark)
+				fg, bg := ansi(c.FG, fgDefault, &colors), ansi(c.BG, background, &colors)
 				if c.Attr&term.Inverse != 0 {
 					fg, bg = bg, fg
 				}
-				if bg != dark {
+				if bg != background {
 					p.Rect(area, bg)
 				}
 				if c.R != 0 && c.R != ' ' && c.Attr&term.Hidden == 0 {
-					text := string(c.R)
+					text := glyphs.Text(c.R)
 					for mark < len(line.Marks) && int(line.Marks[mark].Col) < x {
 						mark++
 					}
@@ -439,12 +428,11 @@ func (s *session) terminal() *ui.Element {
 					p.Label(text, area.X, area.Y+1, 13, fg, c.Attr&term.Bold != 0)
 				}
 				if cursor.Visible && x == cursor.X && y == cursor.Y && screen.ViewOffset() == 0 {
-					p.Rect(ui.Rect{X: area.X, Y: area.Y + 16, W: 8, H: 2}, white)
+					p.Rect(ui.Rect{X: area.X, Y: area.Y + 16, W: 8, H: 2}, cursorColor)
 				}
 			}
 		}
 	}).Fill().Clip()
-	return s.canvas
 }
 func (s *session) scroll(e fego.Event) bool {
 	if s.screen == nil || s.a.win == nil {

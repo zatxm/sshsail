@@ -23,7 +23,7 @@ const (
 const appUpdateCheckHours = 6
 
 type appUpdateState struct {
-	release      appUpdate
+	release      AppUpdate
 	phase        appUpdatePhase
 	checking     bool
 	prompt       bool
@@ -171,12 +171,7 @@ func (a *workspace) checkAppUpdate(automatic bool) {
 			}
 			format = linuxUpdateFormat(executable, string(osRelease))
 		}
-		var result appUpdate
-		client, release, err := appUpdateClient(useProxy, proxy)
-		if err == nil {
-			defer release()
-			result, err = fetchAppUpdate(a.ctx, client, updateLatestAPI, version, runtime.GOOS, runtime.GOARCH, format)
-		}
+		result, err := CheckAppUpdate(a.ctx, version, runtime.GOOS, format, useProxy, proxy)
 		if err != nil && a.ctx.Err() == nil {
 			zap.L().Warn("检查应用更新失败", logError(err))
 		}
@@ -244,12 +239,6 @@ func (a *workspace) startAppUpdate() {
 	a.update.progress.show(a.tr("正在下载并校验安装包"), a.tr("关闭"))
 	useProxy, proxy := a.cfg.UseUpdateProxy, a.cfg.ProxyURL
 	go func() {
-		client, release, err := appUpdateClient(useProxy, proxy)
-		if err != nil {
-			a.post(func() { a.appUpdateFailed(err) })
-			return
-		}
-		defer release()
 		dir, err := os.MkdirTemp("", "sshsail-update-*")
 		if err != nil {
 			a.post(func() { a.appUpdateFailed(err) })
@@ -263,7 +252,7 @@ func (a *workspace) startAppUpdate() {
 				}
 			})
 		}
-		if err := downloadAppUpdate(a.ctx, client, target.Asset, path, report); err != nil {
+		if err := target.Download(a.ctx, useProxy, proxy, path, report); err != nil {
 			removeAppInstaller(path)
 			a.post(func() { a.appUpdateFailed(err) })
 			return

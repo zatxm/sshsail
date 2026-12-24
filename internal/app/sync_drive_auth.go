@@ -265,6 +265,15 @@ func driveAccess(ctx context.Context, p syncPrefs, credential string, client *ht
 		token.RefreshToken = auth.Token.RefreshToken
 	}
 	auth.Token = token
+	if save, ok := ctx.Value(mobileTokenSink{}).(func(string) error); ok {
+		b, err := json.Marshal(auth)
+		if err != nil {
+			return "", err
+		}
+		if err = save(string(b)); err != nil {
+			return "", err
+		}
+	}
 	if p.KeyRef != "" {
 		b, err := json.Marshal(auth)
 		if err != nil {
@@ -278,6 +287,9 @@ func driveAccess(ctx context.Context, p syncPrefs, credential string, client *ht
 }
 
 func authorizeDrive(ctx context.Context, p syncPrefs, secret string) (string, string, error) {
+	return p.Authorize(ctx, secret, openBrowserURL)
+}
+func (p syncPrefs) Authorize(ctx context.Context, secret string, open func(string) error) (string, string, error) {
 	client, err := p.httpClient(45 * time.Second)
 	if err != nil {
 		return "", "", err
@@ -291,7 +303,7 @@ func authorizeDrive(ctx context.Context, p syncPrefs, secret string) (string, st
 	if p.Kind == baiduDrive && secret == "" {
 		return "", "", errors.New("请输入SecretKey")
 	}
-	token, err := driveAuthorize(ctx, p.Kind, p.driveOAuth(secret), client, openBrowserURL)
+	token, err := driveAuthorize(ctx, p.Kind, p.driveOAuth(secret), client, open)
 	if err != nil {
 		return "", "", err
 	}

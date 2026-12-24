@@ -16,38 +16,34 @@ import (
 )
 
 type note struct {
-	ID, Title, Body, Link string
-	Canvas                bool
-	Updated               time.Time
-	Document              json.RawMessage `json:",omitempty"`
+	ID, Title, Body, Link, Folder string
+	Canvas                        bool
+	Updated                       time.Time
+	Document                      json.RawMessage `json:",omitempty"`
 }
 type command struct {
-	Name, Command string
-	ShellScript   bool
-	ScriptFile    string
+	Name, Command, Group string
+	ShellScript          bool
+	ScriptFile           string
 }
 
 func link(text, desc string, fn func()) *ui.Element {
 	return row(col(title(text), hint(desc)).Gap(6).Grow(1), icon("进入", muted)).Padding(16).Background(white).Border(edge).Radius(14).OnClick(fn).Label(text)
 }
-func (a *phone) settings() {
-	a.show("我的", nil, scroll(
-		link("密钥", "管理 SSH 私钥", a.identities),
-		link("已知主机", "查看和移除已信任的主机密钥", a.known),
-		link("备份和同步", "加密备份 · WebDAV", a.backups),
-		link("AI 设置", "配置模型和服务地址", a.aiSettings)))
-}
 func (a *phone) tools() {
 	a.show("工具", nil, scroll(
 		link("指令集", "保存常用命令，可在远程会话中选用", func() { a.commands(nil) }),
 		link("笔记", "记录配置和操作步骤", a.notes),
-		link("AI 助手", "通用对话", a.assistant),
+		link("AI", "App 与通用对话", a.assistant),
 		hint("打开 SSH 会话后，从右上角「更多」查看主机监控。")))
 }
 func (a *phone) notes() {
 	views := []*ui.Element{}
 	for _, id := range keys(a.Items, "note") {
 		n := get[note](a.Items, "note/"+id)
+		if !n.plain() {
+			continue
+		}
 		views = append(views, link(n.Title, n.Updated.Local().Format("2006-01-02 15:04"), func() { a.editNote(n) }))
 	}
 	if len(views) == 0 {
@@ -58,26 +54,11 @@ func (a *phone) notes() {
 func (a *phone) editNote(n note) {
 	name, body := field("标题", n.Title), ui.TextArea(n.Body).Placeholder("输入笔记").Height(240).FillWidth()
 	controls := []*ui.Element{name, body, primary("保存", func() {
-		if !validName(name.Text()) || len(body.Text()) > 1<<20 {
-			a.fail(errors.New("请填写标题，正文不超过 1 MiB"))
-			return
-		}
 		if n.ID == "" {
 			n.ID = rand.Text()
 		}
-		a.change(func(r backup.Records) error {
-			k := "note/" + n.ID
-			m := get[backup.Records](r, k)
-			if m == nil {
-				m = backup.Records{}
-			}
-			put(m, "ID", n.ID)
-			put(m, "Title", name.Text())
-			put(m, "Body", body.Text())
-			put(m, "Updated", time.Now().UTC())
-			put(r, k, m)
-			return nil
-		}, a.notes)
+		n.Title, n.Body = name.Text(), body.Text()
+		a.change(func(r backup.Records) error { return storeNote(r, n) }, a.notes)
 	})}
 	if n.ID != "" {
 		controls = append(controls, a.deleteItem("note/"+n.ID, n.Title, a.notes))
@@ -126,19 +107,7 @@ func (a *phone) editCommand(c command, s *session) {
 			return
 		}
 		a.change(func(r backup.Records) error {
-			k := "command/" + label
-			if c.Name != label && r[k] != nil {
-				return errors.New("名称已存在")
-			}
-			m := get[backup.Records](r, "command/"+c.Name)
-			if m == nil {
-				m = backup.Records{}
-			}
-			delete(r, "command/"+c.Name)
-			put(m, "Name", label)
-			put(m, "Command", text.Text())
-			put(r, k, m)
-			return nil
+			return storeCommand(r, c.Name, label, text.Text())
 		}, back)
 	})}
 	if c.Name != "" {
@@ -184,4 +153,23 @@ func (s *session) monitor() {
 			})
 		}
 	}()
+}
+
+func storeCommand(r backup.Records, old, label, value string) error {
+	if !validName(label) {
+		return errors.New("请输入有效的名称")
+	}
+	k := "command/" + label
+	if old != label && r[k] != nil {
+		return errors.New("名称已存在")
+	}
+	m := get[backup.Records](r, "command/"+old)
+	if m == nil {
+		m = backup.Records{}
+	}
+	delete(r, "command/"+old)
+	put(m, "Name", label)
+	put(m, "Command", value)
+	put(r, k, m)
+	return nil
 }

@@ -41,9 +41,14 @@ func (names importNames) next(base string) string {
 }
 
 func (b HostBundle) importInto(group string) (Settings, int, error) {
+	return b.importCatalog(group, nil)
+}
+
+// The phone vault stores portable records instead of desktop keyring references.
+func (b HostBundle) importCatalog(group string, vault portableRecords) (Settings, int, error) {
 	var undo func()
 	count := 0
-	cfg, err := updateSettings(func(s *Settings) error {
+	apply := func(s *Settings) error {
 		if !s.hasHostGroup(group) {
 			return errors.New("目录已变更，请重新选择")
 		}
@@ -98,7 +103,11 @@ func (b HostBundle) importInto(group string) (Settings, int, error) {
 				if keyIDs[id] == "" {
 					if len(keyIDs) == 0 {
 						var err error
-						local, err = identities()
+						if vault == nil {
+							local, err = identities()
+						} else {
+							local = vaultIdentities(vault)
+						}
 						if err != nil {
 							return err
 						}
@@ -210,6 +219,10 @@ func (b HostBundle) importInto(group string) (Settings, int, error) {
 				}
 			}
 		}
+		if vault != nil {
+			count = len(hosts)
+			return storeImportedHosts(vault, s.HostGroups, hosts, records)
+		}
 		// The backup writer stages only this batch, never replacing unrelated local records.
 		incoming.Settings.Hosts = slices.Clone(hosts)
 		var e error
@@ -228,7 +241,13 @@ func (b HostBundle) importInto(group string) (Settings, int, error) {
 		s.normalizeHostGroups()
 		count = len(hosts)
 		return nil
-	})
+	}
+	if vault != nil {
+		s := vaultCatalog(vault)
+		err := apply(&s)
+		return s, count, err
+	}
+	cfg, err := updateSettings(apply)
 	if err != nil {
 		if undo != nil {
 			undo()

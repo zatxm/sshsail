@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime/debug"
 	"sync"
 
 	"github.com/zatxm/sshsail/internal/mobile"
@@ -37,6 +38,13 @@ func pick(name string) (*os.File, error) {
 }
 
 func main() {
+	// Leave room for Android's runtime, native libraries and display buffers.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(48 << 20)
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(80)
+	}
 	dir, key := device()
-	mobile.Run(dir, key, pick)
+	mobile.Run(dir, key, pick, browse, install)
 }
