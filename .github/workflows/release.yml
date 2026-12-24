@@ -1,6 +1,9 @@
-name: Release installers (manual)
+name: Release Android APK and manual installers
 
 on:
+  # Run the signing job directly in android-release, just like a manual build.
+  release:
+    types: [published]
   workflow_call:
     inputs:
       platform:
@@ -214,7 +217,8 @@ jobs:
       tag: ${{ inputs.tag || github.event.release.tag_name }}
 
   android:
-    if: inputs.platform == 'android' || inputs.platform == 'all'
+    # Desktop callers also have a release event, but always supply their platform.
+    if: (github.event_name == 'release' && !inputs.platform) || inputs.platform == 'android' || inputs.platform == 'all'
     needs: [verify, prepare-release]
     runs-on: ubuntu-24.04
     environment: android-release
