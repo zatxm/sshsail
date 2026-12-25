@@ -21,8 +21,8 @@ var (
 )
 
 // A batch shares an immutable snapshot of the current working files, including
-// unstaged edits and non-ignored new files. Neither a commit nor a stash is
-// made. Snapshot blobs and indexes live outside the user's repository.
+// unstaged edits and non-ignored new files. All temporary objects and indexes
+// live outside the user's repository. No branch, stash or real index changes.
 type zCodeGit struct {
 	git, root, temp, head, tree string
 	objects                     []string
@@ -115,7 +115,7 @@ func (g *zCodeGit) snapshot(ctx context.Context, dir, index string) (string, err
 	return strings.TrimSpace(string(out)), err
 }
 
-func (g *zCodeGit) worktree(ctx context.Context, n int, dir string) (string, error) {
+func (g *zCodeGit) worktree(ctx context.Context, index, dir, tree string) (string, error) {
 	// Do not interrupt Git while it registers a new worktree. The subsequent
 	// checkout and worker still observe cancellation, then remove the registration.
 	if ctx.Err() != nil {
@@ -126,7 +126,7 @@ func (g *zCodeGit) worktree(ctx context.Context, n int, dir string) (string, err
 	}
 	// Populate files with the private snapshot, but give the CLI a normal
 	// detached worktree whose index references only real repository objects.
-	if _, e := g.gitCmd(ctx, dir, strconv.Itoa(n), nil, "read-tree", "--reset", "-u", g.tree); e != nil {
+	if _, e := g.gitCmd(ctx, dir, index, nil, "read-tree", "--reset", "-u", tree); e != nil {
 		return dir, errZCodeTree
 	}
 	if _, e := g.gitCmd(ctx, dir, "", nil, "read-tree", g.head); e != nil {
@@ -158,36 +158,106 @@ func (g *zCodeGit) changes(ctx context.Context, dir string, n int) (string, erro
 	return tree, nil
 }
 
-// Called serially, in plan order. Do not overwrite a concurrent edit, even
-// if a textual patch happens to match elsewhere in the changed file.
-func (g *zCodeGit) apply(ctx context.Context, tree string) error {
-	patch, e := g.gitCmd(ctx, g.root, "base", nil, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", g.tree, tree)
-	if e != nil || len(patch) == 0 {
+// All trees and indexes used for integration live in the private object store.
+func (g *zCodeGit) paths(ctx context.Context, from, to string) ([]string, error) {
+	out, err := g.gitCmd(ctx, g.root, "base", nil, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", from, to)
+	if err != nil {
+		return nil, errZCodeDiff
+	}
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), nil
+}
+
+func (g *zCodeGit) patch(ctx context.Context, from, to string, args ...string) ([]byte, error) {
+	return g.gitCmd(ctx, g.root, "base", nil, append([]string{"diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", from, to}, args...)...)
+}
+
+// Git versions such as 2.43 require commit inputs. These disposable objects
+// have no refs and only exist in the batch's private object directory.
+func (g *zCodeGit) mergeInput(ctx context.Context, tree, parent string) (string, error) {
+	args := []string{"-c", "user.name=ZCode", "-c", "user.email=zcode@localhost", "commit-tree", tree, "-m", "ZCode"}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	id, err := g.gitCmd(ctx, g.root, "base", nil, args...)
+	if err != nil {
+		return "", errZCodeTree
+	}
+	return strings.TrimSpace(string(id)), nil
+}
+
+// merge-tree leaves conflict markers in a private tree, never in the user's files.
+func (g *zCodeGit) mergeTree(ctx context.Context, current, worker string) (string, map[string]string, error) {
+	if current == g.tree || current == worker {
+		return worker, nil, nil
+	}
+	base, err := g.mergeInput(ctx, g.tree, "")
+	if err != nil {
+		return "", nil, err
+	}
+	ours, err := g.mergeInput(ctx, current, base)
+	if err != nil {
+		return "", nil, err
+	}
+	theirs, err := g.mergeInput(ctx, worker, base)
+	if err != nil {
+		return "", nil, err
+	}
+	out, err := g.gitCmd(ctx, g.root, "base", nil, "-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree", "--no-messages", "-z", ours, theirs)
+	tree, entries, ok := strings.Cut(string(out), "\x00")
+	if !ok || tree == "" {
+		return "", nil, errZCodeMerge
+	}
+	if err == nil {
+		return tree, nil, nil
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || entries == "" {
+		return "", nil, errZCodeMerge
+	}
+	// Only regular text files can be handed to the resolver. Git stages are
+	// 1 = base, 2 = current workspace, 3 = worker. Missing stages denote deletes.
+	stages := make(map[string]string)
+	for line := range strings.SplitSeq(strings.TrimSuffix(entries, "\x00"), "\x00") {
+		meta, path, ok := strings.Cut(line, "\t")
+		fields := strings.Fields(meta)
+		if !ok || path == "" || len(fields) != 3 || fields[0] != "100644" && fields[0] != "100755" {
+			return tree, nil, errZCodeMerge
+		}
+		stages[path] += fields[2]
+	}
+	for path, stage := range stages {
+		switch stage {
+		case "12":
+			stages[path] = "worker deleted, workspace modified"
+		case "13":
+			stages[path] = "workspace deleted, worker modified"
+		case "123", "23":
+			stages[path] = "text conflict"
+		default:
+			return tree, nil, errZCodeMerge
+		}
+	}
+	return tree, stages, nil
+}
+
+// Recheck affected files after the (possibly long) review. Never apply hunks
+// independently, update the user's index or put conflict markers in their tree.
+func (g *zCodeGit) apply(ctx context.Context, current, tree string, paths []string) error {
+	if current == tree {
+		return nil
+	}
+	patch, err := g.patch(ctx, current, tree)
+	if err != nil || len(patch) == 0 {
 		return errZCodeDiff
 	}
-	stats, e := g.gitCmd(ctx, g.root, "", patch, "apply", "--numstat", "-z", "-")
-	if e != nil || len(stats) == 0 {
+	if _, err = g.gitCmd(ctx, g.root, "", patch, "apply", "--check", "--whitespace=nowarn", "-"); err != nil {
 		return errZCodeMerge
 	}
-	args := []string{"diff", "--quiet", "--no-ext-diff", g.tree, "--"}
-	for row := range bytes.SplitSeq(stats, []byte{0}) {
-		if len(row) == 0 {
-			continue
-		}
-		fields := bytes.SplitN(row, []byte{'\t'}, 3)
-		if len(fields) != 3 || len(fields[2]) == 0 {
-			return errZCodeMerge
-		}
-		args = append(args, string(fields[2]))
-	}
-	if _, e = g.gitCmd(ctx, g.root, "base", nil, args...); e != nil {
+	args := append([]string{"diff", "--quiet", "--no-ext-diff", current, "--"}, paths...)
+	if _, err = g.gitCmd(ctx, g.root, "base", nil, args...); err != nil || ctx.Err() != nil {
 		return errZCodeMerge
 	}
-	// Git's default is all-or-nothing. Never use --reject, --index or --3way.
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if _, e = g.gitCmd(context.WithoutCancel(ctx), g.root, "", patch, "apply", "--whitespace=nowarn", "-"); e != nil {
+	if _, err = g.gitCmd(context.WithoutCancel(ctx), g.root, "", patch, "apply", "--whitespace=nowarn", "-"); err != nil {
 		return errZCodeMerge
 	}
 	return nil

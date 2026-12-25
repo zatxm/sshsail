@@ -165,8 +165,12 @@ func TestZCodeModeAndSettings(t *testing.T) {
 		t.Fatal("could not enable standalone mode")
 	}
 	act("ZCode设置", "press", "")
-	h.Height = 1500
+	h.Height = 1650
 	frame()
+	if a.cfg.ZCode.AutoMerge {
+		t.Fatal("auto-merge should be opt-in")
+	}
+	act("自动合并", "press", "")
 	if h.node("自动查找").ID != 0 || h.node(dsh).ID != 0 || h.node("未设置").ID == 0 {
 		t.Fatal("opening settings should not discover programs or show search actions in the list")
 	}
@@ -232,7 +236,7 @@ func TestZCodeModeAndSettings(t *testing.T) {
 		t.Fatal("bad timeout was not rejected")
 	}
 	saved, err := loadSettings()
-	if err != nil || saved.ZCode.parallel() != 100 || saved.ZCode.Reports != 12 || saved.ZCode.Sessions != 1 || saved.ZCode.minutes() != 180 || saved.ZCode.TokenLimit != 300000 || saved.ZCode.CacheMinutes != 5 {
+	if err != nil || !saved.ZCode.AutoMerge || saved.ZCode.parallel() != 100 || saved.ZCode.Reports != 12 || saved.ZCode.Sessions != 1 || saved.ZCode.minutes() != 180 || saved.ZCode.TokenLimit != 300000 || saved.ZCode.CacheMinutes != 5 {
 		t.Fatal(err, saved.ZCode)
 	}
 	for _, label := range []string{"最大并行数", "自动回报次数上限", "子会话数量上限", "单次任务Token上限", "缓存时间估算（分钟）", "单步超时（分钟）"} {

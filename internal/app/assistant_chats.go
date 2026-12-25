@@ -56,9 +56,28 @@ func editChats(fn func([]savedChat) ([]savedChat, error)) error {
 	if e != nil {
 		return e
 	}
+	old := make(map[string]bool)
+	for _, chat := range c {
+		for _, turn := range chat.Turns {
+			if turn.Changes != nil {
+				old[turn.Changes.path()] = true
+			}
+		}
+	}
 	c, e = fn(c)
 	if e != nil {
 		return e
+	}
+	var pending []*zTurnChanges
+	for _, chat := range c {
+		for _, turn := range chat.Turns {
+			if changes := turn.Changes; changes != nil {
+				if changes.local.Load() != nil {
+					pending = append(pending, changes)
+				}
+				delete(old, changes.path())
+			}
+		}
 	}
 	b, e := json.Marshal(c)
 	if e != nil {
@@ -67,7 +86,23 @@ func editChats(fn func([]savedChat) ([]savedChat, error)) error {
 	if len(b) > backup.MaxSize {
 		return errors.New("对话记录已满")
 	}
-	return writeAtomic(f, bytes.NewReader(b))
+	for _, changes := range pending {
+		if err := changes.save(); err != nil {
+			return err
+		}
+	}
+	if e = writeAtomic(f, bytes.NewReader(b)); e != nil {
+		return e
+	}
+	for _, changes := range pending {
+		changes.local.Store(nil)
+	}
+	delete(old, "")
+	for path := range old {
+		os.Remove(path)
+		os.Remove(path + ".undone")
+	}
+	return nil
 }
 func (a *workspace) nameChat(c chatSummary, refresh func()) {
 	title := ui.TextInput(c.Title).FloatingLabel(a.tr("对话名称"))
@@ -337,6 +372,9 @@ func (a *workspace) chatReply(turn chatTurn) *ui.Element {
 	}
 	if len(turn.Steps) > 0 {
 		reply = ui.Column(reply, a.chatStepList(turn.Steps)).Gap(4).FillWidth()
+	}
+	if turn.Changes != nil {
+		reply = ui.Column(reply, a.zChangeCard(turn.Changes)).Gap(12).FillWidth()
 	}
 	var details []string
 	if r := turn.ZCodeRun; r != nil {

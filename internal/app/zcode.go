@@ -16,6 +16,7 @@ import (
 type zCodePrefs struct {
 	Defaults                   map[string]zCodeOptions `json:",omitempty"`
 	Enabled, SkipConfirmation  bool                    `json:",omitempty"`
+	AutoMerge                  bool                    `json:",omitempty"`
 	Directory                  string                  `json:",omitempty"`
 	Parallel                   *int                    `json:",omitempty"` // nil uses the default, explicit zero means unlimited
 	TokenLimit                 int                     `json:",omitempty"`
@@ -217,6 +218,7 @@ type zCodeTask struct {
 	history, missed               []chatTurn
 	timeout                       time.Duration
 	showSecrets                   bool
+	autoMerge                     bool
 	defaultDir                    bool
 	parallel, reports, sessions   int
 	tokenLimit                    int
@@ -260,6 +262,7 @@ func (p zCodePrefs) task(selection zCodeSelection, agents []zCodeAgent, override
 	}
 	slices.SortFunc(task.agents[1:], func(a, b zCodeAgent) int { return strings.Compare(a.program, b.program) })
 	task.parallel = p.parallel()
+	task.autoMerge = p.AutoMerge
 	task.tokenLimit = min(max(0, p.TokenLimit), zTokenMax)
 	task.reports = min(max(p.Reports, 0), zCodeMaxCount)
 	task.sessions = min(max(p.Sessions, 0), zCodeMaxCount)

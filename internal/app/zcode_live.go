@@ -77,7 +77,7 @@ func (s *zCodeWire) activity(stage, detail string) {
 
 func (s *zCodeWire) activityName() string {
 	name := s.agent.name
-	if s.session != 0 {
+	if s.session > 0 {
 		name += fmt.Sprintf(" #%d", s.session)
 	}
 	return name

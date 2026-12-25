@@ -46,6 +46,9 @@ func teamGit(t *testing.T, dir string, args ...string) string {
 
 func teamRepo(t *testing.T) string {
 	t.Helper()
+	previous := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = previous })
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX executable fixture")
 	}
@@ -182,6 +185,21 @@ fi`, "cat >/dev/null; echo one > tracked; echo ok", "cat >/dev/null; echo two > 
 	}
 	if _, e := os.Stat(filepath.Join(dir, "extra")); !os.IsNotExist(e) {
 		t.Fatal("partial patch")
+	}
+	replay := t.TempDir()
+	recovery := result.jobs[1].Recovery
+	if !filepath.IsAbs(recovery) {
+		t.Fatal("missing recovery directory")
+	}
+	if err := os.WriteFile(filepath.Join(replay, "tracked"), []byte("initial\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	teamGit(t, replay, "apply", filepath.Join(recovery, "base.patch"))
+	teamGit(t, replay, "apply", filepath.Join(recovery, "worker.patch"))
+	for name, want := range map[string]string{"tracked": "two\n", "extra": "no\n"} {
+		if b, err := os.ReadFile(filepath.Join(replay, name)); err != nil || string(b) != want {
+			t.Fatalf("replayed %s: %q %v", name, b, err)
+		}
 	}
 }
 

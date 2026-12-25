@@ -201,6 +201,9 @@ func (a *workspace) settingsVisible() bool {
 }
 
 func (a *workspace) visiblePageTab() *tab {
+	if a.zReview != nil && a.page == "zcode-review" {
+		return &a.zReview.tab
+	}
 	if a.settingsVisible() {
 		return &a.preferences.tab
 	}
@@ -214,7 +217,7 @@ func (a *workspace) visiblePageTab() *tab {
 }
 
 func (a *workspace) isPageTab(t *tab) bool {
-	return a.isSettingsTab(t) || a.isToolboxTab(t) || a.isNotebookTab(t)
+	return a.isSettingsTab(t) || a.isToolboxTab(t) || a.isNotebookTab(t) || a.isReviewTab(t)
 }
 
 func (a *workspace) selectedTab() *tab {

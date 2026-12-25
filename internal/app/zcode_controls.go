@@ -315,6 +315,10 @@ func (a *workspace) zCodeApprovalCard(slot *ui.Element, generation uint64) *zCod
 				}
 			}
 			theme := a.cfg.colorTheme()
+			if r.Merge != "" {
+				a.zCodeMergeCard(slot, r, choose)
+				return
+			}
 			label := r.Agent + " · " + a.tr("请求授权")
 			if r.Session > 0 {
 				label += a.trf(" · 子会话%d", r.Session)
@@ -344,4 +348,32 @@ func (a *workspace) zCodeApprovalCard(slot *ui.Element, generation uint64) *zCod
 			return zDeny
 		}
 	})
+}
+
+func (a *workspace) zCodeMergeCard(slot *ui.Element, r zCodeRequest, choose func(zDecision) func()) {
+	theme := a.cfg.colorTheme()
+	title := a.tr("待合并文件") + " · " + r.Agent + a.trf(" · 子会话%d", r.Session)
+	help := a.tr("仅对本次冲突生效。自动合并由主助手处理。")
+	left, right := a.tr("手动合并"), a.tr("自动合并")
+	header := ui.Row(ui.Text(title).Bold().Grow(1).Clip()).FillWidth()
+	if r.Merge == "manual" {
+		left, right = a.tr("稍后处理"), a.tr("完成合并")
+		help = a.tr("在临时工作树中编辑并保存冲突文件，然后点击完成合并。稍后处理会保留补丁。")
+		header.Append(iconButton("folder", a.tr("打开临时工作树"), func() {
+			go func() {
+				if err := openDirectory(r.Directory); err != nil {
+					a.post(func() { a.noticeError(a.trf("无法打开文件夹：%s", err.Error())) })
+				}
+			}()
+		}))
+	}
+	detail := r.Detail
+	if !a.cfg.AI.ShowSecrets {
+		detail = redactSensitive(detail)
+	}
+	slot.Children(header,
+		ui.ScrollView(ui.WrappedText(detail).SelectableText().FontSize(13).FillWidth()).FillWidth().Height(78),
+		ui.WrappedText(help).Muted().FontSize(12).FillWidth(),
+		ui.Row(ui.Button(left, choose(zManual)).Grow(1), ui.PrimaryButton(right, choose(zOnce)).Grow(1)).Gap(6).FillWidth(),
+	).Gap(7).Padding(10).Radius(12).Border(theme.Border).Background(theme.Raised).Hidden(false)
 }

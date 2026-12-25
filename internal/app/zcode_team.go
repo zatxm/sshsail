@@ -25,6 +25,8 @@ type zCodeJob struct {
 	Round         int
 	State, Report string
 	Isolated      bool
+	Recovery      string `json:",omitempty"`
+	Conflicts     string `json:",omitempty"`
 }
 
 type zCodeEvent struct {
@@ -35,9 +37,11 @@ type zCodeEvent struct {
 }
 
 type zCodeResult struct {
-	answer    string
-	additions []string
-	jobs      []zCodeJob
+	changes      *zTurnChanges
+	changeFailed bool
+	answer       string
+	additions    []string
+	jobs         []zCodeJob
 }
 
 // Linearize sending a follow-up with the lead finishing. A late message stays
@@ -113,7 +117,11 @@ func zCodeLimit(text string, n int) string {
 }
 
 func (j zCodeJob) pending() bool {
-	return j.State == "queued" || j.State == "running" || j.State == "ready"
+	switch j.State {
+	case "queued", "running", "ready", "merging", "choosing", "manual", "resolving", "verifying", "repairing":
+		return true
+	}
+	return false
 }
 
 func zCodeSessions(jobs []zCodeJob) map[int]zCodeJob {

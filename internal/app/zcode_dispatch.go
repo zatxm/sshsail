@@ -22,7 +22,7 @@ func (t zCodeTask) work(ctx context.Context, g *zCodeGit, workerRoot string, pro
 	out.index = i
 	dir := t.directory
 	if g != nil {
-		dir, out.err = g.worktree(ctx, i, filepath.Join(workerRoot, "job-"+strconv.Itoa(j.Session-1)))
+		dir, out.err = g.worktree(ctx, strconv.Itoa(i), filepath.Join(workerRoot, "job-"+strconv.Itoa(j.Session-1)), g.tree)
 		if dir != "" {
 			defer func() {
 				if err := g.remove(dir); err != nil {
@@ -158,7 +158,10 @@ func (s *zCodeScheduler) finish(out zCodeOutcome) {
 	if slot.ctx.Err() != nil {
 		err = slot.ctx.Err()
 	} else if slot.tree != "" && err == nil {
-		err = slot.git.apply(slot.ctx, slot.tree)
+		err = s.integrate(i)
+		if err != nil && slot.ctx.Err() != nil {
+			err = slot.ctx.Err()
+		}
 	}
 	slot.cancel()
 	if g := slot.git; g != nil {
@@ -178,6 +181,9 @@ func (s *zCodeScheduler) finish(out zCodeOutcome) {
 	case errors.Is(err, context.Canceled):
 		j.Report = localize(s.language, "已停止")
 		s.emit(i, "stopped")
+	case errors.Is(err, errZCodeDeferred):
+		j.Report = localize(s.language, err.Error())
+		s.emit(i, "deferred")
 	default:
 		j.Report = localize(s.language, aiFailureMessage(err))
 		s.emit(i, "failed")

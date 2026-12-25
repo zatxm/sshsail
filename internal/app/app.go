@@ -62,6 +62,8 @@ type workspace struct {
 	scriptBatch                                    *scriptBatch
 	scriptPaneOpen, scriptPaneDrag                 bool
 	preferences                                    *settingsTab
+	zReview                                        *zReviewTab
+	zUndoBusy                                      bool
 	toolbox                                        *toolboxTab
 	toolboxNav                                     *ui.Element
 	update                                         appUpdateState
@@ -763,6 +765,8 @@ func (a *workspace) refreshTabs() {
 			items = append(items, glyph("toolbox"))
 		case a.isNotebookTab(t):
 			items = append(items, glyph("notes"))
+		case a.isReviewTab(t):
+			items = append(items, glyph("format-code"))
 		case t.term != nil && t.term.recording != nil:
 			items = append(items, glyph("recording-dot"))
 		case t.remote != nil:
@@ -841,6 +845,10 @@ func (a *workspace) showPage(id string, e *ui.Element) {
 	a.layoutTerminal()
 }
 func (a *workspace) selectTab(t *tab) {
+	if a.isReviewTab(t) {
+		a.showReview()
+		return
+	}
 	if a.isSettingsTab(t) {
 		a.openSettings()
 		return
@@ -939,6 +947,8 @@ func (a *workspace) removeTab(t *tab) {
 			a.toolbox = nil
 		case a.isNotebookTab(t):
 			a.notes.closeNotebook()
+		case a.isReviewTab(t):
+			a.zReview = nil
 		}
 		if visible {
 			a.notice("")

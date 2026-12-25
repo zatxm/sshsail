@@ -154,6 +154,7 @@ func (a *workspace) zCodeSettings() {
 		ui.Row(ui.Text(a.tr("默认项目目录")), directory, choose, clear).Gap(9).Padding(0, 16).Height(52).FillWidth(),
 		ui.Row(ui.Column(ui.Text(a.tr("共享技能")), ui.WrappedText(a.tr("每个技能放在独立文件夹中，说明写入 SKILL.md。在对话里输入 $ 选择。")).Muted().FontSize(13).FillWidth()).Gap(4).Grow(1), shared).Gap(12).Padding(12, 16).FillWidth(),
 		toggle("运行前确认", "确认项目目录和参与的CLI后再执行。", !cfg.SkipConfirmation, func(p *zCodePrefs, b bool) { p.SkipConfirmation = !b }),
+		toggle("自动合并", "开启后，主助手自动处理子任务的文件冲突。关闭时，每次冲突都可选择自动或手动合并。", cfg.AutoMerge, func(p *zCodePrefs, b bool) { p.AutoMerge = b }),
 		limit("最大并行数", "同时运行的子任务数，超出后排队。仅Git项目根目录支持并行。", cfg.parallel(), zCodeMaxCount, func(p *zCodePrefs, n int) { p.Parallel = new(n) }),
 		limit("自动回报次数上限", "子任务完成后自动唤起主Agent的次数，追加要求后重新计数。", cfg.Reports, zCodeMaxCount, func(p *zCodePrefs, n int) { p.Reports = n }),
 		limit("子会话数量上限", "每次任务可创建的子会话数，复用已有会话不重复计数。", cfg.Sessions, zCodeMaxCount, func(p *zCodePrefs, n int) { p.Sessions = n }),

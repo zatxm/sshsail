@@ -99,11 +99,13 @@ const (
 	zDeny zDecision = iota
 	zOnce
 	zAlways
+	zManual
 )
 
 type zCodeRequest struct {
 	Agent, Directory, Tool, Detail string
 	Session                        int
+	Merge                          string // Only the scheduler can request a merge decision.
 }
 type zCodeApprovals struct {
 	gate    chan struct{}
@@ -118,31 +120,39 @@ func newZCodeApprovals(ask func(context.Context, zCodeRequest) zDecision) *zCode
 // Serialize prompts from concurrent worktrees. "Always" matches only the
 // same tool with identical arguments in this worker's session of this task.
 func (p *zCodeApprovals) allow(ctx context.Context, req zCodeRequest) bool {
+	decision := p.decide(ctx, req)
+	return decision == zOnce || decision == zAlways
+}
+
+func (p *zCodeApprovals) decide(ctx context.Context, req zCodeRequest) zDecision {
 	if p == nil || p.ask == nil || req.Tool == "" || !reviewable(req.Tool, 256, false) || !reviewable(req.Detail, 65536, true) {
-		return false
+		return zDeny
 	}
 	select {
 	case p.gate <- struct{}{}:
 	case <-ctx.Done():
-		return false
+		return zDeny
 	}
 	defer func() { <-p.gate }()
 	if ctx.Err() != nil {
-		return false
+		return zDeny
+	}
+	if req.Merge != "" {
+		return p.ask(ctx, req)
 	}
 	raw, _ := json.Marshal(req)
 	key := shaText(raw)
 	if p.allowed[key] {
-		return true
+		return zOnce
 	}
 	decision := p.ask(ctx, req)
 	if ctx.Err() != nil {
-		return false
+		return zDeny
 	}
 	if decision == zAlways && req.Detail != "" {
 		p.allowed[key] = true
 	}
-	return decision == zOnce || decision == zAlways
+	return decision
 }
 func (s *zCodeWire) authorize(tool string, input any, edit bool) bool {
 	if s.ctx.Err() != nil || s.probe != nil || s.replaying {
@@ -165,7 +175,7 @@ func (s *zCodeWire) authorize(tool string, input any, edit bool) bool {
 		detail = string(data)
 	}
 	s.activity("等待授权", "")
-	ok := s.approvals.allow(s.ctx, zCodeRequest{s.agent.name, s.dir, tool, detail, s.session})
+	ok := s.approvals.allow(s.ctx, zCodeRequest{Agent: s.agent.name, Directory: s.dir, Tool: tool, Detail: detail, Session: s.session})
 	s.activity("已处理授权请求", "")
 	return ok
 }

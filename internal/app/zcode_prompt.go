@@ -96,16 +96,14 @@ func (s *zCodeScheduler) leadState(b *strings.Builder) {
 		return
 	}
 	if s.reports > 0 && s.reportsUsed >= s.reports {
-		b.WriteString("\nNo delegation available. Complete remaining work yourself now and give the final answer.\n")
-		return
-	}
-	if s.sessions > 0 {
+		b.WriteString("\nNo delegation available. Complete remaining work yourself.\n")
+	} else if s.sessions > 0 {
 		fmt.Fprintf(b, "\nNew sessions available: %d.\n", max(0, s.sessions-len(zCodeSessions(s.result.jobs))))
 	}
 	if slices.ContainsFunc(s.result.jobs, zCodeJob.pending) {
 		b.WriteString("Some tasks are still pending. Ready means awaiting merge. Delegate independent tasks or reply only {\"zcode\":\"wait\"}. Do not finalize yet.\n")
 	} else if len(s.result.jobs) > 0 {
-		b.WriteString("No pending tasks. Verify and finish unless more work is needed.\n")
+		b.WriteString("No pending tasks. Run relevant checks on the integrated changes when allowed. Fix failures and recheck at most twice. Disclose skipped checks. Never redo or override unresolved or deferred merges.\n")
 	}
 }
 

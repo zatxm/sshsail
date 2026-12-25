@@ -381,6 +381,10 @@ func (a *workspace) showZCode() {
 		}
 		task.language = a.cfg.language()
 		start := func() {
+			if a.zUndoBusy {
+				notify(a.tr("正在撤销，请稍后再试"), true)
+				return
+			}
 			if generation != a.aiGeneration || a.aiCancel != nil || a.isLocked() || !a.cfg.ZCode.Enabled {
 				return
 			}
@@ -495,7 +499,7 @@ func (a *workspace) runZCodeTask(task zCodeTask, question chatTurn, live *ui.Ele
 		save()
 	})
 	go func() {
-		result, err := task.run(ctx, func(e zCodeEvent) {
+		result, err := task.runWithChanges(ctx, func(e zCodeEvent) {
 			if e.job.State == "failed" {
 				zap.L().Warn("ZCode subtask failed", zap.String("cli", e.job.Agent), zap.Int("round", e.job.Round), zap.Int("session", e.job.Session), zap.String("error", e.job.Report))
 			}
@@ -533,12 +537,18 @@ func (a *workspace) runZCodeTask(task zCodeTask, question chatTurn, live *ui.Ele
 				question.Content += "\n\n" + a.tr("追加任务") + " · " + extra
 			}
 			record, partial, _, _ := task.live.snapshot(0)
-			turn := chatTurn{Role: "assistant", ZCodeRun: &record, ZCodeJobs: result.jobs, Content: result.answer, ElapsedMS: max(1, elapsed.Milliseconds())}
+			turn := chatTurn{Role: "assistant", ZCodeRun: &record, ZCodeJobs: result.jobs, Changes: result.changes, Content: result.answer, ElapsedMS: max(1, elapsed.Milliseconds())}
 			for _, j := range result.jobs {
+				if j.State == "deferred" && turn.Notice == "" {
+					turn.Notice = a.tr("部分改动未合并，请在子任务记录中查看恢复补丁")
+				}
 				if j.State == "failed" {
 					turn.Failed = true
 					turn.Notice = a.tr("部分子任务失败，请查看子任务记录")
-					break
+					if j.Recovery != "" {
+						turn.Notice = a.tr("部分改动未合并，请在子任务记录中查看恢复补丁")
+						break
+					}
 				}
 			}
 			if err != nil {
@@ -556,6 +566,9 @@ func (a *workspace) runZCodeTask(task zCodeTask, question chatTurn, live *ui.Ele
 				if turn.Content == "" {
 					turn.Content, turn.Notice = turn.Notice, ""
 				}
+			}
+			if result.changeFailed {
+				turn.Notice = strings.TrimSpace(turn.Notice + "\n" + a.tr(errZChangeSave.Error()))
 			}
 			a.zCodeCheckpoint(question, turn)
 			if !a.aiPaneOpen {

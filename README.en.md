@@ -43,7 +43,15 @@ CLIs run on your computer and may contact online models, read or write files, an
 <details>
 <summary>Parallel work, project files, and permissions</summary>
 
-When you select the root of a Git repository with at least one commit, ZCode runs up to four subtasks in parallel by default. Each gets a separate Git worktree that includes your uncommitted changes. ZCode applies successful changes in assignment order and skips conflicting patches. In other folders, including repository subdirectories, or when Git is unavailable, subtasks run one at a time.
+When you select the root of a Git repository with at least one commit, ZCode runs up to four subtasks in parallel by default. Each gets a separate Git worktree that includes your uncommitted changes. ZCode integrates changes in assignment order. Clean Git merges need no confirmation. In other folders, including repository subdirectories, or when Git is unavailable, subtasks run one at a time.
+
+**ZCode settings → Auto-merge** is off by default. For text conflicts, chat lists the affected files. Choose **Auto-merge** for this conflict only, or **Merge manually** to open the temporary worktree, edit and save the files, then click **Finish merge**. Enabling the setting lets the lead handle conflicts without prompting for a merge choice. CLI tool permissions and task token limits still apply.
+
+The lead gets up to two attempts. If checks fail, the files change again during review, or you choose **Later**, ZCode keeps the current project files. Find the local patch directory under **Subtasks → Recovery patches**. Treat patches as private because they may contain uncommitted source code.
+
+**Review and undo** require Git on your machine. After a single-agent or multi-agent turn, expand **Files edited** to see line counts and select a file to inspect its diff. **Undo this turn** previews the full reversal before confirmation. If the branch, commit or any affected file has changed since the turn ended, ZCode stops without overwriting your work.
+
+The summary covers net changes in the selected folder, including manual edits during the turn. It excludes unmerged worker patches. Undo keeps your chat and Git staging area intact. When you save a conversation, SshSail stores its diffs locally under `zcode-changes/` in your app data directory and removes them when you delete that history.
 
 In **ZCode settings**, you can limit parallel tasks, automatic reports, worker sessions, tokens per task, and the time each CLI call can take. Leave a field blank for no limit. Click an assistant’s gear to choose a model and reasoning effort for each role.
 

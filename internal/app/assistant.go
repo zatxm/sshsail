@@ -43,18 +43,19 @@ type chatRetry struct {
 }
 
 type chatTurn struct {
-	ZCodeRun     *zCodeRecord `json:"zcode_run,omitempty"`
-	ZCodeJobs    []zCodeJob   `json:"zcode_jobs,omitempty"`
-	ContextStart bool         `json:"context_start,omitempty"`
-	Notice       string       `json:"notice,omitempty"`
-	Interrupted  bool         `json:"interrupted,omitempty"`
-	Steps        chatSteps    `json:"steps,omitempty"`
-	Failed       bool         `json:"failed,omitempty"`
-	Role         string       `json:"role"`
-	Content      string       `json:"content"`
-	Images       []chatImage  `json:"images,omitempty"`
-	Usage        *tokenUsage  `json:"usage,omitempty"`
-	ElapsedMS    int64        `json:"elapsed_ms,omitempty"`
+	Changes      *zTurnChanges `json:"zcode_changes,omitempty"`
+	ZCodeRun     *zCodeRecord  `json:"zcode_run,omitempty"`
+	ZCodeJobs    []zCodeJob    `json:"zcode_jobs,omitempty"`
+	ContextStart bool          `json:"context_start,omitempty"`
+	Notice       string        `json:"notice,omitempty"`
+	Interrupted  bool          `json:"interrupted,omitempty"`
+	Steps        chatSteps     `json:"steps,omitempty"`
+	Failed       bool          `json:"failed,omitempty"`
+	Role         string        `json:"role"`
+	Content      string        `json:"content"`
+	Images       []chatImage   `json:"images,omitempty"`
+	Usage        *tokenUsage   `json:"usage,omitempty"`
+	ElapsedMS    int64         `json:"elapsed_ms,omitempty"`
 }
 
 type chatProgress struct {

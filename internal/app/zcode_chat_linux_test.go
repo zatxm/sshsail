@@ -283,4 +283,151 @@ func TestZCodeCompactProgress(t *testing.T) {
 	if h.node("查看分工").ID == 0 || h.node(j.Task).ID != 0 || jobs.Bounds().H > 130 {
 		t.Fatal("long assignment spilled into the timeline", jobs.Bounds())
 	}
+	j.State, j.Report, j.Recovery, j.Conflicts = "deferred", "later", t.TempDir(), "src/test.go"
+	progress(zCodeEvent{job: j})
+	frame()
+	if h.node("待手动合并").ID == 0 || h.node("恢复补丁").Bounds.Max.X > h.Width {
+		t.Fatal("missing deferred merge state or clipped recovery link")
+	}
+	click("恢复补丁")
+	if h.node(a.tr("子任务改动保存在本机，请检查后手动合并。")+"\n\n"+j.Recovery+"\n\n"+j.Conflicts).ID == 0 {
+		t.Fatal("missing local recovery path and conflict list")
+	}
+}
+
+func TestZCodeMergeCard(t *testing.T) {
+	a := &workspace{ctx: t.Context(), w: &fego.Window{}}
+	slot := ui.Column().FillWidth()
+	a.doc = ui.View(ui.Column(slot).Padding(10).Fill())
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 286, Height: 540, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	for _, stage := range []string{"choose", "manual"} {
+		var picked zDecision
+		a.zCodeMergeCard(slot, zCodeRequest{Agent: "Codex", Session: 2, Merge: stage, Detail: "src/a.go\nsrc/日志.go"}, func(d zDecision) func() {
+			return func() { picked = d }
+		})
+		for range 3 {
+			v.Event(fego.Event{Kind: fego.Paint})
+		}
+		left, right := "手动合并", "自动合并"
+		if stage == "manual" {
+			left, right = "稍后处理", "完成合并"
+			if h.node("打开临时工作树").ID == 0 {
+				t.Fatal("missing worktree link")
+			}
+		}
+		if h.node("始终允许").ID != 0 || h.node("src/a.go\nsrc/日志.go").ID == 0 {
+			t.Fatal("invalid conflict details")
+		}
+		l, r := h.node(left).Bounds, h.node(right).Bounds
+		if l.Empty() || r.Empty() || l.Min.Y != r.Min.Y || l.Max.X > r.Min.X || r.Max.X > h.Width {
+			t.Fatalf("%s: misaligned actions %v %v", stage, l, r)
+		}
+		for _, b := range []string{left, right} {
+			n := h.node(b).Bounds
+			h.Click(float32(n.Min.X+n.Dx()/2), float32(n.Min.Y+n.Dy()/2))
+			if b == left && picked != zManual || b == right && picked != zOnce {
+				t.Fatal(b, picked)
+			}
+		}
+	}
+}
+
+func TestZCodeChangeCard(t *testing.T) {
+	dir := teamRepo(t)
+	c := changeFixture(t, dir, `echo updated > tracked; mkdir -p internal/app; echo 'package app' > internal/app/example.go; echo test > "新 文件"`, true)
+	if c == nil || c.Count != 3 {
+		t.Fatal("no change summary")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	loop := fego.NewAppWithOptions(fego.AppOptions{KeepAlive: true})
+	a := &workspace{ctx: t.Context(), app: loop, w: &fego.Window{}}
+	a.cfg.ZCode.Enabled = true
+	a.preferredAIWidth = minAssistantWidth
+	a.zCode.turns = []chatTurn{{Role: "user", Content: "修改示例文件"}, {Role: "assistant", Content: "已更新示例并完成检查。", Changes: c}}
+	a.build()
+	a.showChat()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 900, Height: 620, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() {
+		for range 3 {
+			v.Event(fego.Event{Kind: fego.Paint})
+		}
+	}
+	frame()
+	if h.node("已编辑 3 个文件").ID == 0 || h.node("查看变更").ID == 0 || h.node("撤销本轮修改").ID == 0 || h.node("tracked").ID != 0 {
+		t.Fatal("expected collapsed change card")
+	}
+	if os.Getenv("SSHSAIL_TEST_DESKTOP") != "1" {
+		return
+	}
+	phase := 0
+	start := time.Now()
+	var tick func()
+	tick = func() {
+		frame()
+		if time.Since(start) > 7*time.Second {
+			t.Errorf("change UI stalled at %d", phase)
+			loop.Quit()
+			return
+		}
+		click := func(label string) {
+			n := h.node(label)
+			if n.ID == 0 || n.Disabled {
+				return
+			}
+			b := n.Bounds
+			h.Click(float32(b.Min.X+b.Dx()/2), float32(b.Min.Y+b.Dy()/2))
+			phase++
+		}
+		switch phase {
+		case 0:
+			click("已编辑 3 个文件")
+		case 1:
+			click("tracked")
+		case 2:
+			if a.zReview != nil && a.zReview.data != nil {
+				if a.selectedTab() != &a.zReview.tab || h.node("+updated").ID == 0 || h.node("-dirty").ID == 0 || h.node("+package app").ID != 0 {
+					t.Error("wrong file view")
+					loop.Quit()
+					return
+				}
+				click("查看变更")
+			}
+		case 3:
+			if h.node("+package app").ID != 0 {
+				sel, button := h.node("选择变更文件").Bounds, h.node("撤销本轮修改").Bounds
+				if sel.Dy() < 28 || sel.Dy() > 40 || sel.Min.Y+sel.Max.Y != button.Min.Y+button.Max.Y {
+					t.Errorf("file selector and undo should share one compact row: %v %v", sel, button)
+				}
+				click("撤销本轮修改")
+			}
+		case 4:
+			if h.node("撤销预览").ID != 0 && h.node("+dirty").ID != 0 {
+				click("确认撤销")
+			}
+		case 5:
+			if h.node("已撤销").ID != 0 && !a.zUndoBusy {
+				got, _ := os.ReadFile(filepath.Join(dir, "tracked"))
+				if string(got) != "dirty\n" {
+					t.Errorf("undo did not restore content: %q", got)
+				}
+				a.uiTyping = true // The test host has no native input method.
+				a.removeTab(&a.zReview.tab)
+				if a.zReview != nil || a.visiblePageTab() != nil {
+					t.Error("review page not closed")
+				}
+				loop.Quit()
+				return
+			}
+		}
+		time.AfterFunc(20*time.Millisecond, func() { loop.Post(tick) })
+	}
+	loop.WhenReady(tick)
+	if err := loop.Run(); err != nil {
+		t.Fatal(err)
+	}
 }

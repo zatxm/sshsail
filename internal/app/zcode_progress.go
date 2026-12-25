@@ -47,6 +47,9 @@ func (a *workspace) zCodeProgress(list *ui.Element) func(zCodeEvent) {
 			if j.Report != "" {
 				links.Append(detailButton("查看结果", j.Report))
 			}
+			if j.Recovery != "" {
+				links.Append(detailButton("恢复补丁", a.tr("子任务改动保存在本机，请检查后手动合并。")+"\n\n"+j.Recovery+"\n\n"+j.Conflicts))
+			}
 			c.details.Append(ui.Column(meta, links).Gap(4).FillWidth())
 		}
 	}
@@ -78,6 +81,20 @@ func (a *workspace) zCodeProgress(list *ui.Element) func(zCodeEvent) {
 			label = "运行中"
 		case "ready":
 			label = "等待合并"
+		case "merging":
+			label = "正在合并"
+		case "choosing":
+			label = "等待选择合并方式"
+		case "manual":
+			label = "手动合并"
+		case "deferred":
+			label = "待手动合并"
+		case "resolving":
+			label = "正在解决冲突"
+		case "verifying":
+			label = "正在验证合并结果"
+		case "repairing":
+			label = "正在修复合并问题"
 		case "done":
 			label = "已完成"
 		case "failed":
