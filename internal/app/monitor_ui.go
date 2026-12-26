@@ -496,20 +496,15 @@ func hardwareCapacity(bytes uint64) string {
 
 func (p *monitorPanel) diskSection() (*ui.Element, func()) {
 	a := p.a
-	const rowHeight = 57
+	const rowHeight = 40
 	l := monitorList(rowHeight, func(i int) *ui.Element {
 		d := p.snapshot.Disks[i]
 		usage := diskUsage(d)
 		size := sizeText(int64(d.Used)) + " / " + sizeText(int64(d.Total))
 		mount := ui.Row(ui.Text(d.Mount).FontSize(12).Grow(1).Clip(), ui.Text(size).FontSize(11).Muted()).Gap(5)
-		rates := ui.Text("").FontSize(11).Muted().Clip()
-		if d.IO.Valid {
-			read, write := monitorTransfer(d.IO)
-			rates.SetText(a.tr("读取") + " " + read + "   " + a.tr("写入") + " " + write)
-		}
 		gauge := ui.Row(ui.Progress(max(0, usage)/100).Height(4).Grow(1),
 			ui.Text(monitorPercent(usage)).FontSize(11).Muted().Width(46)).Gap(5).AlignItems(ui.Center)
-		return ui.Column(mount, rates, gauge).Height(rowHeight).Gap(2).Padding(2, 1).FillWidth().Tooltip(d.Mount)
+		return ui.Column(mount, gauge).Height(rowHeight).Gap(2).Padding(2, 1).FillWidth()
 	})
 	empty := ui.Text("—").FontSize(12).Muted().Hidden(true)
 	moreLabel := ui.Text("").FontSize(12).Muted().Grow(1)

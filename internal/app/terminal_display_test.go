@@ -545,6 +545,9 @@ func TestSettingsChildReturnPaths(t *testing.T) {
 	if a.currentDialog() == nil {
 		t.Fatal("about dialog did not open")
 	}
+	if h.node("版本号").ID == 0 || h.node("内存").ID != 0 {
+		t.Fatal("expected version details without memory usage in About")
+	}
 	press("关闭", "settings")
 	if a.currentDialog() != nil {
 		t.Fatal("about dialog did not close")

@@ -135,6 +135,7 @@ func (t *Terminal) popHistory() *line {
 
 func (t *Terminal) clearHistory() {
 	t.hist, t.histSpare = nil, nil
+	t.reflow = reflow{}
 	t.histHead, t.histCount, t.histBytes, t.view = 0, 0, 0, 0
 }
 

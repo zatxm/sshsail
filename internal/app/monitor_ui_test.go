@@ -81,7 +81,7 @@ func TestMonitorPanelTabsAndRelease(t *testing.T) {
 	p.apply(hostmonitor.Snapshot{
 		CPU: 5, Cores: []hostmonitor.CPU{{ID: 0, Usage: 5}, {ID: 1, Usage: 5}}, Memory: hostmonitor.Memory{Total: 1000, Available: 400},
 		Disks: []hostmonitor.Disk{
-			{Mount: "/", Total: 20, Used: 6, Available: 14},
+			{Mount: "/", Total: 20, Used: 6, Available: 14, IO: hostmonitor.Transfer{Valid: true, Read: 512, Write: 1024}},
 			{Mount: "/run", Total: 20, Used: 1, Available: 19},
 			{Mount: "/dev/shm", Total: 20, Available: 20},
 		},
@@ -107,6 +107,9 @@ func TestMonitorPanelTabsAndRelease(t *testing.T) {
 	scroll(385)
 	if host.node("磁盘挂载分区").ID == 0 || host.node("磁盘").ID != 0 {
 		t.Fatal("disk metrics should be part of the scrollable overview")
+	}
+	if host.node("6 B / 20 B").ID == 0 || host.node("30.0%").ID == 0 || host.node("读取 512 B/s   写入 1.0 KiB/s").ID != 0 {
+		t.Fatal("disk mounts should show capacity and usage without repeating transfer speeds")
 	}
 	act("展开（2）")
 	paint()

@@ -12,6 +12,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -49,11 +50,12 @@ func verifies(r lockRecord, s string) bool {
 }
 
 type appGuard struct {
-	fileInfo os.FileInfo
-	file     string
-	record   lockRecord
-	locked   bool
-	windows  map[*workspace]struct{}
+	lastInput time.Time
+	fileInfo  os.FileInfo
+	file      string
+	record    lockRecord
+	locked    bool
+	windows   map[*workspace]struct{}
 }
 
 func newGuard(dir string) (*appGuard, error) {
@@ -87,6 +89,7 @@ func (g *appGuard) change(old, next string, disable bool) error {
 			}
 		}
 		g.record = lockRecord{}
+		g.lastInput = time.Time{}
 		return nil
 	}
 	r = updated
@@ -150,6 +153,7 @@ func (g *appGuard) switchLock(on bool) {
 		return
 	}
 	g.locked = on
+	g.lastInput = time.Now().UTC()
 	for a := range g.windows {
 		if on {
 			a.blockWorkspace()
@@ -205,8 +209,7 @@ func (a *workspace) blockWorkspace() {
 
 func (a *workspace) unlockScreen() *ui.Document {
 	theme := a.cfg.colorTheme()
-	p := a.secretEditor(ui.TextInput("").Label(a.tr("主密码")).
-		Placeholder(a.tr("密码")).PersistentPlaceholder(true).Height(42), "显示密码", "隐藏密码")
+	p := a.secretEditor(ui.TextInput("").Label(a.tr("主密码")).Height(42), "显示密码", "隐藏密码")
 	p.eye.Size(32, 32).Radius(16).OnClick(func() {
 		p.setVisible(!p.visible)
 		if a.lockView != nil && p.eye.ContainsFocus() {
@@ -245,7 +248,8 @@ func (a *workspace) unlockScreen() *ui.Document {
 			msg.SetText("")
 		}
 	})
-	p.row.Children(p.Element, p.eye, enter).Height(46).Radius(12).Padding(2, 6).AlignItems(ui.Center).
+	// The icon avoids loading a second CJK font just for the idle password hint.
+	p.row.Children(ui.Box(glyph("lock")).Size(30, 34).Center(), p.Element, p.eye, enter).Height(46).Radius(12).Padding(2, 6).AlignItems(ui.Center).
 		Background(theme.Raised)
 	verify := ui.Button(a.tr("系统解锁"), nil)
 	verify.Hidden(!a.guard.record.System || verificationProgram() == "").OnClick(func() {
@@ -320,9 +324,51 @@ func (a *workspace) lockWorkspace() {
 	if a.canLock() {
 		if err := a.guard.lock(); err != nil {
 			a.noticeError(err.Error())
+			// A failure to notify other processes must not leave this one unlocked.
+			a.guard.switchLock(true)
 		}
 	}
 }
+
+var autoLockMinutes = []int{0, 1, 5, 10, 15, 30, 60}
+
+// Check the deadline before counting the first input after a pause. Wall time
+// includes sleep even on systems whose monotonic clock stops during suspend.
+func (a *workspace) checkIdleLock(now time.Time, input bool) time.Duration {
+	g := a.guard
+	if a.cfg.AutoLockMinutes <= 0 || !a.canLock() || g.locked {
+		return 0
+	}
+	now = now.UTC()
+	limit := time.Duration(a.cfg.AutoLockMinutes) * time.Minute
+	if g.lastInput.IsZero() || now.Before(g.lastInput) {
+		g.lastInput = now
+	}
+	elapsed := now.Sub(g.lastInput)
+	if elapsed >= limit {
+		a.lockWorkspace()
+		return 0
+	}
+	if input {
+		g.lastInput = now
+		return limit
+	}
+	return limit - elapsed
+}
+
+func (a *workspace) idleEvent(e fego.Event) bool {
+	if a.cfg.AutoLockMinutes == 0 || a.isLocked() {
+		return false
+	}
+	switch e.Kind {
+	case fego.KeyDown, fego.KeyUp, fego.Text, fego.TextEdit, fego.TextPreedit, fego.PointerMove, fego.PointerDown, fego.PointerUp, fego.Scroll, fego.AccessAction:
+		a.checkIdleLock(time.Now(), true)
+	case fego.Focus:
+		a.checkIdleLock(time.Now(), false)
+	}
+	return a.isLocked()
+}
+
 func (a *workspace) guardEvent(e fego.Event) bool {
 	if a.guard == nil {
 		return false
@@ -350,6 +396,7 @@ func (a *workspace) guardTick() {
 	}
 	a.guard.check()
 	now := time.Now()
+	remaining := a.checkIdleLock(now, false)
 	a.tickAutoSync(now)
 	a.tickAppUpdate(now)
 	if !now.Before(a.nextMCPPrune) {
@@ -361,6 +408,8 @@ func (a *workspace) guardTick() {
 	interval := 2 * time.Second
 	if a.guard.record.Epoch == "" {
 		interval = 10 * time.Second
+	} else if remaining > 0 {
+		interval = min(interval, remaining)
 	}
 	a.guardTimer = a.w.After(interval, a.guardTick)
 }
@@ -371,13 +420,32 @@ func (a *workspace) securityPage() {
 		history, fitHistory := a.journalSettings()
 		known := a.tr("已知主机")
 		knownRow := settingsRow("certificate", known, glyph("right")).Label(known).OnClick(a.knownHostsPage)
-		a.featurePage("security", "安全", settingsSection(a.tr("应用锁"), settingsCard(lock)),
+		a.featurePage("security", "安全", settingsSection(a.tr("应用锁"), settingsCard(lock, a.autoLockRow())),
 			settingsSection(a.tr("登录凭证"), a.loginCard), settingsSection(a.tr("SSH主机信任记录"), settingsCard(knownRow)),
 			settingsSection(a.tr("主机导出"), settingsCard(settingsRow("keychain", a.tr("主机导出密钥"), glyph("right")).Label(a.tr("主机导出密钥")).OnClick(a.editHostExportKeys))),
 			settingsSection(a.tr("会话历史"), settingsCard(history)))
 		a.preferences.pairLayouts = []func(){fitLock, fitHistory}
 	}
 }
+func (a *workspace) autoLockRow() *ui.Element {
+	options := []string{a.tr("关闭")}
+	for _, minutes := range autoLockMinutes[1:] {
+		options = append(options, a.trf("%d分钟", minutes))
+	}
+	label := a.tr("自动锁定")
+	selector := ui.Select(options, slices.Index(autoLockMinutes, a.cfg.AutoLockMinutes)).Width(140).Label(label).Disabled(!a.canLock())
+	selector.OnSelect(func(i int) {
+		next := a.cfg
+		next.AutoLockMinutes = autoLockMinutes[i]
+		if !a.savePreferences(next) {
+			selector.SetSelected(slices.Index(autoLockMinutes, a.cfg.AutoLockMinutes))
+			return
+		}
+		a.guard.lastInput = time.Now().UTC()
+	})
+	return settingsRow("history", label, selector)
+}
+
 func (a *workspace) lockSettings() (*ui.Element, func()) {
 	g := a.guard
 	enabled := a.canLock()

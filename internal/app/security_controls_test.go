@@ -227,6 +227,98 @@ func TestLockSettingsAndShortcut(t *testing.T) {
 	}
 }
 
+func TestAutoLockSetting(t *testing.T) {
+	old := runningDataDir
+	runningDataDir = t.TempDir()
+	t.Cleanup(func() { runningDataDir = old })
+	a := &workspace{guard: &appGuard{}}
+	root := ui.Box(a.autoLockRow()).FillWidth()
+	h := &historyTestHost{Tester: &ui.Tester{Document: ui.View(root), Width: 600, Height: 480, Scale: 1}}
+	v := h.Document.Mount(h)
+	defer v.Close()
+	paint := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	selector := func() fego.AccessNode {
+		for _, node := range h.nodes {
+			if node.Role == "button" && node.Label == "自动锁定" {
+				return node
+			}
+		}
+		t.Fatal("missing auto-lock selector")
+		return fego.AccessNode{}
+	}
+	paint()
+	if !selector().Disabled || selector().Value != "关闭" {
+		t.Fatal("auto-lock should default to off and require a master password")
+	}
+	a.guard.record.Hash = make([]byte, 32)
+	root.Children(a.autoLockRow())
+	paint()
+	for _, minutes := range []int{15, 1, 5, 10, 30, 60, 0} {
+		label := "关闭"
+		if minutes > 0 {
+			label = fmt.Sprintf("%d分钟", minutes)
+		}
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: selector().ID, Action: "press"})
+		paint()
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node(label).ID, Action: "press"})
+		paint()
+		saved, err := loadSettings()
+		if err != nil || saved.AutoLockMinutes != minutes || selector().Value != label {
+			t.Fatalf("selecting %s: saved %d, displayed %q, err %v", label, saved.AutoLockMinutes, selector().Value, err)
+		}
+	}
+}
+
+func TestAutoLockDeadline(t *testing.T) {
+	g, err := newGuard(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &workspace{guard: g}
+	g.windows[a] = struct{}{}
+	if err := g.change("", "fixture-pass", false); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	g.lastInput = now.Add(-time.Hour)
+	if a.checkIdleLock(now, false) != 0 || g.locked {
+		t.Fatal("locked with auto-lock disabled")
+	}
+	a.cfg.AutoLockMinutes = 1
+	for _, kind := range []fego.EventKind{fego.KeyDown, fego.PointerMove, fego.PointerDown, fego.Scroll, fego.TextEdit} {
+		g.lastInput = now.Add(-30 * time.Second)
+		if a.idleEvent(fego.Event{Kind: kind}) || g.lastInput.Before(now) {
+			t.Fatalf("input did not reset timer: %v", kind)
+		}
+	}
+	last := g.lastInput
+	for _, kind := range []fego.EventKind{fego.Paint, fego.Resize, fego.Focus, fego.AccessQuery} {
+		a.idleEvent(fego.Event{Kind: kind})
+	}
+	if a.checkIdleLock(last.Add(59*time.Second), false) != time.Second || g.locked {
+		t.Fatal("background events changed the deadline")
+	}
+	cancelled := false
+	a.scriptBatch = &scriptBatch{running: true, cancel: func() { cancelled = true }}
+	epoch := g.record.Epoch
+	a.checkIdleLock(last.Add(time.Minute), false)
+	if !g.locked || !cancelled || g.record.Epoch == epoch {
+		t.Fatal("idle timeout did not trigger the application lock")
+	}
+	for _, kind := range []fego.EventKind{fego.Focus, fego.KeyDown} {
+		g.lastInput = now.Add(-time.Hour)
+		g.switchLock(false)
+		if a.idleEvent(fego.Event{Kind: fego.Focus, Focused: true}) {
+			t.Fatal("relocked immediately after unlock")
+		}
+		g.lastInput = now.Add(-time.Hour)
+		a.Event(fego.Event{Kind: kind, Focused: true})
+		if !g.locked {
+			t.Fatal("late event bypassed auto-lock")
+		}
+	}
+}
+
 func TestUnlockScreenPasswordRow(t *testing.T) {
 	g, err := newGuard(t.TempDir())
 	if err != nil {

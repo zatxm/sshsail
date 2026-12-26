@@ -338,7 +338,7 @@ func (a *workspace) Event(e fego.Event) {
 	if e.Kind == fego.Resize && a.w != nil {
 		a.captureWindowState()
 	}
-	if a.handleTitlePointer(e) {
+	if a.idleEvent(e) || a.handleTitlePointer(e) {
 		return
 	}
 	if a.guardEvent(e) {
@@ -581,12 +581,12 @@ func (a *workspace) build() {
 	a.status = ui.Text("").FontSize(12).Muted()
 	a.actions = ui.Row().Gap(3)
 	controls := ui.Row(a.actions, a.status.Grow(1).Clip()).FillWidth().Height(32).Padding(0, 8).Gap(10)
-	a.footer = ui.Column(ui.Separator(), controls).Label(a.tr("操作栏")).FillWidth().Gap(0)
+	a.footer = ui.Column(ui.Separator(), controls).Label(a.tr("操作栏")).FillWidth().Gap(0).Radius(0)
 	a.completionLayer = ui.Box().Hidden(true)
 	sessions := ui.Stack(a.body, a.noteLayer, a.completionLayer).AlignItems(ui.End).Grow(1).FillHeight().Clip()
 	a.aiPane = ui.Column().Width(386).FillHeight().Hidden(true).Clip()
-	a.scriptPane = ui.Column().Width(defaultSessionNoteWidth).FillHeight().Padding(12).Gap(8).Hidden(true).Clip()
-	a.monitorPane = ui.Box().Width(defaultMonitorWidth).FillHeight().Clip().Hidden(true)
+	a.scriptPane = ui.Column().Width(defaultSessionNoteWidth).FillHeight().Padding(12).Gap(8).Radius(0).Clip().Hidden(true)
+	a.monitorPane = ui.Box().Width(defaultMonitorWidth).FillHeight().Radius(0).Clip().Hidden(true)
 	a.aiRow = ui.Row(sessions, a.aiPane, a.scriptPane, a.monitorPane).Gap(0).Grow(1).FillWidth().Clip()
 	right := ui.Column(a.bar, ui.Separator(), a.aiRow, a.footer).Gap(0).Grow(1).FillHeight()
 	a.hostPanel = ui.Box().Width(0).FillHeight().Radius(0).Clip().Hidden(true)

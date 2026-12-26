@@ -1,4 +1,5 @@
 {
+  "自动锁定": ["Auto-lock", "自動鎖定"],
   "撤销未完成，原文件已保留在以下目录": ["Undo incomplete. Original files were kept in the directory below.", "復原未完成，原始檔案已保留在以下目錄"],
   "无法读取本轮变更，记录可能已被清理": ["These changes are unavailable. The record may have been removed.", "無法讀取本輪變更，記錄可能已被清理"],
   "未能记录本轮变更，项目文件不受影响": ["Could not record changes for this turn. Project files are unaffected.", "未能記錄本輪變更，專案檔案不受影響"],

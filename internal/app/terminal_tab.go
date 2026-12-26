@@ -115,7 +115,7 @@ func (a *workspace) openTermCommand(p *Profile, cli *cliLaunch) *terminalTab {
 		})
 	}
 	t.screen.SetReply(func(b []byte) { t.writeInput(b, false) })
-	t.panel = ui.Column().Gap(0).Padding(termPad).Fill().Clip()
+	t.panel = ui.Column().Gap(0).Padding(termPad).Fill().Radius(0).Clip()
 	t.setTheme(a.cfg.colorTheme())
 	tab.term = t
 	if p != nil && p.Encoding != "" && p.Encoding != charset.UTF8 {

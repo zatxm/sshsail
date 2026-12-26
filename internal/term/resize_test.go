@@ -9,6 +9,52 @@ import (
 	"testing"
 )
 
+func TestAlternateScreenFirstUse(t *testing.T) {
+	grid := New(8, 2, 20)
+	io.WriteString(grid, "shell")
+	grid.Resize(12, 4)
+	if grid.alt.lines != nil || grid.Clone().alt.lines != nil {
+		t.Fatal("unused alternate screen allocated")
+	}
+	io.WriteString(grid, "\x1b[41m\x1b[?47h")
+	checkInvariants(t, grid)
+	if grid.Row(0).Cells[0].BG != 0 {
+		t.Fatal("unused screen inherited the current background")
+	}
+	io.WriteString(grid, "\x1b[Hvim\x1b[?47l")
+	assertScreen(t, grid, "shell")
+	io.WriteString(grid, "\x1b[?47h")
+	assertScreen(t, grid, "vim")
+
+	grid.Reset()
+	io.WriteString(grid, "\x1b[41m")
+	grid.Resize(12, 5)
+	io.WriteString(grid, "\x1b[?47h")
+	if grid.Row(0).Cells[0].BG != 0 || grid.Row(4).Cells[0].BG != Indexed(1) {
+		t.Fatal("only the added row should inherit the background")
+	}
+	grid.Reset()
+	io.WriteString(grid, "\x1b[42m\x1b[?1049h")
+	if grid.Row(0).Cells[0].BG != Indexed(2) {
+		t.Fatal("clearing the alternate screen lost the current background")
+	}
+}
+
+func TestClearScrollbackReleasesReflow(t *testing.T) {
+	grid := New(80, 4, 20)
+	io.WriteString(grid, strings.Repeat("x", 800))
+	grid.Resize(10, 4)
+	if cap(grid.reflow.rows) == 0 || cap(grid.reflow.cells) == 0 {
+		t.Fatal("expected reflow buffers")
+	}
+	before := grid.Text()
+	grid.ClearScrollback()
+	assertScreen(t, grid, before)
+	if cap(grid.reflow.rows) != 0 || cap(grid.reflow.cells) != 0 {
+		t.Fatal("cleared scrollback kept reflow buffers")
+	}
+}
+
 func TestReflowReconstructsLogicalLines(t *testing.T) {
 	grid := New(18, 4, 80)
 	io.WriteString(grid, "ship-logs: west dock\r\nstatus green\r\nsh$ ")

@@ -99,15 +99,18 @@ var (
 	errInvalidSample = errors.New("hostmonitor: invalid or incomplete snapshot")
 )
 
-type reader struct{ *bufio.Scanner }
-
-func newReader(output io.Reader) reader {
-	r := bufio.NewScanner(output)
-	r.Buffer(make([]byte, 8<<10), 64<<10)
-	return reader{r}
+type reader struct {
+	*bufio.Scanner
+	lastProcesses int
 }
 
-func (r reader) sample() (s sample, err error) {
+func newReader(output io.Reader) *reader {
+	r := bufio.NewScanner(output)
+	r.Buffer(make([]byte, 8<<10), 64<<10)
+	return &reader{Scanner: r}
+}
+
+func (r *reader) sample() (s sample, err error) {
 	s.Uptime = -1
 	s.cpu = make(map[string]counts)
 	s.net = make(map[string]counts)
@@ -128,6 +131,7 @@ func (r reader) sample() (s sample, err error) {
 			if _, ok := s.cpu["cpu"]; !ok || s.Memory.Total == 0 || s.Uptime < 0 || section == "" {
 				return s, errInvalidSample
 			}
+			r.lastProcesses = len(s.Processes)
 			return s, nil
 		case "=basic", "=disk", "=mounts", "=diskio", "=processes", "=addresses", "=listeners", "=users", "=system", "=hardware", "=gpu":
 			section = line
@@ -141,6 +145,10 @@ func (r reader) sample() (s sample, err error) {
 				s.ProcessLimit = true
 			} else if len(s.Processes) < maxRows {
 				if p, ok := parseProcess(line); ok {
+					// The UI can still be reading the last snapshot. Reuse only its size.
+					if s.Processes == nil && r.lastProcesses > 0 {
+						s.Processes = make([]Process, 0, min(maxRows, r.lastProcesses+r.lastProcesses/16))
+					}
 					s.Processes = append(s.Processes, p)
 				}
 			}

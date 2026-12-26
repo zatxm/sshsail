@@ -16,10 +16,35 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/zatxm/sshsail/internal/backup"
 )
+
+func TestLocalFileReadLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample")
+	if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tooLarge := errors.New("too large")
+	if data, err := readLocalFile(path, 4, tooLarge); err != nil || string(data) != "data" {
+		t.Fatal(data, err)
+	}
+	if data, err := readLocalFile(path, 3, tooLarge); err != tooLarge || data != nil {
+		t.Fatal(data, err)
+	}
+	for _, hint := range []int64{0, 1, 4, 8} {
+		data, err := readSized(strings.NewReader("abcdef"), hint, 4)
+		if err != nil || string(data) != "abcde" {
+			t.Fatalf("size hint %d lost overflow byte: %q, %v", hint, data, err)
+		}
+	}
+	r := io.MultiReader(strings.NewReader("ab"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if _, err := readSized(r, 4, 4); err != io.ErrUnexpectedEOF {
+		t.Fatalf("lost read error: %v", err)
+	}
+}
 
 func TestNotesConflictAndExport(t *testing.T) {
 	dir := t.TempDir()

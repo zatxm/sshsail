@@ -108,6 +108,9 @@ func (t *Terminal) switchBuffer(alt, discardAlt bool) {
 	if alt == t.onAlt {
 		return
 	}
+	if alt && t.alt.lines == nil {
+		t.alt.lines = t.blankLines()
+	}
 	if discardAlt {
 		for i, row := range t.alt.lines {
 			t.alt.lines[i] = t.recycle(row)

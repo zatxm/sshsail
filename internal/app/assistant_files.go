@@ -116,7 +116,7 @@ func ParseAttachment(file string, f *io.SectionReader, limit int) (string, *chat
 		}
 	}
 
-	b, e := io.ReadAll(io.LimitReader(f, int64(limit+1)))
+	b, e := readSized(f, f.Size(), int64(limit))
 	if e != nil {
 		return "", nil, e
 	}

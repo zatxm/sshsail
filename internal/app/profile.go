@@ -244,6 +244,7 @@ type Settings struct {
 	WindowPreset   windowSize             `json:",omitzero"`
 	Maximized      *bool                  `json:",omitempty"`
 
+	AutoLockMinutes  int    `json:",omitempty"`
 	AutoCheckUpdates bool   `json:",omitempty"`
 	ProxyURL         string `json:",omitempty"`
 	UseUpdateProxy   bool   `json:",omitempty"`
@@ -300,6 +301,9 @@ func readSettings(dir string) (Settings, error) {
 		return s, err
 	}
 	s.normalizeWindowPresets()
+	if !slices.Contains(autoLockMinutes, s.AutoLockMinutes) {
+		s.AutoLockMinutes = 0
+	}
 	s.normalizeHostGroups()
 	for _, h := range s.Hosts {
 		if err = h.validateStored(); err != nil {

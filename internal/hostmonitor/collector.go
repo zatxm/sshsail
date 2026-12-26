@@ -223,16 +223,21 @@ func (c *calculator) update(raw sample, request string) Snapshot {
 
 func (c *calculator) updateProcesses(result *Snapshot, total uint64) {
 	previous := c.previousCPU["cpu"].first
-	processes := make(map[int]processCounter, len(result.Processes))
 	for i := range result.Processes {
 		p := &result.Processes[i]
 		p.RSS *= c.pageSize
-		processes[p.PID] = processCounter{p.start, p.ticks}
 		if old, ok := c.previousProcesses[p.PID]; ok && old.start == p.start && p.ticks >= old.ticks && total > previous {
 			p.CPU = float64(p.ticks-old.ticks) * 100 * float64(max(1, len(result.Cores))) / float64(total-previous)
 		}
 	}
-	c.previousProcesses = processes
+	if c.previousProcesses == nil || len(result.Processes)*2 < len(c.previousProcesses) {
+		c.previousProcesses = make(map[int]processCounter, len(result.Processes))
+	} else {
+		clear(c.previousProcesses)
+	}
+	for _, p := range result.Processes {
+		c.previousProcesses[p.PID] = processCounter{p.start, p.ticks}
+	}
 }
 
 func cpuUsage(old, next map[string]counts, key string) float64 {

@@ -28,15 +28,10 @@ type savedChat struct {
 }
 
 func readChats(file string) ([]savedChat, error) {
-	f, e := os.Open(file)
+	b, e := readBackupFile(file)
 	if os.IsNotExist(e) {
 		return nil, nil
 	}
-	if e != nil {
-		return nil, e
-	}
-	defer f.Close()
-	b, e := backup.Read(f)
 	if e != nil {
 		return nil, e
 	}

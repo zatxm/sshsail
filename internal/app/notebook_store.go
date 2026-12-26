@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -279,19 +278,14 @@ func readNotebookPage(file, id string) (notebookPage, error) {
 	if !safeID(id) {
 		return p, errors.New("无效的笔记编号")
 	}
-	f, err := os.Open(notebookPath(file, notebookPages, id+".json"))
+	raw, err := readLocalFile(notebookPath(file, notebookPages, id+".json"), 8<<20, errors.New("无效的笔记页面"))
 	if os.IsNotExist(err) {
 		return p, nil
 	}
 	if err != nil {
 		return p, err
 	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, 8<<20+1))
-	if err != nil {
-		return p, err
-	}
-	if len(raw) > 8<<20 || json.Unmarshal(raw, &p) != nil {
+	if json.Unmarshal(raw, &p) != nil {
 		return p, errors.New("无效的笔记页面")
 	}
 	return p, p.validate()
@@ -422,12 +416,7 @@ func readNotebookImage(file, id string) ([]byte, error) {
 	if !safeID(id) {
 		return nil, errors.New("无效的图片编号")
 	}
-	f, err := os.Open(notebookPath(file, notebookImages, id))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, notebookMaxImageBytes+1))
+	raw, err := readLocalFile(notebookPath(file, notebookImages, id), notebookMaxImageBytes, errors.New("图片大小须在12MiB以内"))
 	if err != nil {
 		return nil, err
 	}

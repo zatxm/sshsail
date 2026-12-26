@@ -22,10 +22,12 @@ func (t *Terminal) resizeTabs(previous []bool) {
 	}
 }
 
-func (t *Terminal) blankLines(n int) []*line {
-	rows := make([]*line, n)
+// An unused screen starts with the default background, independent of the pen.
+func (t *Terminal) blankLines() []*line {
+	rows := make([]*line, t.rows)
 	for i := range rows {
-		rows[i] = t.allocLine()
+		t.nextID++
+		rows[i] = &line{id: t.nextID, cells: make([]Cell, t.cols)}
 	}
 	return rows
 }
@@ -178,6 +180,13 @@ func (t *Terminal) Resize(cols, rows int) {
 		return
 	}
 	for _, grid := range [2]*screen{&t.main, &t.alt} {
+		if grid.lines == nil {
+			// Only newly added rows can give an unused alternate screen a color.
+			if rows <= t.rows || t.pen.bg == 0 {
+				continue
+			}
+			grid.lines = t.blankLines()
+		}
 		active := grid == t.scr
 		current := grid.lines
 		for _, row := range current {

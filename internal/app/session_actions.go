@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -208,7 +207,7 @@ func readRecording(path string) (*recordingFile, error) {
 	if !stat.Mode().IsRegular() || stat.Size() > recordingFileMaxBytes {
 		return nil, fmt.Errorf("无效的录制文件")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, recordingFileMaxBytes+1))
+	data, err := readSized(f, stat.Size(), recordingFileMaxBytes)
 	if err != nil {
 		return nil, err
 	}

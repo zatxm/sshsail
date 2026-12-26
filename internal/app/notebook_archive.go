@@ -47,12 +47,7 @@ func writeNotebookArchive(file, target string) error {
 // Restore as new notebooks, assigning fresh page and asset IDs so an archive
 // cannot overwrite another book or an attachment with the same name.
 func readNotebookArchive(file, source string) (noteLibrary, error) {
-	f, err := os.Open(source)
-	if err != nil {
-		return noteLibrary{}, err
-	}
-	data, err := backup.Read(f)
-	f.Close()
+	data, err := readBackupFile(source)
 	if err != nil {
 		return noteLibrary{}, err
 	}

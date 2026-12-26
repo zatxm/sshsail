@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"image"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +52,7 @@ func readNotebookFileLimit(path string, limit int) ([]byte, error) {
 	if info.Size() > int64(limit) {
 		return nil, tooLarge
 	}
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	data, err := readSized(f, info.Size(), int64(limit))
 	if len(data) > limit {
 		return nil, tooLarge
 	}

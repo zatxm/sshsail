@@ -74,6 +74,15 @@ func TestMonitorSnapshotRates(t *testing.T) {
 		after.Processes[1].CPU != -1 || after.System.Name != "Test Linux" {
 		t.Fatalf("bad process rate, page size, or PID reuse: %+v", after.Processes)
 	}
+	if before.Processes[0].CPU != -1 || before.Processes[0].RSS != 18*65536 {
+		t.Fatal("refresh changed the previous process snapshot")
+	}
+	c.updateProcesses(&Snapshot{}, 900)
+	returned := Snapshot{Processes: []Process{{PID: 1, start: 20, ticks: 50, CPU: -1}}}
+	c.updateProcesses(&returned, 1000)
+	if returned.Processes[0].CPU != -1 {
+		t.Fatal("reused a process counter from before an empty snapshot")
+	}
 }
 
 func TestMonitorHardware(t *testing.T) {

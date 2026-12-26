@@ -217,7 +217,7 @@ func readNoteFile(filename string) (string, error) {
 	if !os.SameFile(before, opened) {
 		return "", errors.New("请选择普通文件")
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxNoteBody+1))
+	raw, err := readSized(f, opened.Size(), maxNoteBody)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -233,6 +234,39 @@ func importFile(src, dst string) error {
 	}
 	defer f.Close()
 	return writeAtomic(dst, f)
+}
+
+// Size is a hint. Keep the extra byte for the caller's limit check even if
+// the file grows between Stat and Read.
+func readSized(r io.Reader, size, limit int64) ([]byte, error) {
+	src := io.LimitReader(r, limit+1)
+	if size <= 0 || size > limit {
+		return io.ReadAll(src)
+	}
+	var buf bytes.Buffer
+	buf.Grow(int(size) + bytes.MinRead)
+	_, err := buf.ReadFrom(src)
+	return buf.Bytes(), err
+}
+
+func readLocalFile(path string, limit int64, tooLarge error) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var size int64
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+		size = info.Size()
+		if size > limit {
+			return nil, tooLarge
+		}
+	}
+	data, err := readSized(f, size, limit)
+	if int64(len(data)) > limit {
+		return nil, tooLarge
+	}
+	return data, err
 }
 
 func writeAtomic(path string, src io.Reader) error {

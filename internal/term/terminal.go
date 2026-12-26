@@ -150,8 +150,7 @@ func New(cols, rows, scrollback int) *Terminal {
 		cols: clampInt(cols, 1, maxCols), rows: clampInt(rows, 1, maxRows),
 		histMax: max(0, scrollback), histBudget: defaultHistoryBytes,
 	}
-	t.main.lines = t.blankLines(t.rows)
-	t.alt.lines = t.blankLines(t.rows)
+	t.main.lines = t.blankLines()
 	t.scr = &t.main
 	t.initializeModes()
 	return t
@@ -210,11 +209,10 @@ func (t *Terminal) Reset() {
 	t.parser = parser{}
 	t.pen, t.title = pen{}, ""
 	t.scr, t.onAlt, t.view = &t.main, false, 0
-	for _, grid := range [2]*screen{&t.main, &t.alt} {
-		grid.saved = savedCursor{}
-		for i, row := range grid.lines {
-			grid.lines[i] = t.recycle(row)
-		}
+	t.alt = screen{}
+	t.main.saved = savedCursor{}
+	for i, row := range t.main.lines {
+		t.main.lines[i] = t.recycle(row)
 	}
 	t.generation++
 	t.initializeModes()

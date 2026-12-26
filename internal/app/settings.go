@@ -1,8 +1,6 @@
 package app
 
 import (
-	"fmt"
-	"os"
 	"reflect"
 	"runtime"
 	"runtime/debug"
@@ -521,16 +519,10 @@ func AboutFields(version string) [][2]string {
 			}
 		}
 	}
-	rows := [][2]string{
+	return [][2]string{
 		{"名称", appName},
 		{"版本号", version},
 		{"Golang", runtime.Version()},
 		{"Fego", fegoVersion},
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "android" {
-		if kib := processTreeMemoryKiB("/proc", os.Getpid(), runtime.GOOS == "android"); kib > 0 {
-			rows = append(rows, [2]string{"内存", fmt.Sprintf("%.1f MiB", float64(kib)/1024)})
-		}
-	}
-	return rows
 }

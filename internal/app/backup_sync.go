@@ -151,12 +151,7 @@ func remoteObject(ctx context.Context, p syncPrefs, secret, method string, data 
 	return remoteBackup{object.Data, object.Version}, err
 }
 func readBackupFile(file string) ([]byte, error) {
-	f, e := os.Open(file)
-	if e != nil {
-		return nil, e
-	}
-	defer f.Close()
-	return backup.Read(f)
+	return readLocalFile(file, backup.MaxSize, errors.New("备份超过64MiB"))
 }
 
 // Match the same destination across devices without exporting logins or device-specific service IDs.

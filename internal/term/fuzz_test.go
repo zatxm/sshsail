@@ -20,7 +20,11 @@ func checkInvariants(tb testing.TB, term *Terminal) {
 	if marginHeight < min(2, rows) || term.top < 0 || term.bot >= rows {
 		tb.Fatalf("scroll region %d..%d in %d rows", term.top, term.bot, rows)
 	}
-	for _, buffer := range [][]*line{term.main.lines, term.alt.lines} {
+	for _, grid := range []*screen{&term.main, &term.alt} {
+		buffer := grid.lines
+		if grid == &term.alt && buffer == nil && !term.onAlt {
+			continue
+		}
 		if len(buffer) != rows {
 			tb.Fatalf("screen has %d rows of %d", len(buffer), rows)
 		}
