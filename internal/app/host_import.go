@@ -171,7 +171,7 @@ func (b HostBundle) importCatalog(group string, vault portableRecords) (Settings
 				p.Group = group
 			}
 			if p.validateStored() != nil || !validNoteFolder(p.Group) || folderDepth(p.Group) > maxFolderLevels ||
-				p.Secret != "" || p.OTPRef != "" || p.Key != "" || p.Tunnel.Secret != "" || p.Tunnel.Key != "" ||
+				p.KeyPassRef != "" || p.Tunnel.KeyPassRef != "" || p.Secret != "" || p.OTPRef != "" || p.Key != "" || p.Tunnel.Secret != "" || p.Tunnel.Key != "" ||
 				p.Credential != "" && h.Password != "" || p.Tunnel.Credential != "" && h.TunnelPassword != "" ||
 				p.Tunnel.Address == "" && h.TunnelPassword != "" {
 				return errHostFile

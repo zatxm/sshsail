@@ -165,7 +165,7 @@ func (a *workspace) cliAccess(p aiProvider) *ui.Element {
 			}
 			a.post(func() {
 				check.Busy(false).Disabled(false)
-				status.TextColor(a.cfg.statusColor(e != nil || !loggedIn))
+				status.TextColor(a.cfg.resultColor(e != nil || !loggedIn))
 				if !loggedIn {
 					status.SetText(a.tr("尚未登录"))
 					return

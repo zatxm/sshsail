@@ -167,19 +167,30 @@ func TestHostTransferFileKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Settings{Hosts: []Profile{{Name: "dev", Protocol: "SSH", Address: "dev", Port: 22, Auth: "key", Key: file}}}
+	s.Hosts[0].trialKeyPass = pass
+	if err := saveHostSecrets(Profile{}, &s.Hosts[0], "", "", false, false); err != nil {
+		t.Fatal(err)
+	}
 	b := s.selectHosts("", "dev")
 	plain, err := s.encodeHosts(b, nil, nil)
-	if err != nil || bytes.Contains(plain, []byte("external_key")) {
+	if err != nil || bytes.Contains(plain, []byte("external_key")) || bytes.Contains(plain, []byte(pass)) || bytes.Contains(plain, []byte(s.Hosts[0].KeyPassRef)) {
 		t.Fatal("file path in plaintext", err)
 	}
 	keys := generateHostKeys()
-	data, err := s.encodeHosts(b, &keys, func(name string) (string, error) { return pass, nil })
+	data, err := s.encodeHosts(b, &keys, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bundle, err := decodeHosts(data, keys)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if bundle.Hosts[0].Password != "" || bundle.Hosts[0].KeyPassRef != "" {
+		t.Fatal("file passphrase exported as host password or local reference")
+	}
+	b.Hosts[0].KeyPassRef = ""
+	if _, err := s.encodeHosts(b, &keys, func(name string) (string, error) { return pass, nil }); err != nil {
+		t.Fatal("manual passphrase", err)
 	}
 	dest, n, err := bundle.importInto("")
 	if err != nil || n != 1 || dest.Hosts[0].Key != "" {

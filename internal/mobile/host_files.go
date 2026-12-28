@@ -83,7 +83,7 @@ func (a *phone) exportHosts(folder, name string) {
 				return "", e
 			}
 			return a.writeDocument(ctx, "sshsail-hosts-", ".json", b)
-		}, func(file string) { a.home(); a.info("已导出 · " + file) })
+		}, func(file string) { a.home(); a.success("已导出 · " + file) })
 	}
 	plain.OnClick(func() { save(nil) })
 	encrypted.OnClick(func() { save(&k) })
@@ -167,7 +167,7 @@ func (a *phone) importHosts(folder string) {
 				if a.save(s) {
 					a.reveal(folder)
 					a.home()
-					a.info(fmt.Sprintf("已导入 %d 台主机", p.count))
+					a.success(fmt.Sprintf("已导入 %d 台主机", p.count))
 				}
 			})
 		})

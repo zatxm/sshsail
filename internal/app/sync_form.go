@@ -74,14 +74,11 @@ func (a *workspace) syncForm(original syncPrefs) {
 	saved := original.formTarget()
 	kind := ui.Select(a.trOptions(syncKinds), max(0, slices.Index(syncKinds, saved.Kind))).FloatingLabel(a.tr("同步服务"))
 	fields := ui.Column().FillWidth().Gap(10).Padding(2, 8, 6, 0)
-	msg := ui.Text("").FillWidth().TextColor(a.cfg.colorTheme().Danger).Hidden(true)
-	feedback := func(text string, bad bool) {
-		color := a.cfg.colorTheme().Text
-		if bad {
-			color = a.cfg.colorTheme().Danger
-		}
+	msg := ui.Text("").FillWidth().Hidden(true)
+	feedback := func(text string, color ui.Color) {
 		msg.SetText(a.tr(text)).TextColor(color).Hidden(text == "")
 	}
+	showError := func(text string) { feedback(text, a.cfg.colorTheme().Danger) }
 	cancelButton := ui.Button(a.tr("取消"), a.doc.CloseDialog)
 	test := ui.Button(a.tr("测试连接"), nil)
 	submit := ui.PrimaryButton(a.tr("保存"), nil)
@@ -154,7 +151,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 				fileValue = fileDefault
 			}
 			directory = input("文件目录", dir, defaultDriveDirectory).PersistentPlaceholder(true)
-			serverFields, readServer = a.syncFileFields(p, feedback)
+			serverFields, readServer = a.syncFileFields(p, showError)
 		} else if p.isDrive() || current == baiduDrive {
 			dir, name := path.Split(p.File)
 			dir, fileValue = strings.TrimSuffix(dir, "/"), name
@@ -188,7 +185,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 		key, keyRow := secret(keyLabel, hint)
 		key.PersistentPlaceholder(p.KeyRef != "")
 		pass := a.secretEditor(input("备份密码", "", "").Grow(1), "显示密码", "隐藏密码")
-		pass.bindKeyring(a, func(message string) { feedback(message, true) })
+		pass.bindKeyring(a, showError)
 		pass.savedRef(p.PassRef, a.tr("至少8个字符"))
 		passRow := pass.row
 		api := input("API地址（可选）", p.API, apiHint)
@@ -231,10 +228,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 				server, login, err := readServer()
 				q.Server = server
 				q.PassRef = p.PassRef
-				if q.Server.Name == "" && p.Server.Name == "" && q.Server.Credential == "" && p.Server.Credential == "" &&
-					sharedAllowed(q.Kind, q.Server.Auth) && sameAccount(q.Server, p.Server) {
-					q.KeyRef = p.KeyRef
-				}
+				q.KeyRef = p.fileCredentialRef(server)
 				return q, login, err
 			}
 			if q.isDrive() || q.Kind == baiduDrive {
@@ -305,20 +299,20 @@ func (a *workspace) syncForm(original syncPrefs) {
 		create.OnClick(func() {
 			q, token, formErr := get()
 			if formErr != nil {
-				feedback(formErr.Error(), true)
+				showError(formErr.Error())
 				return
 			}
 			if err := q.validate(); err != nil {
-				feedback(err.Error(), true)
+				showError(err.Error())
 				return
 			}
 			if token == "" && q.KeyRef == "" && !(current == "GitHub Gist" && cli.Checked()) {
-				feedback("请输入访问令牌", true)
+				showError("请输入访问令牌")
 				return
 			}
 			create.Busy(true).Disabled(true)
 			keyAtRequest, cliAtRequest := token, cli.Checked()
-			feedback("", false)
+			msg.Hidden(true).SetText("")
 			go func() {
 				token, err := q.credential(token)
 				var result string
@@ -336,27 +330,27 @@ func (a *workspace) syncForm(original syncPrefs) {
 					}
 					if err != nil {
 						logBackupFailure("configure", "create-target", q.Kind, err)
-						feedback(err.Error(), true)
+						showError(err.Error())
 						return
 					}
 					id.SetText(result)
-					feedback("", false)
+					msg.Hidden(true).SetText("")
 				})
 			}()
 		})
 		test.OnClick(func() {
 			q, token, formErr := get()
 			if formErr != nil {
-				feedback(a.syncTestResult(formErr), true)
+				showError(a.syncTestResult(formErr))
 				return
 			}
 			testedFields := q
 			if err := valid(&q, token, false); err != nil {
-				feedback(a.syncTestResult(err), true)
+				showError(a.syncTestResult(err))
 				return
 			}
 			test.Busy(true).Disabled(true)
-			feedback("", false)
+			msg.Hidden(true).SetText("")
 			go func() {
 				err := testSyncTarget(a.syncTestContext(ctx, q), q, token)
 				a.post(func() {
@@ -365,10 +359,10 @@ func (a *workspace) syncForm(original syncPrefs) {
 					}
 					test.Busy(false).Disabled(false)
 					if now, auth, _ := get(); now != testedFields || auth != token {
-						feedback("", false)
+						msg.Hidden(true).SetText("")
 						return
 					}
-					feedback(a.syncTestResult(err), err != nil)
+					feedback(a.syncTestResult(err), a.cfg.resultColor(err != nil))
 				})
 			}()
 		})
@@ -389,7 +383,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 		repo.OnChange(updateSubmit)
 		submit.OnClick(func() {
 			if a.backupBusy || (original.ID != "" && a.cfg.syncService(original.ID) != original) {
-				feedback("同步服务已更改，请重试", true)
+				showError("同步服务已更改，请重试")
 				return
 			}
 			if stopSync() {
@@ -404,22 +398,22 @@ func (a *workspace) syncForm(original syncPrefs) {
 			}
 			q, token, formErr := get()
 			if formErr != nil {
-				feedback(formErr.Error(), true)
+				showError(formErr.Error())
 				return
 			}
 			if err := valid(&q, token, true); err != nil {
-				feedback(err.Error(), true)
+				showError(err.Error())
 				return
 			}
 			if err := a.persistSync(q, token, pass.replacement(), saved.AutoRef != "" && q.PassRef != ""); err != nil {
 				logBackupFailure("configure", "save-config", q.Kind, err)
-				feedback(err.Error(), true)
+				showError(err.Error())
 				return
 			}
 			a.doc.CloseDialog()
 			a.backupPage()
 		})
-		feedback("", false)
+		msg.Hidden(true).SetText("")
 		test.Busy(false).Disabled(false)
 		switch current {
 		case "WebDAV":

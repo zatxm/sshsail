@@ -19,6 +19,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"github.com/zalando/go-keyring"
+	"github.com/zatxm/sshsail/internal/keyidentity"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -31,38 +32,93 @@ func TestFileServerBackupOverFTP(t *testing.T) {
 }
 
 func TestSSHFileServerBackups(t *testing.T) {
-	dir := t.TempDir()
 	old := runningDataDir
-	runningDataDir = dir
 	t.Cleanup(func() { runningDataDir = old })
 	keyring.MockInit()
+	const phrase = " fixture key passphrase "
+	client, err := keyidentity.Generate("file", []byte(phrase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorized, _, _, _, err := ssh.ParseAuthorizedKey([]byte(client.Public))
+	if err != nil {
+		t.Fatal(err)
+	}
 	credentialID := rand.Text()
 	if err := keyring.Set(credentialsService, "password-"+credentialID, "test-password"); err != nil {
 		t.Fatal(err)
 	}
 	for _, protocol := range []string{"SFTP", "SSH"} {
 		t.Run(protocol, func(t *testing.T) {
-			root := t.TempDir()
-			host := sshBackupTestHost(t, protocol == "SFTP", root, dir)
+			root, dir := t.TempDir(), t.TempDir()
+			runningDataDir = dir
+			host := sshBackupTestHost(t, protocol == "SFTP", root, dir, authorized)
 			profile := host
 			profile.Secret = credentialID
 			if err := saveSettings(Settings{Hosts: []Profile{profile}}); err != nil {
 				t.Fatal(err)
 			}
-			if protocol == "SFTP" {
-				// A saved SSH host also supplies the login for a service that
-				// specifically requires the SFTP subsystem.
-				service := syncPrefs{Kind: "SFTP", Server: host, File: "SshSail/team/" + defaultDriveFile}
-				testFileServerBackup(t, t.Context(), service, "", root)
-				t.Run("manual-password", func(t *testing.T) {
-					service.Server.Name, service.Server.Protocol = "", "SFTP"
-					if err := testSyncTarget(t.Context(), service, "test-password"); err != nil {
-						t.Fatal(err)
-					}
-				})
-				return
+			// SFTP can also use a saved SSH host.
+			saved := syncPrefs{Kind: protocol, Server: host, File: "SshSail/team/" + defaultDriveFile}
+			testFileServerBackup(t, t.Context(), saved, "", root)
+			host.Auth, host.Key = "key", filepath.Join(dir, "test_key")
+			if err := os.WriteFile(host.Key, client.Private, 0600); err != nil {
+				t.Fatal(err)
 			}
-			testFileServerBackup(t, t.Context(), syncPrefs{Kind: "SSH", Server: host, File: "SshSail/team/" + defaultDriveFile}, "", root)
+			host.trialKeyPass = phrase
+			conn, _, err := nativeSSHConnect(t.Context(), host, false, true)
+			if err != nil {
+				t.Fatal("unsaved key passphrase", err)
+			}
+			conn.Close()
+			if err := saveHostSecrets(profile, &host, "", "", true, true); err != nil {
+				t.Fatal(err)
+			}
+			if host.KeyPassRef == "" || host.Secret != "" || host.trialKeyPass != "" {
+				t.Fatal("key passphrase was not isolated from the login password")
+			}
+			if err := saveSettings(Settings{Hosts: []Profile{host}}); err != nil {
+				t.Fatal(err)
+			}
+			conn, _, err = nativeSSHConnect(t.Context(), host, false, false)
+			if err != nil {
+				t.Fatal("reconnect with saved key", err)
+			}
+			conn.Close()
+			if err := testSyncTarget(t.Context(), saved, ""); err != nil {
+				t.Fatal("saved host with encrypted identity", err)
+			}
+			manual := saved
+			manual.Server.Name, manual.Server.Protocol = "", protocol
+			manual.File = "manual/" + defaultDriveFile
+			if err := testSyncTarget(t.Context(), manual, "test-password"); err == nil || !strings.Contains(err.Error(), "尚未信任") {
+				t.Fatalf("manual sync used saved host trust: %v", err)
+			}
+			if b, err := os.ReadFile(SyncTrustPath(dir)); err != nil || len(b) != 0 {
+				t.Fatalf("expected an empty sync trust file: %v, %q", err, b)
+			}
+			// Reverse the fixture: only the manual sync service trusts this key.
+			if err := os.Rename(sshTrustPath(dir), SyncTrustPath(dir)); err != nil {
+				t.Fatal(err)
+			}
+			if err := testSyncTarget(t.Context(), saved, ""); err == nil || !strings.Contains(err.Error(), "尚未信任") {
+				t.Fatalf("saved host used manual sync trust: %v", err)
+			}
+			testFileServerBackup(t, t.Context(), manual, "test-password", root)
+			manual.Server.Auth, manual.Server.Key = "key", host.Key
+			if err := testSyncTarget(t.Context(), manual, ""); err == nil || !strings.Contains(err.Error(), "需要私钥口令") {
+				t.Fatalf("manual service reused the saved host passphrase: %v", err)
+			}
+			if err := testSyncTarget(t.Context(), manual, "incorrect"); err == nil || !strings.Contains(err.Error(), "无法解锁私钥") {
+				t.Fatalf("expected wrong key passphrase error: %v", err)
+			}
+			manual.KeyRef = "sync-" + rand.Text()
+			if err := credentials.Set(manual.KeyRef, phrase); err != nil {
+				t.Fatal(err)
+			}
+			if err := testSyncTarget(t.Context(), manual, ""); err != nil {
+				t.Fatal("saved sync key passphrase", err)
+			}
 		})
 	}
 }
@@ -116,7 +172,7 @@ func testFileServerBackup(t *testing.T, ctx context.Context, service syncPrefs, 
 	}
 }
 
-func sshBackupTestHost(t *testing.T, subsystem bool, root, settingsDir string) Profile {
+func sshBackupTestHost(t *testing.T, subsystem bool, root, settingsDir string, authorized ssh.PublicKey) Profile {
 	t.Helper()
 	if !subsystem {
 		if runtime.GOOS == "windows" {
@@ -140,6 +196,12 @@ func sshBackupTestHost(t *testing.T, subsystem bool, root, settingsDir string) P
 		}
 		return nil, os.ErrPermission
 	}}
+	config.PublicKeyCallback = func(conn ssh.ConnMetadata, pub ssh.PublicKey) (*ssh.Permissions, error) {
+		if conn.User() == "demo" && bytes.Equal(pub.Marshal(), authorized.Marshal()) {
+			return nil, nil
+		}
+		return nil, os.ErrPermission
+	}
 	config.AddHostKey(signer)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

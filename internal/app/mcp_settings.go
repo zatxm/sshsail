@@ -170,7 +170,7 @@ func (a *workspace) mcpClientSettings(standalone *ui.Element) *ui.Element {
 			return
 		}
 		a.w.SetClipboard(value)
-		a.notice("已复制")
+		a.noticeSuccess("已复制")
 	})
 	update := func() {
 		directory := mode() == "stdio-directory"

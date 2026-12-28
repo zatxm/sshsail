@@ -511,14 +511,14 @@ func (n *notesView) restore(id string) {
 	}
 	n.draft = n.base
 }
-func (n *notesView) message(s string)      { n.setMessage(s, false) }
-func (n *notesView) messageError(s string) { n.setMessage(s, true) }
-func (n *notesView) setMessage(s string, failed bool) {
+func (n *notesView) message(s string)      { n.setMessage(s, n.a.cfg.colorTheme().Muted) }
+func (n *notesView) messageError(s string) { n.setMessage(s, n.a.cfg.colorTheme().Danger) }
+func (n *notesView) setMessage(s string, color ui.Color) {
 	if n.status != nil {
-		n.status.TextColor(n.a.cfg.statusColor(failed)).SetText(s).Tooltip(s).Hidden(s == "")
+		n.status.TextColor(color).SetText(s).Tooltip(s).Hidden(s == "")
 	}
 	if n.dialog == nil && !n.a.notebookVisible() && s != "" {
-		n.a.setNotice(s, failed)
+		n.a.setNotice(s, color)
 	}
 }
 func (n *notesView) change(fn func(*noteLibrary) error) bool {

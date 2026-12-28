@@ -83,9 +83,9 @@ func (a *phone) syncForm(original config) {
 		login := cfg.Password
 		account := hint("")
 		if p.Account != "" {
-			account.SetText("已授权 · " + p.Account)
+			account.TextColor(green).SetText("已授权 · " + p.Account)
 		} else {
-			account.SetText("尚未授权")
+			account.TextColor(muted).SetText("尚未授权")
 		}
 		auth := button("授权", nil)
 		fields := []*ui.Element{}
@@ -105,7 +105,7 @@ func (a *phone) syncForm(original config) {
 					fields = append(fields, secret.FloatingLabel("OAuth 客户端密钥"))
 				}
 			}
-			invalidate := func(string) { login = ""; p.Account = ""; account.SetText("尚未授权") }
+			invalidate := func(string) { login = ""; p.Account = ""; account.TextColor(muted).SetText("尚未授权") }
 			user.OnChange(invalidate)
 			secret.OnChange(invalidate)
 			url.OnChange(invalidate)
@@ -213,7 +213,10 @@ func (a *phone) syncForm(original config) {
 					return nil
 				})
 				return grant{token, id}, err
-			}, func(g grant) { login, p.Account = g.token, g.account; account.SetText("已授权 · " + g.account) })
+			}, func(g grant) {
+				login, p.Account = g.token, g.account
+				account.TextColor(green).SetText("已授权 · " + g.account)
+			})
 		})
 		save := func() {
 			if a.syncing || a.busy {
@@ -269,14 +272,14 @@ func (a *phone) syncForm(original config) {
 			}
 			items, proxy := a.Items, a.Proxy
 			task(a, "正在测试连接…", body, func(ctx context.Context) (string, error) {
-				client := cloudClient{s: state{Items: items, Sync: c, Proxy: proxy}, trust: a.trustPath(), challenge: func(text string) error { return a.ask(ctx, "请核实主机指纹", text, "信任") }}
+				client := cloudClient{s: state{Items: items, Sync: c, Proxy: proxy}, trust: a.syncTrustPath(c), challenge: func(text string) error { return a.ask(ctx, "请核实主机指纹", text, "信任") }}
 				_, err := client.transfer(ctx, "test")
 				return client.s.Sync.Password, err
 			}, func(value string) {
 				if drive {
 					login = value
 				}
-				a.info("连接成功")
+				a.success("连接成功")
 			})
 		}
 		body.Children(append(fields, row(button("测试连接", test).Grow(1), primary("保存", save).Grow(1)))...)

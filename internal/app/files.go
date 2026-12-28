@@ -109,7 +109,9 @@ func connectFileTransfer(ctx context.Context, p Profile, shared *ssh.Client, tes
 	if err != nil {
 		return nil, err
 	}
-	base, dir, err := connectionArgs(p, test)
+	// Only a user-initiated connection test can ask to trust a new sync host.
+	confirmTrust := p.manualSync && ctx.Value(sshAllowTestTrust{}) == true
+	base, dir, err := connectionArgs(p, test && !confirmTrust)
 	if err != nil {
 		return nil, err
 	}

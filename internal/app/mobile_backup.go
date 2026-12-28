@@ -33,7 +33,7 @@ func (p *syncPrefs) Prepare() error {
 	if p.Kind == "FTP" {
 		p.Server.Name = ""
 	}
-	if p.KeyRef != "" || p.Server.Key != "" || p.Server.Credential != "" || p.Server.Secret != "" || p.Server.Identity != "" {
+	if p.KeyRef != "" || p.Server.Key != "" || p.Server.KeyPassRef != "" || p.Server.Credential != "" || p.Server.Secret != "" || p.Server.Identity != "" {
 		return errors.New("请重新配置同步服务")
 	}
 	return p.validate()
@@ -110,7 +110,7 @@ func ValidateBackup(items backup.Records) error {
 		kind, id, _ := strings.Cut(k, "/")
 		if kind == "host" {
 			var p Profile
-			if json.Unmarshal(v, &p) != nil || !validNoteFolder(p.Group) || p.Credential != "" || p.Identity != "" || p.Key != "" || p.OTPRef != "" || p.Secret != "" || p.Tunnel.Credential != "" || p.Tunnel.Identity != "" || p.Tunnel.Key != "" || p.Tunnel.Secret != "" {
+			if json.Unmarshal(v, &p) != nil || !validNoteFolder(p.Group) || p.Credential != "" || p.Identity != "" || p.Key != "" || p.KeyPassRef != "" || p.Tunnel.KeyPassRef != "" || p.OTPRef != "" || p.Secret != "" || p.Tunnel.Credential != "" || p.Tunnel.Identity != "" || p.Tunnel.Key != "" || p.Tunnel.Secret != "" {
 				return errors.New("主机记录无效")
 			}
 		}

@@ -9,7 +9,7 @@ import (
 )
 
 // A newly authorized credential stays in the dialog until Save commits it to the keyring.
-func (a *workspace) driveLoginFields(ctx context.Context, p syncPrefs, id, secret, secretRow, appName *ui.Element, route func() syncPrefs, live func() bool, feedback func(string, bool)) (*ui.Element, func(*syncPrefs) string) {
+func (a *workspace) driveLoginFields(ctx context.Context, p syncPrefs, id, secret, secretRow, appName *ui.Element, route func() syncPrefs, live func() bool, feedback func(string, ui.Color)) (*ui.Element, func(*syncPrefs) string) {
 	help := "在Google Cloud启用Drive API。\n创建桌面应用凭据，各设备使用同一应用和账号。"
 	if p.Kind == oneDrive {
 		help = "在微软应用注册中添加桌面重定向地址http://localhost，授予Files.ReadWrite.AppFolder委托权限。各设备使用同一应用和账号。"
@@ -40,11 +40,11 @@ func (a *workspace) driveLoginFields(ctx context.Context, p syncPrefs, id, secre
 		return p.KeyRef != "" && p.User == strings.TrimSpace(id.Text()) && p.URL == readApp()
 	}
 	update := func() {
-		label := "尚未授权"
 		if pending != "" || savedLogin() && (p.Kind != baiduDrive || secret.Text() == "") {
-			label = "已授权"
+			state.SetText(a.tr("已授权")).TextColor(SuccessColor(a.cfg.colorTheme().Background))
+		} else {
+			state.SetText(a.tr("尚未授权")).Muted()
 		}
-		state.SetText(a.tr(label))
 	}
 	changed := func(string) { pending, account, authorizedID, authorizedApp = "", "", "", ""; update() }
 	id.OnChange(changed)
@@ -57,12 +57,12 @@ func (a *workspace) driveLoginFields(ctx context.Context, p syncPrefs, id, secre
 		q := route()
 		q.User, q.File, q.URL = strings.TrimSpace(id.Text()), defaultDriveFile, readApp()
 		if err := q.validate(); err != nil {
-			feedback(err.Error(), true)
+			feedback(err.Error(), a.cfg.colorTheme().Danger)
 			return
 		}
 		entered := secret.Text()
 		authorize.Busy(true).Disabled(true)
-		feedback("请在浏览器中完成授权", false)
+		feedback("请在浏览器中完成授权", a.cfg.colorTheme().Text)
 		go func() {
 			s := entered
 			if s == "" && (p.Kind == googleDrive || p.Kind == baiduDrive) && p.User == q.User && p.URL == q.URL && p.KeyRef != "" {
@@ -81,16 +81,16 @@ func (a *workspace) driveLoginFields(ctx context.Context, p syncPrefs, id, secre
 				authorize.Busy(false).Disabled(false)
 				now := route()
 				if q.User != strings.TrimSpace(id.Text()) || q.URL != readApp() || entered != secret.Text() || q.Connection != now.Connection || q.proxyURL != now.proxyURL {
-					feedback("", false)
+					feedback("", a.cfg.colorTheme().Text)
 					return
 				}
 				if err != nil {
-					feedback(err.Error(), true)
+					feedback(err.Error(), a.cfg.colorTheme().Danger)
 					return
 				}
 				pending, account, authorizedID, authorizedApp = token, who, q.User, q.URL
 				update()
-				feedback("授权成功，保存后生效", false)
+				feedback("授权成功，保存后生效", SuccessColor(a.cfg.colorTheme().Background))
 			})
 		}()
 	})

@@ -139,6 +139,29 @@ func (s Settings) statusColor(failed bool) ui.Color {
 	return theme.Muted
 }
 
+// SuccessColor keeps successful actions legible on light and dark backgrounds.
+func SuccessColor(background ui.Color) ui.Color {
+	if darkColor(background) {
+		return ui.RGB(74, 222, 128)
+	}
+	return ui.RGB(21, 128, 61)
+}
+
+func (s Settings) resultColor(failed bool) ui.Color {
+	theme := s.colorTheme()
+	if failed {
+		return theme.Danger
+	}
+	return SuccessColor(theme.Background)
+}
+
+func (s Settings) taskColor(succeeded, failed bool) ui.Color {
+	if succeeded || failed {
+		return s.resultColor(failed)
+	}
+	return s.colorTheme().Muted
+}
+
 func darkColor(c ui.Color) bool {
 	return int(c.R)*299+int(c.G)*587+int(c.B)*114 < 140000
 }

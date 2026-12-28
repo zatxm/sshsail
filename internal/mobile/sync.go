@@ -139,7 +139,7 @@ func (a *phone) localBackup(restore bool) {
 					return "", err
 				}
 				return a.writeDocument(ctx, "sshsail-", ".ssbak", b)
-			}, func(name string) { a.backups(); a.info("已导出 · " + name) })
+			}, func(name string) { a.backups(); a.success("已导出 · " + name) })
 			return
 		}
 		task(a, "正在读取备份…", run, func(ctx context.Context) (backup.Records, error) {
@@ -166,7 +166,7 @@ func (a *phone) localBackup(restore bool) {
 				s.Base = nil
 				if a.commitBackup(s, prior) {
 					a.backups()
-					a.info("已恢复备份")
+					a.success("已恢复备份")
 				}
 			})
 		})
@@ -208,7 +208,7 @@ func (a *phone) runCloud(mode string, c config) {
 	if !automatic {
 		a.info("正在处理…")
 	}
-	client := cloudClient{s: s, trust: a.trustPath()}
+	client := cloudClient{s: s, trust: a.syncTrustPath(c)}
 	if mode == "test" {
 		client.challenge = func(msg string) error { return a.ask(ctx, "请核实主机指纹", msg, "信任") }
 	}
@@ -262,9 +262,9 @@ func (a *phone) runCloud(mode string, c config) {
 			if mode == "test" || !active {
 				if visible {
 					if mode == "test" {
-						a.info("连接成功")
+						a.success("连接成功")
 					} else {
-						a.info("已备份到云端")
+						a.success("已备份到云端")
 					}
 				}
 				return
@@ -281,7 +281,7 @@ func (a *phone) runCloud(mode string, c config) {
 				if a.commitBackup(next, prior) {
 					if visible && !automatic {
 						a.backups()
-						a.info("操作完成")
+						a.success("操作完成")
 					} else if visible && a.back == nil {
 						a.home()
 					}

@@ -443,4 +443,41 @@ func TestFileServerSyncForms(t *testing.T) {
 	if p.Server.Address != "manual.test" || p.Server.Name != "" || p.File != "Test/backup/"+defaultDriveFile || err != nil || password != "manual-login-password" {
 		t.Fatalf("manual SFTP service was not saved: %+v, %v", p, err)
 	}
+	file := filepath.Join(runningDataDir, "id_ed25519")
+	a.syncForm(p)
+	paint()
+	act("认证方式", "select", "2")
+	act("SSH私钥", "select", "1")
+	checkKeyFileFields(t, h)
+	act("私钥文件", "setValue", file)
+	act("私钥口令", "setValue", " manual-key-pass ")
+	act("保存", "press", "")
+	saved := a.cfg.syncService(p.ID)
+	phrase, err := saved.credential("")
+	if err != nil || phrase != " manual-key-pass " || saved.Server.Key != file || saved.KeyRef == p.KeyRef || saved.PassRef != p.PassRef {
+		t.Fatal("file passphrase mixed with login or backup password", err)
+	}
+	a.syncForm(saved)
+	paint()
+	act("保存", "press", "")
+	if a.cfg.syncService(p.ID).KeyRef != saved.KeyRef {
+		t.Fatal("unchanged file lost its saved passphrase")
+	}
+	a.syncForm(saved)
+	paint()
+	act("私钥文件", "setValue", file+".other")
+	act("保存", "press", "")
+	if a.cfg.syncService(p.ID).KeyRef != "" || saved.fileCredentialRef(p.Server) != "" {
+		t.Fatal("file passphrase reused for another key or password login")
+	}
+}
+
+func checkKeyFileFields(t *testing.T, h *historyTestHost) {
+	t.Helper()
+	file, browse := h.node("私钥文件").Bounds, h.node("浏览…").Bounds
+	pass, eye := h.node("私钥口令").Bounds, h.node("显示私钥口令").Bounds
+	if file.Empty() || pass.Empty() || browse.Empty() || eye.Empty() || file.Max.Y > pass.Min.Y ||
+		file.Min.X != pass.Min.X || file.Max.X != pass.Max.X || browse.Min.X != eye.Min.X || browse.Max.X != eye.Max.X {
+		t.Fatalf("misaligned key file controls: %v %v %v %v", file, browse, pass, eye)
+	}
 }

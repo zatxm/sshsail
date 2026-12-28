@@ -63,6 +63,10 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 		items = append(items, ui.MenuItem{Label: a.tr(label), Action: func() { a.openFiles(p) }})
 	}
 	busy := a.hostBusy(p.Name)
+	removeLabel := a.tr("移除已保存密码")
+	if p.KeyPassRef != "" {
+		removeLabel = a.tr("移除已保存的私钥口令")
+	}
 	return append(items,
 		ui.MenuItem{Label: a.tr("修改"), Disabled: busy, Action: func() {
 			if i := a.cfg.hostIndex(p.Name); i >= 0 {
@@ -72,7 +76,7 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 		ui.MenuItem{Label: a.tr("移动到目录"), Action: func() { a.moveHostToGroup(p, nil) }},
 		ui.MenuItem{Label: a.tr("复制"), Action: func() { a.copiedHostName = p.Name }},
 		a.hostExportItem("", p.Name),
-		ui.MenuItem{Label: a.tr("移除已保存密码"), Disabled: busy || p.Secret == "" || p.Credential != "", Action: func() {
+		ui.MenuItem{Label: removeLabel, Disabled: busy || (p.Secret == "" && p.KeyPassRef == "") || p.Credential != "", Action: func() {
 			a.confirmRemoveHostPassword(p)
 		}},
 		ui.MenuItem{Label: a.tr("删除"), Disabled: busy, Action: func() { a.confirmDeleteHost(p, nil, nil) }},
@@ -88,7 +92,11 @@ func (a *workspace) confirmRemoveHostPassword(p Profile) {
 			return
 		}
 		next := p
-		next.Secret = ""
+		if p.KeyPassRef != "" {
+			next.KeyPassRef = ""
+		} else {
+			next.Secret = ""
+		}
 		cfg, err := updateSettings(func(s *Settings) error {
 			i := slices.Index(s.Hosts, p)
 			if i < 0 {
@@ -108,7 +116,12 @@ func (a *workspace) confirmRemoveHostPassword(p Profile) {
 		a.refreshControlRows()
 	})
 	target := a.trf("主机「%s」的已保存密码", p.Name)
-	detail := ui.Column(ui.WrappedText(a.tr("下次使用密码连接此主机时，需要重新输入密码。")).FillWidth(), status).FillWidth()
+	message := a.tr("下次使用密码连接此主机时，需要重新输入密码。")
+	if p.KeyPassRef != "" {
+		target = a.trf("主机「%s」的私钥口令", p.Name)
+		message = a.tr("原私钥文件会保留。")
+	}
+	detail := ui.Column(ui.WrappedText(message).FillWidth(), status).FillWidth()
 	a.showDialog(a.deleteDialog(target, detail, confirm), nil)
 }
 

@@ -28,6 +28,7 @@ var (
 	edge    = ui.RGB(219, 228, 241)
 	red     = ui.RGB(198, 42, 56)
 	white   = ui.RGB(255, 255, 255)
+	green   = app.SuccessColor(white)
 	logo, _ = png.Decode(strings.NewReader(assets.IconPNG))
 )
 
@@ -295,14 +296,29 @@ func (a *phone) show(name string, back func(), content *ui.Element, actions ...*
 	}
 	a.root.Children(elems...)
 }
-func (a *phone) info(msg string) { a.status.TextColor(blue).SetText(msg); a.notice.Hidden(msg == "") }
+func (a *phone) showStatus(msg string, color ui.Color) {
+	a.status.TextColor(color).SetText(msg)
+	a.notice.Hidden(msg == "")
+}
+func (a *phone) info(msg string)    { a.showStatus(msg, blue) }
+func (a *phone) success(msg string) { a.showStatus(msg, green) }
+func (a *phone) transferSuccess(msg string) {
+	a.success(msg)
+	if a.win != nil {
+		status := a.status
+		a.win.After(4*time.Second, func() {
+			if a.status == status && status.Text() == msg {
+				a.info("")
+			}
+		})
+	}
+}
 func (a *phone) fail(err error) {
 	if errors.Is(err, context.Canceled) {
 		a.info("")
 		return
 	}
-	a.status.TextColor(red).SetText(err.Error())
-	a.notice.Hidden(false)
+	a.showStatus(err.Error(), red)
 }
 func (a *phone) confirm(name, msg, verb string, fn func()) {
 	a.doc.ShowDialog(ui.Dialog(name, ui.WrappedText(msg), button("取消", a.doc.CloseDialog), primary(verb, func() { a.doc.CloseDialog(); fn() })).Width(330))

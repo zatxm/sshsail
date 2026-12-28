@@ -79,6 +79,7 @@ func portable(s Settings, l noteLibrary, device bool) portableRecords {
 		}
 		p.Credential, p.Secret, p.OTPRef, p.Identity, p.Key = "", "", "", "", ""
 		p.Tunnel.Credential, p.Tunnel.Secret, p.Tunnel.Identity, p.Tunnel.Key = "", "", "", ""
+		p.KeyPassRef, p.Tunnel.KeyPassRef = "", ""
 		put("host", p.Name, p)
 	}
 	for _, g := range s.HostGroups {
@@ -238,16 +239,18 @@ func restorePortable(r portableRecords, s Settings, l noteLibrary) (Settings, no
 			}
 			p.Credential, p.Key, p.Identity, p.Secret, p.OTPRef = "", "", "", "", ""
 			p.Tunnel.Credential, p.Tunnel.Secret, p.Tunnel.Identity, p.Tunnel.Key = "", "", "", ""
+			p.KeyPassRef, p.Tunnel.KeyPassRef = "", ""
 			for _, x := range previous {
 				if x.Name != id {
 					continue
 				}
 				if sameAccount(x, p) {
+					p.KeyPassRef = x.KeyPassRef
 					p.Credential, p.Key, p.Identity, p.Secret, p.OTPRef = x.Credential, x.Key, x.Identity, x.Secret, x.OTPRef
 				}
 				if p.Tunnel.Address != "" && sameAccount(x.Tunnel.profile(), p.Tunnel.profile()) {
 					p.Tunnel.Credential, p.Tunnel.Secret = x.Tunnel.Credential, x.Tunnel.Secret
-					p.Tunnel.Identity, p.Tunnel.Key = x.Tunnel.Identity, x.Tunnel.Key
+					p.Tunnel.Identity, p.Tunnel.Key, p.Tunnel.KeyPassRef = x.Tunnel.Identity, x.Tunnel.Key, x.Tunnel.KeyPassRef
 				}
 				break
 			}

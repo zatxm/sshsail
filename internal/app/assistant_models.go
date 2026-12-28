@@ -299,10 +299,7 @@ func (a *workspace) modelCatalog(id string) {
 		}
 	}
 	theme := a.cfg.colorTheme()
-	green := ui.RGB(21, 128, 61)
-	if darkColor(theme.Background) {
-		green = ui.RGB(74, 222, 128)
-	}
+	green := SuccessColor(theme.Background)
 	probe := func(ctx context.Context, name string, next func()) {
 		provider := p
 		result := &testResult{running: true}

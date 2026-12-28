@@ -256,8 +256,20 @@ func TestBackupActions(t *testing.T) {
 	a.syncTests = map[string]*syncConnectionTest{service.ID: probe}
 	a.backupPage()
 	paint()
-	if h.node("连接成功").ID == 0 {
-		t.Fatal("missing row feedback")
+	success := h.node("连接成功").Bounds
+	frame := h.Snapshot()
+	green := false
+	for y := success.Min.Y; y < success.Max.Y && !green; y++ {
+		for x := success.Min.X; x < success.Max.X; x++ {
+			c := frame.RGBAAt(x, y)
+			if int(c.G) > int(c.R)+40 && c.G > c.B {
+				green = true
+				break
+			}
+		}
+	}
+	if !green {
+		t.Fatal("missing green connection success message")
 	}
 	probe.err = errors.New("HTTP 401")
 	a.refreshBackupPage()

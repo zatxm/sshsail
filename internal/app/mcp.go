@@ -610,7 +610,7 @@ func (a *workspace) mcpSettingsPage(message string) {
 			a.mcpPage()
 		} else {
 			a.w.SetClipboard(token)
-			a.notice("已复制")
+			a.noticeSuccess("已复制")
 		}
 	}
 	tokenEnabled := a.mcp != nil || cfg.Standalone && !a.canLock()

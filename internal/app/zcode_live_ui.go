@@ -191,10 +191,7 @@ func (a *workspace) zCodeCommandRow(e zCodeActivity, live, open bool, toggle fun
 	} else {
 		body.Append(content)
 	}
-	status := ui.Text(a.tr(result)).FontSize(12).Muted()
-	if result == "失败" {
-		status.TextColor(theme.Danger)
-	}
+	status := ui.Text(a.tr(result)).FontSize(12).TextColor(a.cfg.taskColor(result == "成功", result == "失败"))
 	footer := ui.Row(ui.Box().Grow(1))
 	if result == "成功" {
 		footer.Append(sizedGlyph("tick", 13))
@@ -367,7 +364,7 @@ func (a *workspace) watchZCode(ctx context.Context, live *zCodeLive, slot *ui.El
 				if e.Status != "" {
 					stage = e.Status
 				}
-				phase.SetText(e.Agent + " · " + a.tr(stage)).TextColor(a.cfg.statusColor(stage == "工具执行失败"))
+				phase.SetText(e.Agent + " · " + a.tr(stage)).TextColor(a.cfg.taskColor(stage == "工具执行完成", stage == "工具执行失败"))
 			}
 			label := a.zUsageText(r.Usage, r.Limit)
 			usage.SetText(label).Hidden(label == "").TextColor(a.cfg.statusColor(r.Limit > 0 && r.Usage.tokens()*5 >= int64(r.Limit)*4))

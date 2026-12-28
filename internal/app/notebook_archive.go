@@ -161,7 +161,7 @@ func (n *notesView) notebookArchive(save bool) {
 					n.reload()
 					return
 				}
-				a.notice(a.tr("操作完成"))
+				a.noticeSuccess(a.tr("操作完成"))
 			})
 		}()
 	}, zenity.FileFilter{Name: "SshSail (*.ssnotes)", Patterns: []string{"*.ssnotes"}, CaseFold: true})

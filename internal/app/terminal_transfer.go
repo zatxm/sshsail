@@ -88,9 +88,9 @@ func (t *terminalTab) transferStatus(s termtransfer.Status) {
 	case s.Err != nil:
 		a.noticeError(label + a.tr("终端文件传输失败，请检查文件、权限和连接"))
 	case s.Done && s.Skipped > 0:
-		a.notice(label + a.tr("传输完成（跳过已有文件）"))
+		a.noticeSuccess(label + a.tr("传输完成（跳过已有文件）"))
 	case s.Done:
-		a.notice(label + a.tr("传输完成"))
+		a.noticeSuccess(label + a.tr("传输完成"))
 	default:
 		if s.Name != "" {
 			label += s.Name + " · " + sizeText(s.Bytes)

@@ -37,7 +37,7 @@ func TestOpenSSHUsesAppTrustForTargetAndJump(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dir, _, err := openSSHTrustConfig(true)
+	dir, _, err := p.openSSHTrustConfig(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,11 @@ Host *
 		write(sshTrustPath(runningDataDir), targetRecord)
 	}
 	verify(p, true)
+	manual := p
+	manual.manualSync = true
+	verify(manual, false)
+	write(SyncTrustPath(runningDataDir), targetRecord)
+	verify(manual, true)
 	p.Jump = "jump-test"
 	verify(p, false)
 	write(sshTrustPath(runningDataDir), jumpRecord)

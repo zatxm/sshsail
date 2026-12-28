@@ -41,6 +41,7 @@ func (p syncPrefs) validateSyncFile() error {
 func (p syncPrefs) resolveFileServer(s Settings) (Profile, error) {
 	host := p.Server
 	if host.Name == "" {
+		host.manualSync = p.Kind == "SSH" || p.Kind == "SFTP"
 		host.Name = host.Address
 		login, err := s.credentialProfile(host)
 		if err == nil && login.User != host.User {
@@ -99,7 +100,11 @@ func syncFileObject(ctx context.Context, p syncPrefs, secret, method string, dat
 	host.UseProxy = p.Connection != syncDirect && p.proxyURL != ""
 	host.syncProxyURL, host.preferDirect = p.proxyURL, p.Connection == syncDirectFirst
 	host.Credential = ""
-	host.trialPassword = secret
+	if host.manualSync && host.Key != "" && host.authMethod() == "key" {
+		host.trialKeyPass = secret
+	} else if p.Server.Name == "" && p.Server.Credential == "" && sharedAllowed(host.Protocol, host.authMethod()) {
+		host.trialPassword = secret
+	}
 	ctx = context.WithValue(ctx, sshSavedOTP{}, true)
 	client, err := connectFileTransfer(ctx, host, nil, true)
 	if err != nil {

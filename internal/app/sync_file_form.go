@@ -2,8 +2,6 @@ package app
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,7 +9,21 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 )
 
-func (a *workspace) syncFileFields(p syncPrefs, feedback func(string, bool)) (*ui.Element, func() (Profile, string, error)) {
+func (p syncPrefs) fileCredentialRef(host Profile) string {
+	old := p.Server
+	if host.Name != "" || old.Name != "" || host.Credential != "" || old.Credential != "" || !sameAccount(old, host) {
+		return ""
+	}
+	if sharedAllowed(host.Protocol, host.authMethod()) && sharedAllowed(old.Protocol, old.authMethod()) {
+		return p.KeyRef
+	}
+	if host.authMethod() == "key" && old.authMethod() == "key" && host.Key != "" && host.Key == old.Key {
+		return p.KeyRef
+	}
+	return ""
+}
+
+func (a *workspace) syncFileFields(p syncPrefs, showError func(string)) (*ui.Element, func() (Profile, string, error)) {
 	input := func(label, value string) *ui.Element {
 		return ui.TextInput(value).FloatingLabel(a.tr(label)).FillWidth()
 	}
@@ -50,7 +62,7 @@ func (a *workspace) syncFileFields(p syncPrefs, feedback func(string, bool)) (*u
 	auth := ui.Select(a.trOptions(authLabels), method).FloatingLabel(a.tr("认证方式")).Grow(1)
 	ssh := p.Kind != "FTP"
 	loginPassword := a.secretEditor(input("密码", "").Grow(1), "显示密码", "隐藏密码")
-	loginPassword.bindKeyring(a, func(message string) { feedback(message, true) })
+	loginPassword.bindKeyring(a, showError)
 	credentialIDs, credentialLabels := []string{""}, []string{a.tr("密码")}
 	credentialsList := slices.Clone(a.cfg.Credentials)
 	for _, login := range credentialsList {
@@ -78,20 +90,15 @@ func (a *workspace) syncFileFields(p syncPrefs, feedback func(string, bool)) (*u
 		keyLabels = append(keyLabels, a.tr("已失效的密钥"))
 	}
 	key := ui.Select(keyLabels, max(0, slices.Index(keyIDs, keyValue))).FloatingLabel(a.tr("SSH私钥")).FillWidth()
-	keyFile := input("私钥文件", start.Key).Grow(1)
-	browse := iconButton("open", a.tr("浏览…"), func() {
-		home, _ := os.UserHomeDir()
-		if keyFile.Text() != "" {
-			home = filepath.Dir(keyFile.Text())
-		}
-		a.chooseFile(a.tr("选择身份文件"), a.tr("选择"), home, func(name string) { keyFile.SetText(name) })
-	})
-	keyRow := ui.InputGroup(keyFile, nil, browse).FillWidth()
+	keyFile := input("私钥文件", start.Key)
+	keyPass, updateKeyPass := a.filePassphrase(showError)
+	var updateSavedPassword func()
+	keyRow := a.privateKeyField(keyFile, func(string) { updateSavedPassword() })
 	credentials := user.FillWidth()
 	if ssh {
 		credentials = ui.Row(user.Grow(1), auth).Gap(10).FillWidth()
 	}
-	manual := ui.Column(ui.Row(address, port).Gap(10).FillWidth(), credentials, credential, loginPassword.row, key, keyRow).Gap(10).FillWidth()
+	manual := ui.Column(ui.Row(address, port).Gap(10).FillWidth(), credentials, credential, loginPassword.row, key, keyRow, keyPass.row).Gap(10).FillWidth()
 	read := func() Profile {
 		n, _ := strconv.Atoi(strings.TrimSpace(port.Text()))
 		host := Profile{Protocol: p.Kind, Address: strings.TrimSpace(address.Text()), Port: n, User: strings.TrimSpace(user.Text())}
@@ -111,14 +118,18 @@ func (a *workspace) syncFileFields(p syncPrefs, feedback func(string, bool)) (*u
 		}
 		return host
 	}
-	updateSavedPassword := func() {
+	updateSavedPassword = func() {
 		host := read()
-		ref := ""
-		if p.KeyRef != "" && p.Server.Name == "" && source.Selected() == 0 && sameAccount(p.Server, host) &&
-			p.Server.Credential == "" && host.Credential == "" && sharedAllowed(host.Protocol, host.Auth) {
-			ref = p.KeyRef
+		var passwordRef, keyRef string
+		if source.Selected() == 0 {
+			if host.Key != "" {
+				keyRef = p.fileCredentialRef(host)
+			} else {
+				passwordRef = p.fileCredentialRef(host)
+			}
 		}
-		loginPassword.savedRef(ref, "")
+		loginPassword.savedRef(passwordRef, "")
+		updateKeyPass(host.Key, keyRef)
 	}
 	update := func() {
 		manual.Hidden(source.Selected() != 0)
@@ -139,13 +150,14 @@ func (a *workspace) syncFileFields(p syncPrefs, feedback func(string, bool)) (*u
 		usesKey := ssh && authIDs[auth.Selected()] == "key"
 		key.Hidden(!usesKey)
 		keyRow.Hidden(!usesKey || key.Selected() != 1)
+		keyPass.row.Hidden(!usesKey || key.Selected() != 1)
 		updateSavedPassword()
 	}
 	source.OnSelect(func(int) { update() })
 	auth.OnSelect(func(int) { update() })
 	credential.OnSelect(func(int) { update() })
 	key.OnSelect(func(int) { update() })
-	for _, field := range []*ui.Element{address, port, user} {
+	for _, field := range []*ui.Element{address, port, user, keyFile} {
 		field.OnChange(func(string) { updateSavedPassword() })
 	}
 	update()
@@ -168,6 +180,9 @@ func (a *workspace) syncFileFields(p syncPrefs, feedback func(string, bool)) (*u
 		host := read()
 		if host.Auth == "key" && key.Selected() == 1 && host.Key == "" {
 			return Profile{}, "", errors.New("请选择私钥文件")
+		}
+		if host.Key != "" {
+			return host, keyPass.replacement(), nil
 		}
 		if sharedAllowed(host.Protocol, host.Auth) && host.Credential == "" {
 			return host, loginPassword.replacement(), nil

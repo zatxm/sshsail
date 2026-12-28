@@ -77,7 +77,7 @@ func (a *workspace) zChangeCard(c *zTurnChanges) *ui.Element {
 	})
 	undo := iconButton("ink-undo", a.tr("撤销本轮修改"), func() { a.openReview(c, -1, true) }).Size(26, 28)
 	if c.isUndone() {
-		undo = ui.Text(a.tr("已撤销")).Muted().FontSize(12)
+		undo = ui.Text(a.tr("已撤销")).TextColor(SuccessColor(a.cfg.colorTheme().Background)).FontSize(12)
 	}
 	width := float32(72)
 	if a.cfg.language() == "en" {
@@ -162,7 +162,7 @@ func (a *workspace) showReview() {
 	folder := ui.Row(sizedGlyph("folder", 14), ui.Text(d.Root).Muted().SelectableText().Clip().FontSize(12).Grow(1)).Gap(6).FillWidth().Tooltip(d.Root)
 	note := ui.WrappedText("").FontSize(13).FillWidth().Hidden(true)
 	if c.isUndone() {
-		actions.Append(ui.Text(a.tr("已撤销")).Muted())
+		actions.Append(ui.Text(a.tr("已撤销")).TextColor(SuccessColor(a.cfg.colorTheme().Background)))
 	} else if !r.preview {
 		actions.Append(ui.Button(a.tr("撤销本轮修改"), switchMode))
 	} else {
@@ -211,7 +211,7 @@ func (a *workspace) showReview() {
 					if a.selectedTab() == &r.tab {
 						a.showReview()
 					}
-					a.notice(a.tr("已撤销本轮修改"))
+					a.noticeSuccess(a.tr("已撤销本轮修改"))
 				})
 			}()
 		}

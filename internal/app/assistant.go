@@ -506,7 +506,7 @@ func (a *workspace) showChat() {
 					a.noticeError(err.Error())
 				}
 			} else if generation == a.aiGeneration && a.aiCancel == nil {
-				feedback(a.tr("已保存"))
+				status.TextColor(SuccessColor(a.cfg.colorTheme().Background)).SetText(a.tr("已保存")).Hidden(false)
 			}
 		})
 	})

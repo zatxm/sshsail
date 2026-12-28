@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"os"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -60,28 +60,27 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	showStatus := func(text string) { msg.TextColor(a.cfg.colorTheme().Danger).SetText(a.tr(text)).Hidden(text == "") }
 	var fillKeys func(string)
 	key := ui.TextInput(p.Key).FloatingLabel(a.tr("私钥文件"))
-	keyPath := fieldRow(key, ui.Button(a.tr("浏览…"), func() {
-		home, _ := os.UserHomeDir()
-		a.chooseFile(a.tr("选择身份文件"), a.tr("选择"), home, func(path string) {
-			key.SetText(path)
-			if channel {
+	keyPass, updateKeyPass := a.filePassphrase(showStatus)
+	var updateSecrets func()
+	keyPath := a.privateKeyField(key, func(path string) {
+		updateSecrets()
+		if channel {
+			return
+		}
+		s := a.cfg
+		if !slices.Contains(s.KeyFiles, path) {
+			s.rememberKeyFile(path)
+			if err := saveSettings(s); err != nil {
+				showStatus(err.Error())
 				return
 			}
-			s := a.cfg
-			if !slices.Contains(s.KeyFiles, path) {
-				s.rememberKeyFile(path)
-				if err := saveSettings(s); err != nil {
-					showStatus(err.Error())
-					return
-				}
-				a.cfg = s
-			}
-			fillKeys(path)
-			a.keysExpanded = true
-			a.reloadControlKeys()
-			a.refreshControlRows()
-		})
-	}).Height(42), keyActionWidth)
+			a.cfg = s
+		}
+		fillKeys("file")
+		a.keysExpanded = true
+		a.reloadControlKeys()
+		a.refreshControlRows()
+	})
 	var form *ui.Element
 	adbTarget := ui.TextInput(p.Address).FloatingLabel(a.tr("ADB设备")).Placeholder(a.tr("序列号或主机:端口"))
 	if p.Protocol != "ADB" {
@@ -145,23 +144,22 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 			i = len(labels) - 1
 		}
 		keyChoice = ui.Select(labels, i).FloatingLabel(a.tr("SSH私钥"))
-		keyChoice.OnSelect(func(i int) { keyPath.Hidden(i != 1) })
-		keyPath.Hidden(i != 1)
+		keyChoice.OnSelect(func(int) { updateSecrets() })
 		keySlot.Children(keyChoice.FillWidth())
+		if updateSecrets != nil {
+			updateSecrets()
+		}
 	}
 	start := p.Identity
 	if p.Key != "" {
-		start = p.Key
-		if !slices.Contains(a.cfg.KeyFiles, p.Key) {
-			start = "file"
-		}
+		start = "file"
 	}
 	fillKeys(start)
 	forward := ui.Switch(a.tr("转发系统SSH Agent"), p.ForwardAgent)
 	keyPicker := fieldRow(keySlot, ui.Button(a.tr("添加密钥…"), func() {
 		a.keyForm(func(k Identity) { fillKeys(k.ID) })
 	}).Height(42), keyActionWidth)
-	keyFields := ui.Column(keyPicker, keyPath).Gap(10)
+	keyFields := ui.Column(keyPicker, keyPath, keyPass.row).Gap(10)
 	groupField, groupName := a.hostGroupPicker(a.tr("目录"), p.Group)
 	groupField.Hidden(channel)
 	extra := a.newHostFormOptions(p, a.cfg.Hosts)
@@ -231,11 +229,29 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	forgetTunnelPassword := func() bool {
 		return tunnelForgetPass != nil && tunnelForgetPass.Checked()
 	}
-	updateSecrets := func() {
+	selectedFile := func() string {
+		id := choiceID[keyChoice.Selected()]
+		if id == "file" {
+			return strings.TrimSpace(key.Text())
+		}
+		if filepath.IsAbs(id) {
+			return id
+		}
+		return ""
+	}
+	updateSecrets = func() {
 		number, _ := strconv.Atoi(port.Text())
 		same := sameAccount(p, Profile{Protocol: protocols[proto.Selected()], Address: strings.TrimSpace(address.Text()), Port: number, User: strings.TrimSpace(user.Text())})
 		own := same && !usingShared && p.Credential == "" && p.Secret != "" && sharedAllowed(p.Protocol, authIDs[auth.Selected()])
 		hasOTP := same && sshAuthProtocol(p.Protocol) && authIDs[auth.Selected()] != "openssh" && p.OTPRef != ""
+		file := selectedFile()
+		keyPath.Hidden(keyChoice.Selected() != 1)
+		keyPass.row.Hidden(keyChoice.Selected() != 1 && file == "")
+		var keyRef string
+		if same && p.KeyPassRef != "" && file == p.Key && authIDs[auth.Selected()] == "key" {
+			keyRef = "keypass-" + p.KeyPassRef
+		}
+		updateKeyPass(file, keyRef)
 		var passwordRef, otpRef string
 		if own && !forgetTunnelPassword() {
 			passwordRef = "password-" + p.Secret
@@ -250,7 +266,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 		}
 		extra.forgetOTP.Hidden(!hasOTP)
 	}
-	for _, field := range []*ui.Element{address, port, user} {
+	for _, field := range []*ui.Element{address, port, user, key} {
 		field.OnChange(func(string) { updateSecrets() })
 	}
 	if tunnelForgetPass != nil {
@@ -315,6 +331,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 	update(p.Protocol)
 	if channel {
 		extra.pass.SetText(p.trialPassword)
+		keyPass.SetText(p.trialKeyPass)
 	}
 	proto.OnSelect(func(i int) { k := protocols[i]; port.SetText(strconv.Itoa(ports[k])); update(k) })
 	collect := func() (Profile, error) {
@@ -335,15 +352,16 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 			if sshAuthProtocol(h.Protocol) {
 				h.Auth = authIDs[auth.Selected()]
 				if h.Auth == "key" {
-					switch id := choiceID[keyChoice.Selected()]; id {
-					case "file":
-						h.Key = strings.TrimSpace(key.Text())
-					default:
-						if filepath.IsAbs(id) {
-							h.Key = id
-						} else {
-							h.Identity = id
+					h.Key = selectedFile()
+					if h.Key != "" {
+						if h.Key == p.Key && sameAccount(h, p) {
+							h.KeyPassRef = p.KeyPassRef
 						}
+						h.trialKeyPass = keyPass.replacement()
+					} else if keyChoice.Selected() == 1 {
+						return h, errors.New("请选择私钥文件")
+					} else {
+						h.Identity = choiceID[keyChoice.Selected()]
 					}
 				} else {
 					h.ForwardAgent = forward.Checked()
@@ -382,10 +400,6 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 		h, err := collect()
 		if err != nil {
 			showStatus(err.Error())
-			return
-		}
-		if h.Auth == "key" && keyChoice.Selected() == 1 && h.Key == "" {
-			showStatus(a.tr("请选择私钥文件"))
 			return
 		}
 		if err := h.validate(); err != nil {
@@ -447,10 +461,10 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 		tunnelPassword := extra.tunnelPassword
 		go func() {
 			err := saveHostSecrets(p, &h, password, seed, forgetPass, forgetOTP)
-			if err == nil && h.Tunnel.Address != "" && tunnelPassword != "" {
+			if err == nil && h.Tunnel.Address != "" && (tunnelPassword != "" || h.Tunnel.trialKeyPass != "") {
 				hop := h.Tunnel.profile()
 				err = saveHostSecrets(Profile{}, &hop, tunnelPassword, "", false, false)
-				h.Tunnel.Secret = hop.Secret
+				h.Tunnel = tunnelFromProfile(hop)
 			}
 			a.post(func() {
 				saving = false
@@ -481,6 +495,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 				}
 				go releaseHostSecrets(p, h)
 				extra.pass.SetText("")
+				keyPass.SetText("")
 				extra.seed.SetText("")
 				a.doc.CloseDialog()
 				if connect {
@@ -501,10 +516,10 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 			showStatus(err.Error())
 			return
 		}
-		if p.Credential == "" && h.Credential == "" && sameAccount(p, h) && !forgetTunnelPassword() {
+		if sharedAllowed(h.Protocol, h.Auth) && p.Credential == "" && h.Credential == "" && sameAccount(p, h) && !forgetTunnelPassword() {
 			h.Secret = p.Secret
 		}
-		if h.Credential == "" {
+		if sharedAllowed(h.Protocol, h.Auth) && h.Credential == "" {
 			h.trialPassword = extra.pass.replacement()
 		}
 		h.trialTunnelPassword = extra.tunnelPassword
@@ -522,7 +537,7 @@ func (a *workspace) hostForm(idx int, p Profile, onSaved ...func(Profile)) {
 					showStatus(err.Error())
 					return
 				}
-				msg.TextColor(a.cfg.colorTheme().Text).SetText(result).Hidden(false)
+				msg.TextColor(a.cfg.resultColor(false)).SetText(result).Hidden(false)
 			})
 		}()
 	})

@@ -22,6 +22,13 @@ type cloudClient struct {
 	challenge func(string) error
 }
 
+func (a *phone) syncTrustPath(c config) string {
+	if c.HostName != "" {
+		return a.trustPath()
+	}
+	return app.SyncTrustPath(a.store.dir)
+}
+
 func (c config) target() app.SyncTarget {
 	if c.Target.Kind == "" && c.URL != "" {
 		return app.SyncTarget{URL: c.URL, User: c.User, Kind: "WebDAV", ID: "webdav"}

@@ -19,12 +19,28 @@ func sshTrustPath(dataDir string) string {
 	return filepath.Join(dataDir, sshDataDirectory, sshTrustFilename)
 }
 
-func openSSHTrustConfig(batch bool) (dir, filename string, err error) {
-	dataDir, err := dataDirectory()
+// SyncTrustPath is local to this device and excluded from the host trust backup.
+func SyncTrustPath(dataDir string) string {
+	return filepath.Join(dataDir, sshDataDirectory, "sync", sshTrustFilename)
+}
+
+func (p Profile) sshTrustFile() (string, error) {
+	dir, err := dataDirectory()
+	if err != nil {
+		return "", err
+	}
+	if p.manualSync {
+		return SyncTrustPath(dir), nil
+	}
+	return sshTrustPath(dir), nil
+}
+
+func (p Profile) openSSHTrustConfig(batch bool) (dir, filename string, err error) {
+	trust, err := p.sshTrustFile()
 	if err != nil {
 		return "", "", err
 	}
-	dir = filepath.Join(dataDir, sshDataDirectory)
+	dir = filepath.Dir(trust)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", "", err
 	}

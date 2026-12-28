@@ -34,7 +34,8 @@ func (p Profile) validateOptions() error {
 	if p.Encoding != "" && !charset.Valid(p.Encoding) {
 		return errors.New("未知的终端字符编码")
 	}
-	if p.Credential != "" && !safeID(p.Credential) || p.Secret != "" && !safeID(p.Secret) || p.OTPRef != "" && !safeID(p.OTPRef) {
+	if p.Credential != "" && !safeID(p.Credential) || p.Secret != "" && !safeID(p.Secret) || p.OTPRef != "" && !safeID(p.OTPRef) ||
+		p.KeyPassRef != "" && (p.Key == "" || !safeID(p.KeyPassRef)) {
 		return errors.New("无效的凭据编号")
 	}
 	if strings.ContainsRune(p.LoginCommand, '\x00') {
@@ -151,6 +152,13 @@ func saveHostSecrets(old Profile, p *Profile, password, seed string, forgetPass,
 		}
 		p.Secret = id
 	}
+	if p.trialKeyPass != "" {
+		id := rand.Text()
+		if err := credentials.Set("keypass-"+id, p.trialKeyPass); err != nil {
+			return err
+		}
+		p.KeyPassRef, p.trialKeyPass = id, ""
+	}
 	if seed != "" {
 		parsed, err := otp.Parse(seed)
 		if err != nil {
@@ -165,28 +173,28 @@ func saveHostSecrets(old Profile, p *Profile, password, seed string, forgetPass,
 	return nil
 }
 func releaseHostSecrets(discard, keep Profile) {
-	dropPass := discard.Secret != "" && discard.Secret != keep.Secret
-	dropOTP := discard.OTPRef != "" && discard.OTPRef != keep.OTPRef
-	dropTunnelPass := discard.Tunnel.Secret != "" && discard.Tunnel.Secret != keep.Tunnel.Secret
-	if !dropPass && !dropOTP && !dropTunnelPass {
+	drop := savedLoginRefs(Settings{Hosts: []Profile{discard}})
+	for ref := range savedLoginRefs(Settings{Hosts: []Profile{keep}}) {
+		delete(drop, ref)
+	}
+	if len(drop) == 0 {
 		return
 	}
-	// Older host records and restored backups can reference the same keyring item.
+	// Copied hosts and restored backups can reference the same keyring item.
 	cfg, err := loadSettings()
 	if err != nil {
 		return
 	}
 	inUse := savedLoginRefs(cfg)
-	if dropPass && !inUse["password-"+discard.Secret] {
-		_ = credentials.Delete("password-" + discard.Secret)
-	}
-	if dropTunnelPass && !inUse["password-"+discard.Tunnel.Secret] {
-		_ = credentials.Delete("password-" + discard.Tunnel.Secret)
-	}
-	if dropOTP && !inUse["otp-"+discard.OTPRef] {
-		_ = credentials.Delete("otp-" + discard.OTPRef)
-		if path, err := settingsPath(); err == nil {
-			_ = os.Remove(filepath.Join(filepath.Dir(path), ".otp-"+discard.OTPRef+".lock"))
+	for ref := range drop {
+		if inUse[ref] {
+			continue
+		}
+		_ = credentials.Delete(ref)
+		if ref == "otp-"+discard.OTPRef {
+			if path, err := settingsPath(); err == nil {
+				_ = os.Remove(filepath.Join(filepath.Dir(path), "."+ref+".lock"))
+			}
 		}
 	}
 }

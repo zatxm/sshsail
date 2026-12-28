@@ -81,7 +81,7 @@ func (a *workspace) chatStepList(steps chatSteps) *ui.Element {
 			}
 			name := a.trf("第%d步 · %s", step.Number, a.tr(tool.label))
 			body.Append(ui.Row(ui.WrappedText(name).FontSize(12).Grow(1),
-				ui.Text(a.tr(status)).FontSize(12).TextColor(a.cfg.statusColor(step.State == "failed"))).Gap(6).FillWidth())
+				ui.Text(a.tr(status)).FontSize(12).TextColor(a.cfg.taskColor(step.State == "", step.State == "failed"))).Gap(6).FillWidth())
 		}
 	})
 	return ui.Column(button, body).Gap(4).FillWidth()

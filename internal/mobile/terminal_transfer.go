@@ -48,10 +48,9 @@ func (s *session) transferStatus(st termtransfer.Status) {
 		}
 		a.info(msg)
 	case st.Skipped > 0:
-		a.info("传输完成（跳过已有文件）")
+		a.success("传输完成（跳过已有文件）")
 	default:
-		a.info("")
-		a.doc.ShowToast("传输完成")
+		a.transferSuccess("传输完成")
 	}
 }
 

@@ -124,6 +124,9 @@ func (a *workspace) showZCode() {
 	approval := ui.Column().Hidden(true).FillWidth()
 	status := ui.WrappedText("").FontSize(13).FillWidth().Hidden(true)
 	notify := func(s string, failed bool) { status.TextColor(a.cfg.statusColor(failed)).SetText(s).Hidden(s == "") }
+	success := func(s string) {
+		status.TextColor(SuccessColor(a.cfg.colorTheme().Background)).SetText(a.tr(s)).Hidden(false)
+	}
 	save := iconButton("save", a.tr("保存"), nil)
 	saving := false
 	fresh := iconButton("plus", a.tr("新对话"), func() {
@@ -321,7 +324,7 @@ func (a *workspace) showZCode() {
 			if err != nil {
 				notify(a.tr(err.Error()), true)
 			} else {
-				notify(a.tr("已保存"), false)
+				success("已保存")
 			}
 		})
 	})
@@ -355,7 +358,7 @@ func (a *workspace) showZCode() {
 		edit.SetText("")
 		z.draft = ""
 		updateSend()
-		notify(a.tr("已追加，等待主Agent处理"), false)
+		success("已追加，等待主Agent处理")
 	})
 	send.OnClick(func() {
 		a.closeChatPopup()

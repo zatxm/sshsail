@@ -130,7 +130,7 @@ func (a *workspace) backupPage() {
 	}
 	list := settingsCard(rows...)
 	syncInfo := ui.Column(ui.Text(a.tr("同步操作")).FillWidth(),
-		ui.WrappedText(a.syncStatus).TextColor(a.cfg.statusColor(a.syncFailed)).FontSize(13).Hidden(a.syncStatus == "")).Gap(4).Grow(1)
+		ui.WrappedText(a.syncStatus).TextColor(a.cfg.resultColor(a.syncFailed)).FontSize(13).Hidden(a.syncStatus == "")).Gap(4).Grow(1)
 	sync := ui.Row(glyph("sync"), syncInfo,
 		action("sync", "立即同步", ready, func() { a.remoteBackupAction("sync", p) }).Busy(a.backupBusy && a.backupMode == "sync"),
 		action("cloud-upload", "覆盖云端备份", ready, func() { a.confirmCloudOverwrite(p) }).Busy(a.backupBusy && a.backupMode == "overwrite"),
@@ -156,11 +156,7 @@ func (a *workspace) syncServiceRow(p syncPrefs) *ui.Element {
 	}
 	testing := probe != nil && !probe.done
 	if probe != nil && probe.done {
-		result := ui.WrappedText(a.syncTestResult(probe.err))
-		if probe.err != nil {
-			result.TextColor(a.cfg.colorTheme().Danger)
-		}
-		info.Append(result)
+		info.Append(ui.WrappedText(a.syncTestResult(probe.err)).TextColor(a.cfg.resultColor(probe.err != nil)))
 	}
 	edit := iconButton("edit", a.tr("修改"), func() { a.syncForm(p) }).Disabled(a.backupBusy)
 	var more *ui.Element
@@ -461,7 +457,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						return
 					}
 					if mode == "upload" {
-						a.notice("备份已保存")
+						a.noticeSuccess("备份已保存")
 						return
 					}
 					a.syncFailed = false
@@ -469,7 +465,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 				}
 			default:
 				a.recordBackupOutcome(mode, settings, nil)
-				a.notice("备份已保存")
+				a.noticeSuccess("备份已保存")
 			}
 		})
 	}()
@@ -538,7 +534,7 @@ func (a *workspace) confirmRestore(imported, local portableRecords, dir, pass st
 					}
 				}
 				a.recordBackupOutcome(a.backupMode, syncSettings, nil)
-				a.notice(a.trf("恢复完成，原备份已保存到%s", file))
+				a.noticeSuccess(a.trf("恢复完成，原备份已保存到%s", file))
 			}
 		})
 	}()

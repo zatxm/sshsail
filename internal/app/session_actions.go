@@ -167,7 +167,7 @@ func (t *terminalTab) finishRecording(receipt *operationReceipt) {
 				a.problem(err)
 				return
 			}
-			a.notice(a.tr(label) + " · " + filepath.Base(path))
+			a.noticeSuccess(a.tr(label) + " · " + filepath.Base(path))
 		})
 	}()
 }

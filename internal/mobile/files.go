@@ -128,7 +128,7 @@ func (s *session) files() {
 					_ = c.Remove(dest)
 				}
 				return f.Name(), e
-			}, func(string) { s.files(); a.doc.ShowToast("上传完成") })
+			}, func(string) { s.files(); a.transferSuccess("上传完成") })
 		})
 		if len(files) == 0 {
 			list.Children(hint("空目录").Padding(18))
@@ -175,7 +175,7 @@ func (s *session) files() {
 							e = errors.New("文件大小已变化，请重新下载")
 						}
 						return name, e
-					}, func(name string) { a.info("已下载 · " + name) })
+					}, func(name string) { a.success("已下载 · " + name) })
 				})
 			})
 			return col(item, ui.Separator()).Gap(0)

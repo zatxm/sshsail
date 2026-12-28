@@ -652,18 +652,22 @@ func (a *workspace) applyTheme() {
 		}
 	}
 }
-func (a *workspace) notice(msg string)      { a.setNotice(msg, false) }
-func (a *workspace) noticeError(msg string) { a.setNotice(msg, true) }
+func (a *workspace) notice(msg string)      { a.setNotice(msg, a.cfg.colorTheme().Muted) }
+func (a *workspace) noticeError(msg string) { a.setNotice(msg, a.cfg.colorTheme().Danger) }
 
-func (a *workspace) setNotice(msg string, failed bool) {
+func (a *workspace) noticeSuccess(msg string) {
+	a.setNotice(msg, SuccessColor(a.cfg.colorTheme().Background))
+}
+
+func (a *workspace) setNotice(msg string, color ui.Color) {
 	if msg == "" {
 		a.dismissNotice()
 	}
 	if a.visiblePageTab() != nil && msg != "" {
-		a.showNotice(a.tr(msg), failed)
+		a.showNotice(a.tr(msg), color)
 		return
 	}
-	a.status.TextColor(a.cfg.statusColor(failed)).SetText(a.tr(msg))
+	a.status.TextColor(color).SetText(a.tr(msg))
 }
 func (a *workspace) refreshNav() {
 	a.refreshActions()

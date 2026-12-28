@@ -102,7 +102,7 @@ func (a *workspace) appUpdateSection() (*ui.Element, func()) {
 		case u.release.Newer && u.release.Asset.Name == "":
 			message = a.tr("适用于此设备的安装包暂不可下载，请稍后重试。")
 		}
-		status.TextColor(a.cfg.statusColor(message != "" && !installed)).SetText(message)
+		status.TextColor(a.cfg.resultColor(!installed || u.installErr != nil || u.checkErr != nil)).SetText(message)
 		folder.Hidden(u.savedPath == "" || u.installErr == nil)
 		feedback.Hidden(message == "" || working)
 		check.Tooltip(tip)
@@ -302,7 +302,7 @@ func (a *workspace) restartAfterUpdate() {
 	}
 	a.saveWindowState()
 	if err := a.beginRestart(a.update.installedExe); err != nil {
-		a.showNotice(a.trf("重启应用失败：%s", err.Error()), true)
+		a.showNotice(a.trf("重启应用失败：%s", err.Error()), a.cfg.colorTheme().Danger)
 	}
 }
 
@@ -312,5 +312,5 @@ func (a *workspace) appUpdateFailed(err error) {
 	u.phase, u.installErr = updateIdle, err
 	zap.L().Warn("应用更新失败", logError(err))
 	a.refreshAppUpdate()
-	a.showNotice(a.tr("更新失败，请在通用设置中查看。"), true)
+	a.showNotice(a.tr("更新失败，请在通用设置中查看。"), a.cfg.colorTheme().Danger)
 }

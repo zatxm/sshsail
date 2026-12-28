@@ -17,7 +17,7 @@ func connectionArgs(p Profile, batch bool) (args []string, dir string, err error
 	if err := p.validate(); err != nil {
 		return nil, "", err
 	}
-	dir, config, err := openSSHTrustConfig(batch)
+	dir, config, err := p.openSSHTrustConfig(batch)
 	if err != nil {
 		return nil, "", err
 	}

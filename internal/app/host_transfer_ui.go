@@ -54,7 +54,7 @@ func (a *workspace) editHostExportKeys() {
 					return
 				}
 				a.doc.CloseDialog()
-				a.notice(a.tr("已保存主机导出密钥"))
+				a.noticeSuccess(a.tr("已保存主机导出密钥"))
 			})
 		}()
 	})
@@ -157,7 +157,7 @@ func (a *workspace) exportHostDialog(b HostBundle) {
 						return
 					}
 					a.doc.CloseDialog()
-					a.notice(a.trf("已导出 %d 台主机", len(b.Hosts)))
+					a.noticeSuccess(a.trf("已导出 %d 台主机", len(b.Hosts)))
 				})
 			}()
 		})
@@ -407,7 +407,7 @@ func (a *workspace) importHostDialog(group string) {
 					return
 				}
 				a.doc.CloseDialog()
-				a.notice(a.trf("已导入 %d 台主机，跳过 %d 台重复主机", n, len(batch.Hosts)-n))
+				a.noticeSuccess(a.trf("已导入 %d 台主机，跳过 %d 台重复主机", n, len(batch.Hosts)-n))
 			})
 		}()
 	})

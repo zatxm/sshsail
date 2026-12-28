@@ -131,7 +131,7 @@ func (a *phone) checkUpdate(auto bool) {
 				a.info("")
 			}
 			if !u.Newer {
-				a.info("已是最新版本")
+				a.success("已是最新版本")
 				return
 			}
 			if version == development {

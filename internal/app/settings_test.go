@@ -23,7 +23,13 @@ func TestAppThemeVariants(t *testing.T) {
 			"deep-sea", "indigo", "olive", "burgundy", "graphite":
 			want = ui.Dark
 		}
-		theme := Settings{Theme: preset.id}.colorTheme()
+		cfg := Settings{Theme: preset.id}
+		theme := cfg.colorTheme()
+		green := cfg.resultColor(false)
+		if green.G <= green.R || green.G <= green.B || cfg.resultColor(true) != theme.Danger ||
+			cfg.taskColor(false, false) != theme.Muted || cfg.taskColor(true, false) != green {
+			t.Errorf("incorrect feedback colors in %s", preset.id)
+		}
 		if darkColor(theme.Text) == darkColor(theme.Background) || darkColor(theme.AccentText) == darkColor(theme.Accent) {
 			t.Errorf("text and background have matching brightness in %s", preset.id)
 		}

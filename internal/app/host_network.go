@@ -9,26 +9,28 @@ import (
 )
 
 type sshTunnel struct {
-	Address    string `json:",omitempty"`
-	Port       int    `json:",omitempty"`
-	User       string `json:",omitempty"`
-	Auth       string `json:",omitempty"`
-	Credential string `json:",omitempty"`
-	Secret     string `json:",omitempty"`
-	Identity   string `json:",omitempty"`
-	Key        string `json:",omitempty"`
+	Address      string `json:",omitempty"`
+	Port         int    `json:",omitempty"`
+	User         string `json:",omitempty"`
+	Auth         string `json:",omitempty"`
+	Credential   string `json:",omitempty"`
+	trialKeyPass string
+	KeyPassRef   string `json:",omitempty"`
+	Secret       string `json:",omitempty"`
+	Identity     string `json:",omitempty"`
+	Key          string `json:",omitempty"`
 }
 
 func (t sshTunnel) profile() Profile {
 	return Profile{
 		Name: t.Address, Protocol: "SSH", Address: t.Address, Port: t.Port, User: t.User,
-		Auth: t.Auth, Credential: t.Credential, Secret: t.Secret, Identity: t.Identity, Key: t.Key,
+		Auth: t.Auth, Credential: t.Credential, Secret: t.Secret, KeyPassRef: t.KeyPassRef, trialKeyPass: t.trialKeyPass, Identity: t.Identity, Key: t.Key,
 	}
 }
 
 func tunnelFromProfile(p Profile) sshTunnel {
 	return sshTunnel{Address: p.Address, Port: p.Port, User: p.User, Auth: p.Auth,
-		Credential: p.Credential, Secret: p.Secret, Identity: p.Identity, Key: p.Key}
+		Credential: p.Credential, Secret: p.Secret, KeyPassRef: p.KeyPassRef, trialKeyPass: p.trialKeyPass, Identity: p.Identity, Key: p.Key}
 }
 
 func (p Profile) hasSSHRoute() bool {

@@ -34,6 +34,11 @@ func (s Settings) currentHostLogin(p Profile) Profile {
 		}
 		if p.User == saved.User || p.Credential != "" && (p.User == "" || p.Credential == saved.Credential) {
 			p.Credential, p.Secret, p.OTPRef = saved.Credential, saved.Secret, saved.OTPRef
+			if p.Key == saved.Key {
+				p.KeyPassRef = saved.KeyPassRef
+			} else {
+				p.KeyPassRef = ""
+			}
 			p.User = saved.User
 		} else if p.Credential != "" {
 			// A stale tab must not reuse a revoked login or another account's OTP.
@@ -46,7 +51,7 @@ func (s Settings) currentHostLogin(p Profile) Profile {
 }
 
 func loadCredentialProfile(p Profile, refresh bool) (Profile, error) {
-	if p.Credential == "" && (!refresh || p.Secret == "" && p.OTPRef == "") {
+	if p.Credential == "" && (!refresh || p.Secret == "" && p.OTPRef == "" && p.KeyPassRef == "") {
 		return p, nil
 	}
 	s, e := loadSettings()
@@ -72,7 +77,7 @@ func (a *workspace) sharedCredentials() *ui.Element {
 	canForget := false
 	for _, p := range a.cfg.Hosts {
 		canForget = canForget || p.Credential != "" || p.Secret != "" || p.OTPRef != "" ||
-			p.Tunnel.Credential != "" || p.Tunnel.Secret != ""
+			p.Tunnel.Credential != "" || p.Tunnel.Secret != "" || p.KeyPassRef != "" || p.Tunnel.KeyPassRef != ""
 		name, linked := names[p.Credential]
 		if !linked || p.Credential == "" {
 			continue

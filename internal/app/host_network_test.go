@@ -152,6 +152,12 @@ func TestCustomSSHChannelStaysInHostDraft(t *testing.T) {
 	if h.node("SSH私钥").ID == 0 {
 		t.Fatal("tunnel cannot use a private key")
 	}
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("SSH私钥").ID, Action: "select", Text: "1"})
+	frame()
+	checkKeyFileFields(t, h)
+	path := filepath.Join(t.TempDir(), "tunnel")
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("私钥文件").ID, Action: "setValue", Text: path})
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("私钥口令").ID, Action: "setValue", Text: "channel secret"})
 	address := h.node("主机地址")
 	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: address.ID, Action: "setValue", Text: "bastion.example"})
 	frame()
@@ -166,6 +172,10 @@ func TestCustomSSHChannelStaysInHostDraft(t *testing.T) {
 	press("自定义SSH通道 · bastion.example")
 	if h.node("主机地址").Value != "bastion.example" || h.node("认证方式").Value != "私钥" {
 		t.Fatal("the tunnel draft did not prefill on reopen")
+	}
+	press("显示私钥口令")
+	if h.node("私钥文件").Value != path || h.node("私钥口令").Value != "channel secret" {
+		t.Fatal("tunnel draft lost the file or its passphrase")
 	}
 }
 
@@ -236,5 +246,42 @@ esac
 	args, _, err := ptyCommand(t.Context(), &p)
 	if err != nil || !slices.Equal(args, []string{program, "-s", p.Address, "shell", "-tt"}) {
 		t.Fatalf("ADB terminal args %v: %v", args, err)
+	}
+}
+
+func TestHostKeyFileFields(t *testing.T) {
+	hostTransferHome(t)
+	a := &workspace{doc: ui.View(ui.Box())}
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1280, Height: 1100, Scale: 1.25}}
+	view := a.doc.Mount(h)
+	defer view.Close()
+	act := func(label, action, value string) {
+		t.Helper()
+		node := h.node(label)
+		if node.ID == 0 {
+			t.Fatal("missing control", label)
+		}
+		view.Event(fego.Event{Kind: fego.AccessAction, AccessID: node.ID, Action: action, Text: value})
+		view.Event(fego.Event{Kind: fego.Paint})
+	}
+	for _, proto := range []string{"SSH", "SFTP", "Mosh"} {
+		a.hostForm(-1, Profile{Protocol: proto, Auth: "key", Port: 22})
+		view.Event(fego.Event{Kind: fego.Paint})
+		if h.node("私钥口令").ID != 0 {
+			t.Fatal("automatic key selection must not show a file passphrase")
+		}
+		act("SSH私钥", "select", "1")
+		checkKeyFileFields(t, h)
+		act("私钥文件", "setValue", filepath.Join(runningDataDir, "key"))
+		act("私钥口令", "setValue", "first")
+		act("显示私钥口令", "press", "")
+		if h.node("私钥口令").Value != "first" {
+			t.Fatal("eye did not reveal the entered phrase")
+		}
+		act("私钥文件", "setValue", filepath.Join(runningDataDir, "other"))
+		if h.node("私钥口令").Value != "" || h.node("显示私钥口令").ID == 0 {
+			t.Fatal("file change must clear and mask the old passphrase")
+		}
+		act("取消", "press", "")
 	}
 }

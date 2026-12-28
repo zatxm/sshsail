@@ -303,12 +303,7 @@ func (a *workspace) newScriptPanel(name string, target scriptRunTarget) *scriptR
 		if follow {
 			output.ScrollToEnd()
 		}
-		status.SetText(run.result)
-		color := a.cfg.colorTheme().Muted
-		if run.failed {
-			color = a.cfg.colorTheme().Danger
-		}
-		status.TextColor(color)
+		status.SetText(run.result).TextColor(a.cfg.taskColor(run.summary.State == "succeeded", run.failed))
 		progress.Hidden(!run.uploading || panel.refreshSetup != nil)
 		stopLabel := a.tr("停止脚本")
 		if run.uploading {

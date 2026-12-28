@@ -31,12 +31,15 @@ type Profile struct {
 	Effects    ds.Effects `json:",omitzero"`
 
 	trialPassword       string
+	trialKeyPass        string
+	KeyPassRef          string `json:",omitempty"`
 	Secret              string `json:",omitempty"`
 	OTPRef              string `json:",omitempty"`
 	Encoding            string `json:",omitempty"`
 	UseProxy            bool   `json:",omitempty"`
 	syncProxyURL        string
 	preferDirect        bool
+	manualSync          bool
 	AlgorithmMode       string    `json:",omitempty"`
 	Algorithms          string    `json:",omitempty"`
 	LoginCommand        string    `json:",omitempty"`

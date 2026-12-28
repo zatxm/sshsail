@@ -351,6 +351,11 @@ func (a *workspace) visitConnected(t *tab) {
 func savedLoginRefs(s Settings) map[string]bool {
 	refs := map[string]bool{}
 	for _, p := range s.Hosts {
+		for _, id := range []string{p.KeyPassRef, p.Tunnel.KeyPassRef} {
+			if safeID(id) {
+				refs["keypass-"+id] = true
+			}
+		}
 		if safeID(p.Secret) {
 			refs["password-"+p.Secret] = true
 		}
@@ -392,6 +397,12 @@ func forgetHostLogins(cfg Settings, remove func(string) error) (Settings, error)
 			}
 			p.Credential = ""
 		}
+		if forgotten["keypass-"+p.KeyPassRef] {
+			p.KeyPassRef = ""
+		}
+		if forgotten["keypass-"+p.Tunnel.KeyPassRef] {
+			p.Tunnel.KeyPassRef = ""
+		}
 		if forgotten["password-"+p.Secret] {
 			p.Secret = ""
 		}
@@ -412,7 +423,7 @@ func forgetHostLogins(cfg Settings, remove func(string) error) (Settings, error)
 }
 
 func (a *workspace) forgetLogins() {
-	message := a.tr("将清除保存的密码和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。")
+	message := a.tr("将清除保存的密码、私钥文件口令和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。")
 	a.showDialog(a.deleteDialog(a.tr("所有主机保存的登录凭证"), ui.Text(message), a.deleteButton(func() {
 		var cfg Settings
 		var keyErr error

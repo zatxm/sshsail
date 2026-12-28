@@ -235,7 +235,7 @@ func (b *browser) pickUpload(folder bool, valid func() bool, watch *chatTransfer
 		b.queued(ok)
 		watch.started(id, ok, sftpclient.ExistingFail)
 		if ok {
-			b.message(b.app.tr("已加入传输队列"))
+			b.messageSuccess(b.app.tr("已加入传输队列"))
 		}
 	}, watch.reject, opts...)
 }
@@ -272,7 +272,7 @@ func (b *browser) pickDownload(sel []sftpclient.Entry, valid func() bool, watch 
 				return
 			}
 		}
-		b.message(b.app.tr("已加入传输队列"))
+		b.messageSuccess(b.app.tr("已加入传输队列"))
 	}, watch.reject, zenity.Directory())
 }
 
@@ -291,7 +291,7 @@ func (b *browser) menuItems() []ui.MenuItem {
 	items = append(items,
 		item("复制选中文件", n > 0 && !b.scp, func() {
 			a.fileCopy = &fileCopySelection{profile: b.profile, dir: b.dir, paths: selectedPaths}
-			b.message(a.tr("已复制文件，可前往目标目录粘贴"))
+			b.messageSuccess(a.tr("已复制文件，可前往目标目录粘贴"))
 		}),
 		item("粘贴文件", a.fileCopy != nil && !b.scp && b.dir != "", b.pasteFiles),
 		item("移动到目录", n > 0, func() {
@@ -495,6 +495,8 @@ func (b *browser) transfers() {
 			label := ui.Text(path.Base(filepath.ToSlash(t.Source)) + " · " + state).Grow(1).Clip().Tooltip(t.Source + " → " + t.Destination + " " + t.Error)
 			if t.State == sftpclient.TransferFailed || t.State == sftpclient.TransferInterrupted {
 				label.TextColor(a.cfg.colorTheme().Danger)
+			} else if t.State == sftpclient.TransferCompleted {
+				label.TextColor(a.cfg.resultColor(false))
 			}
 			button := func(id, title string, action func()) *ui.Element {
 				return iconButton(id, a.tr(title), func() {
@@ -605,7 +607,7 @@ func (b *browser) pasteFiles() {
 	_, ok := b.worker.QueueRemoteCopy(request)
 	b.queued(ok)
 	if ok {
-		b.message(b.app.tr("已加入传输队列"))
+		b.messageSuccess(b.app.tr("已加入传输队列"))
 	}
 }
 func (b *browser) changeOwner(paths []string) {

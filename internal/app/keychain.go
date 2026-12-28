@@ -49,7 +49,7 @@ func (a *workspace) keyListRow(name, source string, details keyDetails, certific
 func (a *workspace) copyPublicItem(public string) ui.MenuItem {
 	return ui.MenuItem{Label: a.tr("复制公钥"), Disabled: public == "", Action: func() {
 		a.w.SetClipboard(public)
-		a.notice(a.tr("已复制公钥"))
+		a.noticeSuccess(a.tr("已复制公钥"))
 	}}
 }
 
@@ -66,7 +66,7 @@ func (a *workspace) copyPrivateItem(b *ui.Element, load func() ([]byte, error)) 
 					return
 				}
 				a.w.SetClipboard(string(data))
-				a.notice(a.tr("已复制私钥"))
+				a.noticeSuccess(a.tr("已复制私钥"))
 			})
 		}()
 	}}
@@ -113,7 +113,7 @@ func (a *workspace) buildKeyRow(k Identity) *ui.Element {
 					}
 					a.reloadControlKeys()
 					if k.Certificate != "" {
-						a.notice(a.tr("已关联证书"))
+						a.noticeSuccess(a.tr("已关联证书"))
 					}
 				})
 			}()
@@ -215,6 +215,34 @@ func (a *workspace) confirmDeleteKey(k Identity) {
 	a.showDialog(panel, nil)
 }
 
+func (a *workspace) privateKeyField(file *ui.Element, picked func(string)) *ui.Element {
+	browse := iconButton("folder-open", a.tr("浏览…"), func() {
+		dir, _ := os.UserHomeDir()
+		if path := file.Text(); filepath.IsAbs(path) {
+			dir = filepath.Dir(path)
+		}
+		a.chooseFile(a.tr("选择私钥文件"), a.tr("选择"), dir, func(path string) {
+			file.SetText(path)
+			picked(path)
+		})
+	})
+	return ui.InputGroup(file.Grow(1), nil, browse).FillWidth()
+}
+
+func (a *workspace) filePassphrase(showError func(string)) (*secretEditor, func(path, ref string)) {
+	pass := a.secretEditor(ui.TextInput("").FloatingLabel(a.tr("私钥口令")).Grow(1), "显示私钥口令", "隐藏私钥口令")
+	pass.bindKeyring(a, showError)
+	var lastPath string
+	return pass, func(path, ref string) {
+		if lastPath != path {
+			pass.setVisible(false)
+			pass.SetText("")
+			lastPath = path
+		}
+		pass.savedRef(ref, a.tr("未加密的私钥可留空"))
+	}
+}
+
 func (a *workspace) keyForm(done func(Identity)) {
 	name := ui.TextInput("").FloatingLabel(a.tr("密钥名称"))
 	mode := ui.Select([]string{a.tr("从文件导入"), a.tr("粘贴私钥"), a.tr("生成Ed25519密钥")}, 0)
@@ -223,15 +251,11 @@ func (a *workspace) keyForm(done func(Identity)) {
 	pass := a.secretEditor(ui.TextInput("").FloatingLabel(a.tr("原私钥口令")), "显示私钥口令", "隐藏私钥口令")
 	msg := ui.Text("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
 	showStatus := func(text string) { msg.SetText(a.tr(text)).Hidden(text == "") }
-	fileField := ui.Row(file.Grow(1), ui.Button(a.tr("浏览…"), func() {
-		home, _ := os.UserHomeDir()
-		a.chooseFile(a.tr("选择私钥文件"), a.tr("选择"), home, func(path string) {
-			file.SetText(path)
-			if name.Text() == "" {
-				name.SetText(filepath.Base(path))
-			}
-		})
-	}).Height(42)).AlignItems(ui.End).Gap(12)
+	fileField := a.privateKeyField(file, func(path string) {
+		if name.Text() == "" {
+			name.SetText(filepath.Base(path))
+		}
+	})
 	passField := ui.Column(pass.row, ui.Text(a.tr("未加密的私钥可留空")).FontSize(12).Muted()).Gap(6)
 	var panel *ui.Element
 	update := func(i int) {
@@ -300,7 +324,7 @@ func (a *workspace) keyForm(done func(Identity)) {
 					done(k)
 				}
 				if method == 2 {
-					a.notice(a.tr("已生成Ed25519密钥并复制公钥"))
+					a.noticeSuccess(a.tr("已生成Ed25519密钥并复制公钥"))
 				}
 			})
 		}()

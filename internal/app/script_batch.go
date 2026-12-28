@@ -76,10 +76,7 @@ func (a *workspace) startScriptBatch(name, script, command, folder, destination 
 		return h.profile.Name + " · " + a.tr(string(h.state))
 	}}, func(i int) *ui.Element {
 		h := b.hosts[i]
-		color := a.cfg.colorTheme().Muted
-		if h.state == scriptBatchFailed {
-			color = a.cfg.colorTheme().Danger
-		}
+		color := a.cfg.taskColor(h.state == scriptBatchSucceeded, h.state == scriptBatchFailed)
 		return ui.Row(ui.Text(h.profile.Name).Clip().Grow(1), ui.Text(a.tr(string(h.state))).TextColor(color).FontSize(12)).
 			Gap(6).Padding(0, 6).Height(30).AlignItems(ui.Center).FillWidth()
 	})
@@ -97,7 +94,7 @@ func (a *workspace) startScriptBatch(name, script, command, folder, destination 
 }
 
 func (a *workspace) refreshScriptBatch(b *scriptBatch) {
-	b.summary.SetText(a.trf("%d/%d · 完成%d · 失败%d · 取消%d", b.succeeded+b.failed+b.canceled, len(b.hosts),
+	b.summary.TextColor(a.cfg.taskColor(b.succeeded == len(b.hosts), b.failed > 0)).SetText(a.trf("%d/%d · 完成%d · 失败%d · 取消%d", b.succeeded+b.failed+b.canceled, len(b.hosts),
 		b.succeeded, b.failed, b.canceled))
 	b.stop.Disabled(!b.running || b.ctx.Err() != nil)
 	b.list.Refresh()
@@ -131,10 +128,7 @@ func (a *workspace) showBatchHost(b *scriptBatch) {
 	if h.result != "" {
 		status = h.result
 	}
-	result := ui.WrappedText(status).Muted().FillWidth()
-	if h.state == scriptBatchFailed {
-		result.TextColor(a.cfg.colorTheme().Danger)
-	}
+	result := ui.WrappedText(status).TextColor(a.cfg.taskColor(h.state == scriptBatchSucceeded, h.state == scriptBatchFailed)).FillWidth()
 	detail := ui.Column(host, result).Gap(6).Fill()
 	if h.evicted {
 		detail.Append(ui.WrappedText(a.tr("早期输出已释放")).Muted().FillWidth())

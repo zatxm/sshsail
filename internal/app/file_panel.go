@@ -324,7 +324,7 @@ func (b *browser) result(r sftpclient.Result) {
 			b.editText(r)
 		}
 	case sftpclient.OperationDownload:
-		b.message(b.app.tr("下载完成") + " · " + filepath.Base(r.LocalPath))
+		b.messageSuccess(b.app.tr("下载完成") + " · " + filepath.Base(r.LocalPath))
 	default:
 		if !b.loading {
 			b.read(b.dir)
@@ -336,6 +336,9 @@ func (b *browser) visible() bool {
 	return b.ctx.Err() == nil && b.app.hostPanelOpen && b.app.filesExpanded && b.app.fileView == b
 }
 func (b *browser) message(s string) { b.note.Muted().SetText(s).Tooltip(s).Hidden(s == "") }
+func (b *browser) messageSuccess(s string) {
+	b.note.TextColor(SuccessColor(b.app.cfg.colorTheme().Background)).SetText(s).Tooltip(s).Hidden(s == "")
+}
 func (b *browser) messageError(s string) {
 	b.note.TextColor(b.app.cfg.colorTheme().Danger).SetText(s).Tooltip(s).Hidden(s == "")
 }

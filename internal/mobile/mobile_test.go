@@ -26,6 +26,17 @@ func sampleHost() host {
 	return host{Name: "Demo", Group: "Lab", Account: backup.Account{Address: "server.test", Protocol: "SSH", User: "demo", Port: 22}}
 }
 
+func TestPhoneSyncTrustPath(t *testing.T) {
+	a := &phone{store: vault{dir: t.TempDir()}}
+	path := a.syncTrustPath(config{})
+	if path == a.trustPath() || path != app.SyncTrustPath(a.store.dir) {
+		t.Fatalf("manual sync trust path: %s", path)
+	}
+	if a.syncTrustPath(config{HostName: "Demo"}) != a.trustPath() {
+		t.Fatal("a selected host must use its existing trust file")
+	}
+}
+
 func TestMobileKeepAlive(t *testing.T) {
 	for seconds, want := range map[int]int{0: 30, 12: 12} {
 		h := sampleHost()

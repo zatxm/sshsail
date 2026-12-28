@@ -419,7 +419,7 @@ func (n *notesView) export(all bool) {
 		if err := writeAtomic(p, bytes.NewReader(data)); err != nil {
 			n.messageError(err.Error())
 		} else {
-			n.message(n.a.tr("已导出笔记"))
+			n.setMessage(n.a.tr("已导出笔记"), SuccessColor(n.a.cfg.colorTheme().Background))
 		}
 	})
 }

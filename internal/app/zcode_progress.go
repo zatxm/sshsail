@@ -102,7 +102,7 @@ func (a *workspace) zCodeProgress(list *ui.Element) func(zCodeEvent) {
 		case "stopped":
 			label = "已停止"
 		}
-		c.state.SetText(a.tr(label)).TextColor(a.cfg.statusColor(j.State == "failed"))
+		c.state.SetText(a.tr(label)).TextColor(a.cfg.taskColor(j.State == "done", j.State == "failed"))
 		title := j.Title
 		if title == "" {
 			title = a.trf("第%d次分派", j.Round)

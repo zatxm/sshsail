@@ -2956,9 +2956,9 @@
     "%d hosts in this folder will be moved to “%s”.",
     "此目錄中的%d台主機會移到「%s」。"
   ],
-  "将清除保存的密码和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。": [
-    "Saved passwords and OTPs will be cleared, and shared credentials will be unlinked from hosts. Shared credentials will be kept. Enter the password again at the next password login.",
-    "將清除儲存的密碼與動態驗證碼，並解除主機與共用憑證的關聯。共用憑證會保留。下次使用密碼登入時，需要重新輸入密碼。"
+  "将清除保存的密码、私钥文件口令和动态验证码，并解除主机与共享凭证的关联。共享凭证会保留。下次使用密码登录时，需要重新输入密码。": [
+    "Saved passwords, key file passphrases and OTPs will be cleared, and shared credentials will be unlinked from hosts. Shared credentials will be kept. Enter the password again at the next password login.",
+    "將清除儲存的密碼、私鑰檔案口令與動態驗證碼，並解除主機與共用憑證的關聯。共用憑證會保留。下次使用密碼登入時，需要重新輸入密碼。"
   ],
   "将清除本机保存的主机密码、动态验证码和共享登录凭据。下次连接需要重新认证。": [
     "Remove saved host passwords, OTP seeds and shared credentials from this device? Future connections will require authentication.",
@@ -4484,6 +4484,8 @@
     "Remove sync service",
     "移除同步服務"
   ],
+  "移除已保存的私钥口令": ["Remove saved key passphrase", "移除已儲存的私鑰口令"],
+  "主机「%s」的私钥口令": ["the private key passphrase for host “%s”", "主機「%s」的私鑰口令"],
   "移除已保存密码": [
     "Remove saved password",
     "移除已儲存密碼"

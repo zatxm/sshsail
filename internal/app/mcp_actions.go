@@ -383,7 +383,7 @@ func (a *workspace) saveAssistantDraft(t *tab, content string) {
 							if r.Err != nil {
 								a.noticeError(r.Err.Error())
 							} else {
-								a.notice(a.tr("已保存") + " · " + dest)
+								a.noticeSuccess(a.tr("已保存") + " · " + dest)
 							}
 						}
 					})
@@ -429,7 +429,7 @@ func (a *workspace) showJob(j *terminalJob) {
 		if changed {
 			output.SetText(text)
 		}
-		status.TextColor(a.cfg.statusColor(state == "failed" || state == "disconnected")).SetText(strings.TrimSpace(a.tr(jobStateText[state]) + "  " + detail))
+		status.TextColor(a.cfg.taskColor(state == "completed", state == "failed" || state == "disconnected")).SetText(strings.TrimSpace(a.tr(jobStateText[state]) + "  " + detail))
 		stop.Disabled(state != "running")
 		if state == "running" || state == "stopping" {
 			timer = time.AfterFunc(350*time.Millisecond, func() { a.post(refresh) })

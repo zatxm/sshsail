@@ -20,7 +20,10 @@ func TestForgetHostLoginsKeepsSharedSecrets(t *testing.T) {
 	key, password, otp := rand.Text(), rand.Text(), rand.Text()
 	shared := sharedCredential{ID: rand.Text(), Name: "Team", User: "operator", Secret: key}
 	p := Profile{Name: "old", Protocol: "SSH", Address: "localhost", Credential: shared.ID, Secret: key, OTPRef: otp}
-	cfg := Settings{Credentials: []sharedCredential{shared}, Hosts: []Profile{p, {Name: "other", Secret: password}}}
+	filePass, tunnelPass := rand.Text(), rand.Text()
+	cfg := Settings{Credentials: []sharedCredential{shared}, Hosts: []Profile{
+		p, {Name: "other", Secret: password}, {Name: "file", KeyPassRef: filePass, Tunnel: sshTunnel{KeyPassRef: tunnelPass}},
+	}}
 	var removed []string
 	save, err := forgetHostLogins(cfg, func(k string) error {
 		removed = append(removed, k)
@@ -29,11 +32,14 @@ func TestForgetHostLoginsKeepsSharedSecrets(t *testing.T) {
 		}
 		return nil
 	})
-	if err == nil || len(removed) != 2 || slices.Contains(removed, "password-"+key) || !slices.Equal(save.Credentials, cfg.Credentials) {
+	if err == nil || len(removed) != 4 || slices.Contains(removed, "password-"+key) || !slices.Equal(save.Credentials, cfg.Credentials) {
 		t.Fatal("wrong keyring scope", removed, err)
 	}
 	if save.Hosts[0].Credential != "" || save.Hosts[0].Secret != "" || save.Hosts[0].OTPRef != otp || save.Hosts[0].User != shared.User || save.Hosts[1].Secret != "" || cfg.Hosts[0] != p {
 		t.Fatal("incorrect host references after a partial failure")
+	}
+	if save.Hosts[2].KeyPassRef != "" || save.Hosts[2].Tunnel.KeyPassRef != "" || !slices.Contains(removed, "keypass-"+filePass) || !slices.Contains(removed, "keypass-"+tunnelPass) {
+		t.Fatal("saved file passphrases were retained")
 	}
 	save, err = forgetHostLogins(save, func(k string) error {
 		if k != "otp-"+otp {

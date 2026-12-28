@@ -178,6 +178,8 @@ func (s Settings) encodeHosts(b HostBundle, k *hostExportKeys, ask func(string) 
 		if sshAuthProtocol(p.Protocol) {
 			p.Auth = p.authMethod()
 		}
+		keyPassRef := p.KeyPassRef
+		p.KeyPassRef = ""
 		if k == nil {
 			p.Credential, p.Secret, p.OTPRef, p.Key, p.Identity, p.LoginCommand, p.Tags = "", "", "", "", "", "", ""
 			if p.Auth == "key" {
@@ -208,10 +210,13 @@ func (s Settings) encodeHosts(b HostBundle, k *hostExportKeys, ask func(string) 
 				}
 				var phrase string
 				if info.Encrypted {
-					if ask == nil {
+					if keyPassRef != "" {
+						phrase, e = readLoginSecret("keypass-", keyPassRef)
+					} else if ask != nil {
+						phrase, e = ask(filepath.Base(p.Key))
+					} else {
 						return errors.New("需要私钥口令")
 					}
-					phrase, e = ask(filepath.Base(p.Key))
 					if e != nil {
 						return e
 					}

@@ -398,7 +398,7 @@ func stageExtra(j *restoreJournal, r, old portableRecords, opts ...backupScope) 
 						return e
 					}
 					p.Identity = x.Identity
-					p.Key = ""
+					p.Key, p.KeyPassRef = "", ""
 				}
 			} else if old[key] != nil {
 				p.Identity = ""

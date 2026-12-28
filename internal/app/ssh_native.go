@@ -145,7 +145,7 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 	if inspect && !strings.EqualFold(inspectAddress, net.JoinHostPort(ep.Host, strconv.Itoa(int(ep.Port)))) {
 		return nil, ep, errors.New(connectionText(ctx, "实际连接地址与所选主机不一致"))
 	}
-	dir, err := dataDirectory()
+	trust, err := p.sshTrustFile()
 	if err != nil {
 		return nil, ep, err
 	}
@@ -154,7 +154,7 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 		return nil, ep, err
 	}
 	notify := make(chan struct{}, 1)
-	cfg := sshconn.Config{Host: ep.Host, Port: ep.Port, User: ep.User, KnownHostsPath: sshTrustPath(dir),
+	cfg := sshconn.Config{Host: ep.Host, Port: ep.Port, User: ep.User, KnownHostsPath: trust,
 		InspectHostKey: inspect,
 		DialTimeout:    12 * time.Second, PrimaryShell: interactive, NoProbes: true, InteractiveOnly: p.InteractiveOnly, Proxy: proxy, Authentication: map[sshconn.Endpoint]sshconn.Authentication{}, Algorithms: map[string]sshconn.Algorithms{},
 		Notify: func() {
@@ -257,9 +257,21 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 					answer = string(s.Passphrase)
 					clear(s.Private)
 					clear(s.Passphrase)
+				} else if profile := profiles[st.Endpoint]; st.Attempt == 1 && profile.Key != "" && st.IdentityPath == profile.Key {
+					answer = profile.trialKeyPass
+					if answer == "" {
+						var e error
+						answer, e = readLoginSecret("keypass-", profile.KeyPassRef)
+						if e != nil && !errors.Is(e, keyring.ErrNotFound) {
+							return nil, ep, e
+						}
+					}
 				}
 				if answer == "" || st.Attempt > 1 {
 					if test {
+						if st.Attempt > 1 {
+							return nil, ep, errors.New("无法解锁私钥")
+						}
 						return nil, ep, errors.New("需要私钥口令")
 					}
 					var e error
