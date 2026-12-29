@@ -120,7 +120,7 @@ func (a *workspace) backupPage() {
 	ready := configured && !a.backupBusy
 	local := settingsRow("save", a.tr("加密备份文件"),
 		action("export", "导出加密备份", !a.backupBusy, func() { a.backupPassword("export", syncPrefs{}) }).Busy(a.backupBusy && a.backupMode == "export"),
-		action("restore-backup", "恢复备份", !a.backupBusy, func() { a.backupPassword("restore", syncPrefs{}) }).Busy(a.backupBusy && a.backupMode == "restore"))
+		action("history", "恢复备份", !a.backupBusy, func() { a.backupPassword("restore", syncPrefs{}) }).Busy(a.backupBusy && a.backupMode == "restore"))
 	var rows []*ui.Element
 	for _, service := range a.cfg.SyncServices {
 		rows = append(rows, a.syncServiceRow(service.withProxy(a.cfg.ProxyURL)))

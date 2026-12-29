@@ -10,6 +10,9 @@ import (
 )
 
 func TestAppThemeVariants(t *testing.T) {
+	if len(appThemes) != 12 {
+		t.Fatalf("want six light/dark pairs, got %d themes", len(appThemes))
+	}
 	if themeIndex("") != themeIndex("light") || themeIndex("unknown") != themeIndex("light") {
 		t.Fatal("missing and unknown themes must use classic white")
 	}
@@ -18,9 +21,7 @@ func TestAppThemeVariants(t *testing.T) {
 			t.Errorf("invalid theme choice %q", preset.id)
 		}
 		want := ui.Light
-		switch preset.id {
-		case "dark", "midnight", "twilight", "pine", "black-gold",
-			"deep-sea", "indigo", "olive", "burgundy", "graphite":
+		if i%2 == 1 {
 			want = ui.Dark
 		}
 		cfg := Settings{Theme: preset.id}

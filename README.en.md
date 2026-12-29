@@ -183,6 +183,6 @@ An existing Google Drive profile can still access its hidden backup. To keep tha
 
 ## Change the theme
 
-Choose from 20 themes in **Settings → General → Theme**. Here’s the same sample workspace shown at the top of this page, now in **Dream Blue**.
+Choose from six light and six dark themes in **Settings → General → Theme**. Here’s the same sample workspace shown at the top of this page, now in **Dream Blue**.
 
 ![The same host folders, SSH terminal, and monitoring panel in Dream Blue](docs/screenshots/terminal-dream-blue.png)

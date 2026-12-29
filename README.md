@@ -183,6 +183,6 @@ Google Drive 使用 `https://www.googleapis.com/auth/drive.file`。在 Google Cl
 
 ## 切换主题
 
-在 **设置 → 通用 → 主题** 中可以选择 20 套主题。下图将开头的示例会话从 **经典白** 切换到了 **梦幻蓝**。
+在 **设置 → 通用 → 主题** 中可以选择 6 套浅色主题和 6 套深色主题。下图将开头的示例会话从 **经典白** 切换到了 **梦幻蓝**。
 
 ![梦幻蓝主题下的主机目录、SSH 终端和监控面板](docs/screenshots/terminal-dream-blue.png)

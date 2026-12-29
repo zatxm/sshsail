@@ -392,7 +392,11 @@ func (p *monitorPanel) overviewPage() (*ui.Element, func()) {
 	disk, refreshDisk := p.transferTile("主磁盘", monitorDisk, 28)
 	net, refreshNetwork := p.transferTile("网络", monitorNetwork, 28)
 	top := ui.Row(disk.Grow(1), net.Grow(1)).Gap(8).FillWidth()
-	host := ui.Text(p.owner.tab.displayTitle()).Bold().FontSize(13).FillWidth().Clip()
+	name := a.tr("本机")
+	if p.owner.tab.profile != nil {
+		name = p.owner.tab.displayTitle()
+	}
+	host := ui.Text(name).Bold().FontSize(13).FillWidth().Clip()
 	memory, available := monitorLine(a.tr("可用内存"))
 	load, averages := monitorLine(a.tr("负载（1 / 5 / 15分钟）"))
 	up, uptime := monitorLine(a.tr("运行时长"))

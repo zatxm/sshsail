@@ -161,7 +161,7 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(3, 11, 3, 17, 17, 17, 17, 11)
 			line(10, 2.5, 10, 12)
 			path(6.5, 8.5, 10, 12, 13.5, 8.5)
-		case "restore-backup", "history":
+		case "history":
 			path(2.5, 3.5, 2.5, 8.5, 7.3, 8.5)
 			arc(10.2, 10.1, 7.5, 195, 495)
 			path(10.2, 6.2, 10.2, 10.1, 13.3, 12)
@@ -267,10 +267,7 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 		case "record":
 			circle(10, 10, 7.2, ink)
 			circle(10, 10, 5.7, theme.Sidebar)
-			if name == "record" {
-				ink = tone(theme.Danger)
-			}
-			circle(10, 10, 3.4, ink)
+			circle(10, 10, 3.4, tone(theme.Danger))
 		case "recording-dot":
 			circle(10, 10, 4.5, tone(theme.Danger))
 		case "stop-recording":
@@ -555,7 +552,7 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(7, 9, 7, 6)
 			arcTo(10, 6, 3, 180, 360)
 			line(10, 12, 10, 14.5)
-		case "lock", "copy-private":
+		case "lock":
 			path(4, 9, 16, 9, 16, 17, 4, 17, 4, 9)
 			path(7, 9, 7, 6.5)
 			arcTo(10, 6.5, 3, 180, 360)

@@ -92,6 +92,9 @@ func TestMonitorPanelTabsAndRelease(t *testing.T) {
 			DiskCapacity: 512110190592, Kernel: "7.0-fixture", Name: "Fixture Linux"},
 	})
 	checkPauseLayout()
+	if host.node("本机").Bounds.Empty() {
+		t.Fatal("local monitor should identify the machine independently of the terminal title")
+	}
 	if got := host.node("刷新间隔").Value; got != "2秒" {
 		t.Fatalf("default monitor interval is %q, want 2秒", got)
 	}

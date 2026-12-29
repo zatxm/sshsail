@@ -19,7 +19,7 @@ type backupScope struct {
 var backupSections = []struct{ id, title, icon string }{
 	{"hosts", "主机", "hosts"}, {"commands", "指令集", "command-set"}, {"notes", "笔记", "notes"},
 	{"preferences", "设置", "settings"}, {"ai", "AI", "ai"}, {"zcode", "ZCode", "terminal"}, {"mcp", "MCP", "mcp"}, {"bookmarks", "SFTP书签", "star"},
-	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "copy-private"}, {"export-keys", "主机导出密钥", "keychain"},
+	{"trust", "SSH主机信任记录", "certificate"}, {"credentials", "登录凭据", "lock"}, {"keys", "SSH私钥", "lock"}, {"export-keys", "主机导出密钥", "keychain"},
 }
 
 func (s backupScope) enabled(id string) bool {
