@@ -9,9 +9,6 @@ on:
       arch:
         required: true
         type: string
-      runner:
-        required: true
-        type: string
       version:
         required: true
         type: string
@@ -28,12 +25,13 @@ env:
   SSHSAIL_VERSION: ${{ inputs.version }}
   ARCH: ${{ inputs.arch }}
   TARGET_OS: ${{ inputs.os }}
+  RELEASE_TAG: ${{ inputs.tag }}
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
     env:
       SSHSAIL_DIST_DIR: ${{ github.workspace }}/build/desktop
     steps:
@@ -50,78 +48,41 @@ jobs:
           sudo apt-get install -y nsis
       - name: Build desktop payload
         run: bash scripts/build-desktop.sh --release "$TARGET_OS" "$ARCH" "$SSHSAIL_VERSION"
+      - name: Publish Windows setup and portable archive
+        if: inputs.os == 'windows' && inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$RELEASE_TAG" "$SSHSAIL_DIST_DIR/SshSail-$SSHSAIL_VERSION-windows-$ARCH"-{setup.exe,portable.zip} --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ inputs.os }}-${{ inputs.arch }}
           path: build/desktop/
           if-no-files-found: error
 
-  test:
+  macos:
+    if: inputs.os == 'darwin'
     needs: build
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.arch == 'amd64' && 'macos-15-intel' || 'macos-26' }}
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(inputs.os == 'windows' && '["setup", "portable"]' || '["pkg"]') }}
-    env:
-      PACKAGE_KIND: ${{ matrix.package }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: desktop-${{ inputs.os }}-${{ inputs.arch }}
+          name: desktop-darwin-${{ inputs.arch }}
           path: build/desktop/
-      - uses: actions/setup-go@v6
-        if: matrix.package != 'setup'
-        with:
-          go-version-file: go.mod
-      - name: Check notebook caret and emoji colors on the target OS
-        if: matrix.package != 'setup'
-        run: go test -mod=readonly ./internal/app -run '^TestNotebookCaretWithoutScreenReader$' -count=1 -v
-      - name: Test Windows setup
-        if: matrix.package == 'setup'
-        shell: pwsh
-        run: |
-          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-setup.exe"
-          $setup = (Resolve-Path "build/desktop/$name").Path
-          ./scripts/test-windows-installer.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $setup
-          New-Item build/installers -ItemType Directory -Force | Out-Null
-          Copy-Item $setup build/installers/
-      - name: Test Windows portable archive
-        if: matrix.package == 'portable'
-        shell: pwsh
-        run: |
-          go test -mod=readonly ./internal/app -run '^TestPortableCredentialsRemainEncryptedAfterMove$' -count=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-portable.zip"
-          $package = (Resolve-Path "build/desktop/$name").Path
-          ./scripts/test-windows-portable.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $package
-          New-Item build/installers -ItemType Directory -Force | Out-Null
-          Copy-Item $package build/installers/
-      - name: Build and test macOS installer
-        if: matrix.package == 'pkg'
+      - name: Build macOS installer
         run: bash scripts/package-macos.sh "$ARCH" "$SSHSAIL_VERSION" build/desktop/app.tar.gz build/installers
-      - name: Publish the tested installer
+      - name: Publish macOS installer
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        shell: bash
-        run: |
-          case "$PACKAGE_KIND" in
-            setup) package="SshSail-$SSHSAIL_VERSION-windows-$ARCH-setup.exe" ;;
-            portable) package="SshSail-$SSHSAIL_VERSION-windows-$ARCH-portable.zip" ;;
-            pkg) package="SshSail-$SSHSAIL_VERSION-macos-$ARCH.pkg" ;;
-            *) exit 2 ;;
-          esac
-          test -s "build/installers/$package"
-          gh release upload "$RELEASE_TAG" "build/installers/$package" --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "$RELEASE_TAG" "build/installers/SshSail-$SSHSAIL_VERSION-macos-$ARCH.pkg" --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v6
         with:
-          name: installers-${{ inputs.os }}-${{ inputs.arch }}-${{ matrix.package }}
+          name: installers-darwin-${{ inputs.arch }}-pkg
           path: build/installers/
           if-no-files-found: error

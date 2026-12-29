@@ -34,31 +34,18 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 jobs:
-  verify:
+  prepare-release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.tag.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - id: tag
         name: Read the release version
         run: |
           [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
           echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Test application
-        run: go test -mod=readonly ./...
-
-  prepare-release:
-    needs: verify
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
       - name: Resolve the release for manual publishing
         if: github.event_name == 'workflow_dispatch' && !inputs.verify_only
         env:
@@ -76,10 +63,10 @@ jobs:
 
   linux:
     if: inputs.platform == 'linux' || inputs.platform == 'all'
-    needs: [verify, prepare-release]
+    needs: prepare-release
     permissions:
       contents: write
-    name: Package and test Linux/${{ matrix.arch }}
+    name: Package Linux/${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
@@ -88,7 +75,7 @@ jobs:
           - {arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64, sha: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c}
     runs-on: ${{ matrix.runner }}
     env:
-      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
+      SSHSAIL_VERSION: ${{ needs.prepare-release.outputs.version }}
       SSHSAIL_DIST_DIR: ${{ github.workspace }}/build/installers
       ARCH: ${{ matrix.arch }}
     steps:
@@ -112,40 +99,17 @@ jobs:
         run: |
           bash scripts/build-deb.sh
           bash scripts/package-linux.sh "$SSHSAIL_VERSION" "$ARCH" "$SSHSAIL_DIST_DIR"
-      - name: Test and publish each Linux installer
+      - name: Publish Linux installers
+        if: ${{ !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISH_RELEASE: ${{ !inputs.verify_only }}
         run: |
-          version=$SSHSAIL_VERSION
-          if [[ $ARCH == amd64 ]]; then machine=x86_64; else machine=aarch64; fi
-          failed=0
-          mkdir -p build/tested
-          for kind in deb portable rpm arch; do
-            case "$kind" in
-              deb) name="sshsail_${version}_$ARCH.deb" ;;
-              portable) name="sshsail-$version-linux-$ARCH.tar.gz" ;;
-              rpm) name="sshsail-$version-1.$machine.rpm" ;;
-              arch) name="sshsail-$version-1-$machine.pkg.tar.zst" ;;
-            esac
-            if ! bash scripts/test-linux-installers.sh "$ARCH" "$version" "$SSHSAIL_DIST_DIR" "$kind"; then
-              echo "::error::$name did not pass its installer tests."
-              failed=1
-              continue
-            fi
-            package="$SSHSAIL_DIST_DIR/$name"
-            ln "$package" "build/tested/$name"
-            if [[ $PUBLISH_RELEASE == true ]] && ! gh release upload "$RELEASE_TAG" "$package" --repo "$GITHUB_REPOSITORY" --clobber; then
-              failed=1
-            fi
-          done
-          exit "$failed"
+          gh release upload "$RELEASE_TAG" "$SSHSAIL_DIST_DIR"/*.{deb,tar.gz,rpm,pkg.tar.zst} --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() }}
         with:
           name: installers-linux-${{ matrix.arch }}
-          path: build/tested/
-          if-no-files-found: ignore
+          path: build/installers/
+          if-no-files-found: error
 
   linux-checksums:
     needs: linux
@@ -158,22 +122,19 @@ jobs:
 
   windows:
     if: inputs.platform == 'windows' || inputs.platform == 'all'
-    name: Package ${{ matrix.os }}/${{ matrix.arch }}
-    needs: [verify, prepare-release]
+    name: Package Windows/${{ matrix.arch }}
+    needs: prepare-release
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: windows, arch: amd64, runner: windows-2025}
-          - {os: windows, arch: arm64, runner: windows-11-arm}
+        arch: [amd64, arm64]
     uses: ./.github/workflows/release-desktop.yml
     with:
-      os: ${{ matrix.os }}
+      os: windows
       arch: ${{ matrix.arch }}
-      runner: ${{ matrix.runner }}
-      version: ${{ needs.verify.outputs.version }}
+      version: ${{ needs.prepare-release.outputs.version }}
       tag: ${{ inputs.tag || github.event.release.tag_name }}
       publish: ${{ !inputs.verify_only }}
 
@@ -188,22 +149,19 @@ jobs:
 
   macos:
     if: inputs.platform == 'macos' || inputs.platform == 'all'
-    name: Package ${{ matrix.os }}/${{ matrix.arch }}
-    needs: [verify, prepare-release]
+    name: Package macOS/${{ matrix.arch }}
+    needs: prepare-release
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: darwin, arch: amd64, runner: macos-15-intel}
-          - {os: darwin, arch: arm64, runner: macos-26}
+        arch: [amd64, arm64]
     uses: ./.github/workflows/release-desktop.yml
     with:
-      os: ${{ matrix.os }}
+      os: darwin
       arch: ${{ matrix.arch }}
-      runner: ${{ matrix.runner }}
-      version: ${{ needs.verify.outputs.version }}
+      version: ${{ needs.prepare-release.outputs.version }}
       tag: ${{ inputs.tag || github.event.release.tag_name }}
       publish: ${{ !inputs.verify_only }}
 
@@ -219,14 +177,14 @@ jobs:
   android:
     # Desktop callers also have a release event, but always supply their platform.
     if: (github.event_name == 'release' && !inputs.platform) || inputs.platform == 'android' || inputs.platform == 'all'
-    needs: [verify, prepare-release]
+    needs: prepare-release
     runs-on: ubuntu-24.04
     environment: android-release
     permissions:
       contents: write
     env:
-      SSHSAIL_VERSION: ${{ needs.verify.outputs.version }}
-      APK: build/mobile/sshsail-${{ needs.verify.outputs.version }}-android
+      SSHSAIL_VERSION: ${{ needs.prepare-release.outputs.version }}
+      APK: build/mobile/sshsail-${{ needs.prepare-release.outputs.version }}-android
     steps:
       - uses: actions/checkout@v6
         with:
@@ -283,3 +241,107 @@ jobs:
     uses: ./.github/workflows/release-checksums.yml
     with:
       tag: ${{ inputs.tag || github.event.release.tag_name }}
+
+  # The direct release run covers all callers. Manual runs test their selected builds.
+  test-application:
+    needs: [prepare-release, linux, windows, macos, android]
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && (github.event_name == 'workflow_dispatch' || !inputs.platform) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -mod=readonly ./...
+
+  test-linux:
+    needs: [prepare-release, linux]
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: installers-linux-${{ matrix.arch }}
+          path: build/installers/
+      - name: Test Linux installers
+        env:
+          ARCH: ${{ matrix.arch }}
+          SSHSAIL_VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: bash scripts/test-linux-installers.sh "$ARCH" "$SSHSAIL_VERSION" build/installers
+
+  test-windows:
+    needs: [prepare-release, windows]
+    runs-on: ${{ matrix.arch == 'amd64' && 'windows-2025' || 'windows-11-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        package: [setup, portable]
+    env:
+      ARCH: ${{ matrix.arch }}
+      SSHSAIL_VERSION: ${{ needs.prepare-release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: desktop-windows-${{ matrix.arch }}
+          path: build/desktop/
+      - uses: actions/setup-go@v6
+        if: matrix.package != 'setup'
+        with:
+          go-version-file: go.mod
+      - name: Check notebook caret and emoji colors on the target OS
+        if: matrix.package != 'setup'
+        run: go test -mod=readonly ./internal/app -run '^TestNotebookCaretWithoutScreenReader$' -count=1 -v
+      - name: Test Windows setup
+        if: matrix.package == 'setup'
+        shell: pwsh
+        run: |
+          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-setup.exe"
+          $setup = (Resolve-Path "build/desktop/$name").Path
+          ./scripts/test-windows-installer.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $setup
+      - name: Test Windows portable archive
+        if: matrix.package == 'portable'
+        shell: pwsh
+        run: |
+          go test -mod=readonly ./internal/app -run '^TestPortableCredentialsRemainEncryptedAfterMove$' -count=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $name = "SshSail-$env:SSHSAIL_VERSION-windows-$env:ARCH-portable.zip"
+          $package = (Resolve-Path "build/desktop/$name").Path
+          ./scripts/test-windows-portable.ps1 -Arch $env:ARCH -Version $env:SSHSAIL_VERSION -Package $package
+
+  test-macos:
+    needs: [prepare-release, macos]
+    runs-on: ${{ matrix.arch == 'amd64' && 'macos-15-intel' || 'macos-26' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: installers-darwin-${{ matrix.arch }}-pkg
+          path: build/installers/
+      - name: Test macOS installer
+        env:
+          ARCH: ${{ matrix.arch }}
+          SSHSAIL_VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: bash scripts/test-macos-installer.sh "$ARCH" "$SSHSAIL_VERSION" build/installers
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check notebook caret and emoji colors on macOS
+        run: go test -mod=readonly ./internal/app -run '^TestNotebookCaretWithoutScreenReader$' -count=1 -v

@@ -12,10 +12,11 @@ esac
 [[ $(uname -m) == "$machine" ]]
 case "$kind" in
  all)
+  failed=0
   for kind in deb portable rpm arch; do
-   bash "$0" "$arch" "$version" "$out" "$kind"
+   bash "$0" "$arch" "$version" "$out" "$kind" || failed=1
   done
-  exit 0
+  exit "$failed"
   ;;
  deb|portable) images=(ubuntu:24.04) ;;
  rpm) images=(fedora:44 opensuse/tumbleweed:latest) ;;
