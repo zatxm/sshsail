@@ -183,19 +183,19 @@ func BenchmarkMonitorSnapshot(b *testing.B) {
 func TestMeasureOneOff(t *testing.T) {
 	for page, want := range map[Page]string{Overview: "r\nrd\n", Processes: "hp\np\n"} {
 		var sent strings.Builder
-		s, err := Measure(t.Context(), func(ctx context.Context, f func(io.Writer, io.Reader) error) error {
+		s, err := Measure(t.Context(), linuxStream(func(ctx context.Context, f func(io.Writer, io.Reader) error) error {
 			return f(&sent, strings.NewReader(firstFrame+nextFrame))
-		}, page)
+		}), page)
 		if err != nil || sent.String() != want || s.CPU != 50 || page == Processes && s.Processes[0].RSS != 20*65536 {
 			t.Fatal(sent.String(), s.CPU, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	_, err := Measure(ctx, func(_ context.Context, f func(io.Writer, io.Reader) error) error {
+	_, err := Measure(ctx, linuxStream(func(_ context.Context, f func(io.Writer, io.Reader) error) error {
 		cancel()
 		return f(io.Discard, strings.NewReader(""))
-	}, Overview)
+	}), Overview)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}

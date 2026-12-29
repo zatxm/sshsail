@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"strings"
 
@@ -139,9 +138,7 @@ func (v AIAction) FileList(files []fs.FileInfo) (string, error) {
 }
 func (v AIAction) Diagnostic(ctx context.Context, conn *sshconn.Conn) (string, error) {
 	if v.Name == "resource_usage" || v.Name == "top_processes" {
-		return diagnosticMetrics(ctx, func(ctx context.Context, f func(io.Writer, io.Reader) error) error {
-			return conn.RunCommandPipes(ctx, hostmonitor.Command(), f)
-		}, v.Name)
+		return diagnosticMetrics(ctx, hostmonitor.Remote(conn), v.Name)
 	}
 	cmd := remoteDiagnostics[v.Name]
 	if cmd == "" {

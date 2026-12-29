@@ -216,9 +216,9 @@ func assistantFunctions(p aiProvider) []any {
 			}
 			description = "Ask the user to choose a local " + kind + " for upload to the linked SSH session's current file panel directory. The user chooses and confirms locally. Wait for the result."
 		case "resource_usage":
-			description = "Read CPU %, load, memory, root disk space and throughput, network rates and uptime on the linked Linux terminal. No process list."
+			description = "Read CPU %, load, memory, root disk space and throughput, network rates and uptime on the linked Linux, Windows or macOS terminal. No process list."
 		case "top_processes":
-			description = "Read up to five leading CPU and five leading resident memory consumers on the linked Linux terminal. CPU is percent of one logical core. Includes process names and PIDs, no arguments."
+			description = "Read up to five leading CPU and five leading resident memory consumers on the linked Linux, Windows or macOS terminal. CPU is percent of one logical core. Includes process names and PIDs, no arguments."
 		case "create_host":
 			description = "Save a new connection using only user-supplied connection details. Never accepts credentials or connects automatically."
 		case "set_host_options":

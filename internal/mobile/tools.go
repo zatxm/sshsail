@@ -1,12 +1,10 @@
 package mobile
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -123,9 +121,7 @@ func (s *session) monitor() {
 		row(tile(hint("CPU"), cpu.FontSize(24).TextColor(blue)).Grow(1), tile(hint("内存"), mem.FontSize(24).TextColor(blue)).Grow(1)),
 		tile(title("网络"), net), disks, hint("每 2 秒更新 · 离开页面后停止采集")))
 	ctx := a.page
-	stream := func(ctx context.Context, exchange func(io.Writer, io.Reader) error) error {
-		return s.conn.RunCommandPipes(ctx, hostmonitor.Command(), exchange)
-	}
+	stream := hostmonitor.Remote(s.conn)
 	go func() {
 		err := hostmonitor.Collect(ctx, stream, hostmonitor.Overview, 2*time.Second, false, func(x hostmonitor.Snapshot) {
 			a.Post(func() {
@@ -133,11 +129,15 @@ func (s *session) monitor() {
 					return
 				}
 				system.SetText(x.System.Name + "  " + x.System.Processor)
-				cpu.SetText(fmt.Sprintf("%.1f%%", x.CPU))
+				if x.CPU >= 0 {
+					cpu.SetText(fmt.Sprintf("%.1f%%", x.CPU))
+				}
 				if x.Memory.Total > 0 {
 					mem.SetText(fmt.Sprintf("%.1f%%", 100*(1-float64(x.Memory.Available)/float64(x.Memory.Total))))
 				}
-				net.SetText("接收 " + size(x.Network.Read) + "/s   发送 " + size(x.Network.Write) + "/s")
+				if x.Network.Valid {
+					net.SetText("接收 " + size(x.Network.Read) + "/s   发送 " + size(x.Network.Write) + "/s")
+				}
 				var mounts []*ui.Element
 				for _, d := range x.Disks {
 					mounts = append(mounts, tile(title(d.Mount), hint(size(float64(d.Used))+" / "+size(float64(d.Total)))))
@@ -148,7 +148,7 @@ func (s *session) monitor() {
 		if err != nil {
 			a.Post(func() {
 				if ctx.Err() == nil {
-					a.fail(errors.New("无法读取远程 Linux 主机信息"))
+					a.fail(errors.New("无法读取远程主机信息"))
 				}
 			})
 		}

@@ -69,3 +69,18 @@ func TestAssistantLocalMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsSystemVolume(t *testing.T) {
+	s := hostmonitor.Snapshot{Disks: []hostmonitor.Disk{
+		{Mount: "D:", SystemVolume: true, Total: 1234, IO: hostmonitor.Transfer{Valid: true, Read: 40}},
+		{Mount: "C:", Total: 123, IO: hostmonitor.Transfer{Valid: true, Read: 15}},
+	}}
+	report, err := metricsReport(s, hostmonitor.Overview)
+	if err != nil || !strings.Contains(report, `"rootBytes":1234`) || strings.Contains(report, "D:") || mainDiskIO(&s).Read != 40 {
+		t.Fatal(report, err)
+	}
+	s.Disks = s.Disks[1:]
+	if mainDiskIO(&s).Valid {
+		t.Fatal("reported another drive as the system volume")
+	}
+}

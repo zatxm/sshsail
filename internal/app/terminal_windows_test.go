@@ -2,9 +2,13 @@ package app
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsPTYLaunchesExecutableFromPATH(t *testing.T) {
@@ -23,5 +27,26 @@ func TestWindowsPTYLaunchesExecutableFromPATH(t *testing.T) {
 	})
 	if err != nil || !strings.Contains(output.String(), "sshsail-path-ok") {
 		t.Fatalf("shell output %q, error %v", output.String(), err)
+	}
+}
+
+func TestWindowsLocalTerminalUsesSystemCMD(t *testing.T) {
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("COMSPEC", "powershell.exe")
+	args, _, err := ptyCommand(t.Context(), nil)
+	if err != nil || !slices.Equal(args, []string{filepath.Join(dir, "cmd.exe")}) {
+		t.Fatalf("unexpected local shell %q: %v", args, err)
+	}
+	const prefix = "PROMPT=$e]9;9;$P$e\\"
+	if env := localShellEnv(nil); !slices.Equal(env, []string{prefix + "$P$G"}) {
+		t.Fatal(env)
+	}
+	env := localShellEnv([]string{"A=B", "Prompt=$T $G"})
+	if !slices.Equal(env, []string{"A=B", prefix + "$T $G"}) {
+		t.Fatal(env)
 	}
 }

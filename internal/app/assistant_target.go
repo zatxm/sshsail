@@ -142,7 +142,7 @@ func (a *workspace) chatTerminalDialog(ctx context.Context, generation uint64, c
 		case "stop_recording":
 			return nil, errors.New("没有正在录制的终端")
 		case "resource_usage", "top_processes":
-			return nil, errors.New("请先打开本地Linux终端或使用内置SSH连接Linux主机")
+			return nil, errors.New("请先打开本地终端或使用内置SSH连接支持监控的主机")
 		case "prepare_snippet":
 			return nil, errors.New("请先切换到空闲的终端会话")
 		}

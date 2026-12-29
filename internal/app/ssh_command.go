@@ -28,7 +28,8 @@ func ptyCommand(ctx context.Context, p *Profile) (args []string, dir string, err
 		return login.Args, login.Dir, nil
 	}
 	if p == nil {
-		return []string{shell()}, "", nil
+		program, err := shell()
+		return []string{program}, "", err
 	}
 	if p.Protocol == "ADB" {
 		program, err := adbProgram()

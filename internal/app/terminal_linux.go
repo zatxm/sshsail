@@ -5,20 +5,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
-
-func shell() string {
-	if sh := os.Getenv("SHELL"); filepath.IsAbs(sh) {
-		return sh
-	}
-	return "/bin/sh"
-}
 
 func controlTTY(f *os.File, apply func(int) error) error {
 	rc, err := f.SyscallConn()

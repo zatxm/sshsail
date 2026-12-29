@@ -541,7 +541,7 @@
   "请为「%s」选择本地上传内容，尚未开始传输": ["Choose what to upload to “%s”. The transfer hasn’t started yet.", "請為「%s」選擇本機上傳內容，尚未開始傳輸"],
   "已打开「%s」的文件面板": ["Opened the file panel for “%s”", "已開啟「%s」的檔案面板"],
   "已打开「%s」的传输队列": ["Opened the transfer queue for “%s”", "已開啟「%s」的傳輸佇列"],
-  "请先打开本地Linux终端或使用内置SSH连接Linux主机": ["Open a local Linux terminal or connect to a Linux host with built-in SSH first", "請先開啟本機Linux終端機或使用內建SSH連線Linux主機"],
+  "请先打开本地终端或使用内置SSH连接支持监控的主机": ["Open a local terminal or connect to a supported host with built-in SSH first", "請先開啟本機終端機或使用內建SSH連線支援監控的主機"],
   "请先切换到空闲的终端会话": ["Switch to an idle terminal session first", "請先切換到閒置的終端機工作階段"],
   "没有可用的终端，请先打开终端连接": ["No compatible terminals. Open a terminal connection first.", "沒有可用的終端機，請先開啟終端機連線"],
   "会话「%s」已改名为「%s」": ["Renamed session “%s” to “%s”", "會話「%s」已改名為「%s」"],

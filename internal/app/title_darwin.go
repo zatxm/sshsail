@@ -8,7 +8,8 @@ import (
 	"unsafe"
 )
 
-func localShellOptions(args, env []string) ([]string, []string) { return args, env }
+func localShellEnv(env []string) []string { return env }
+
 func nativeTitleState(pt pty.Pty, pid int) func() (string, []string) {
 	return unixTitleState(pt.(pty.UnixPty).Master(), pid)
 }

@@ -34,7 +34,7 @@ func diagnosticMetrics(ctx context.Context, stream hostmonitor.Stream, name stri
 // Only send aggregate numbers, or the bounded process summary explicitly requested.
 // Never marshal the full monitor snapshot (accounts, addresses and mount names).
 func metricsReport(s hostmonitor.Snapshot, page hostmonitor.Page) (string, error) {
-	report := map[string]any{"logicalCPUs": len(s.Cores), "memoryBytes": s.Memory.Total, "availableBytes": s.Memory.Available}
+	report := map[string]any{"logicalCPUs": s.CPUCount(), "memoryBytes": s.Memory.Total, "availableBytes": s.Memory.Available}
 	if s.CPU >= 0 {
 		report["cpuPercent"] = math.Round(s.CPU*100) / 100
 	}
@@ -47,7 +47,9 @@ func metricsReport(s hostmonitor.Snapshot, page hostmonitor.Page) (string, error
 		report["topByCPU"] = topProcesses(s.Processes, true)
 		report["topByRSS"] = topProcesses(s.Processes, false)
 	} else {
-		report["uptimeSeconds"] = int64(s.Uptime)
+		if s.Uptime >= 0 {
+			report["uptimeSeconds"] = int64(s.Uptime)
+		}
 		var load []float64
 		for _, value := range s.Load {
 			n, err := strconv.ParseFloat(value, 64)
@@ -64,7 +66,7 @@ func metricsReport(s hostmonitor.Snapshot, page hostmonitor.Page) (string, error
 			report["txBytesPerSecond"] = math.Round(s.Network.Write)
 		}
 		for _, d := range s.Disks {
-			if d.Mount == "/" {
+			if d.Mount == "/" || d.SystemVolume {
 				report["rootBytes"] = d.Total
 				report["rootUsedBytes"] = d.Used
 				report["rootAvailableBytes"] = d.Available

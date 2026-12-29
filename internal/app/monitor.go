@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
 	"runtime"
 	"time"
 
@@ -70,7 +69,7 @@ func (t *terminalTab) canMonitor() bool {
 	}
 	profile := t.tab.profile
 	if profile == nil {
-		return runtime.GOOS == "linux"
+		return runtime.GOOS == "linux" || runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 	}
 	ssh, native := t.link.(nativeShell)
 	return profile.Protocol == "SSH" && !profile.InteractiveOnly && native && ssh.conn != nil
@@ -80,10 +79,7 @@ func (t *terminalTab) monitorStream() hostmonitor.Stream {
 	if t.tab.profile == nil {
 		return hostmonitor.Local
 	}
-	conn := t.link.(nativeShell).conn
-	return func(ctx context.Context, exchange func(io.Writer, io.Reader) error) error {
-		return conn.RunCommandPipes(ctx, hostmonitor.Command(), exchange)
-	}
+	return hostmonitor.Remote(t.link.(nativeShell).conn)
 }
 
 func (a *workspace) toggleMonitor() {

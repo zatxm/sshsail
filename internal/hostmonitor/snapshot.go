@@ -41,6 +41,7 @@ type Disk struct {
 	Total, Used, Available uint64
 	IO                     Transfer
 	device                 string
+	SystemVolume           bool
 }
 
 type Process struct {
@@ -64,6 +65,7 @@ type System struct {
 
 type Snapshot struct {
 	CPU                float64
+	LogicalCPUs        int
 	Cores              []CPU
 	Memory             Memory
 	Load               [3]string
@@ -81,7 +83,10 @@ type Snapshot struct {
 
 type counts struct{ first, second uint64 }
 
+func (s *Snapshot) CPUCount() int { return max(s.LogicalCPUs, len(s.Cores)) }
+
 type sample struct {
+	mac bool
 	Snapshot
 	cpu, net, io          map[string]counts
 	reclaimable, pageSize uint64
@@ -95,7 +100,7 @@ const (
 )
 
 var (
-	ErrUnsupported   = errors.New("hostmonitor: Linux system metrics unavailable")
+	ErrUnsupported   = errors.New("hostmonitor: system metrics unavailable")
 	errInvalidSample = errors.New("hostmonitor: invalid or incomplete snapshot")
 )
 

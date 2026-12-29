@@ -3,9 +3,22 @@
 package app
 
 import (
-	"golang.org/x/sys/unix"
 	"os"
+	"path/filepath"
+	"runtime"
+
+	"golang.org/x/sys/unix"
 )
+
+func shell() (string, error) {
+	if sh := os.Getenv("SHELL"); filepath.IsAbs(sh) {
+		return sh, nil
+	}
+	if runtime.GOOS == "darwin" {
+		return "/bin/zsh", nil
+	}
+	return "/bin/sh", nil
+}
 
 func unixTitleState(master *os.File, shellPID int) func() (string, []string) {
 	return func() (string, []string) {

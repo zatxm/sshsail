@@ -72,13 +72,19 @@ func (a *workspace) jobTarget(t *tab) (jobTarget, bool) {
 		}
 		j.dir = dir
 		j.run = func(ctx context.Context, command string, w io.Writer) (int, error) {
-			program := shell()
+			program, err := shell()
+			if err != nil {
+				return -1, err
+			}
 			args := []string{"-c", command}
 			if runtime.GOOS == "windows" {
-				if strings.EqualFold(filepath.Base(program), "cmd.exe") {
-					args = []string{"/d", "/s", "/c", command}
-				} else {
-					args = []string{"-NoProfile", "-NonInteractive", "-Command", command}
+				// Existing MCP jobs may use PowerShell syntax independently of the terminal.
+				args = []string{"/d", "/s", "/c", command}
+				for _, name := range []string{"pwsh.exe", "powershell.exe"} {
+					if path, err := exec.LookPath(name); err == nil {
+						program, args = path, []string{"-NoProfile", "-NonInteractive", "-Command", command}
+						break
+					}
 				}
 			}
 			cmd := exec.Command(program, args...)

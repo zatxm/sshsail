@@ -279,8 +279,11 @@ func TestMonitorSwitchKeepsOnlyRequestedDetails(t *testing.T) {
 	}
 	paint()
 	m := hostmonitor.Memory{Total: 1000, Available: 500}
-	p.apply(hostmonitor.Snapshot{Memory: m, CPU: 12, Disks: []hostmonitor.Disk{{Mount: "/", Total: 120, Used: 30, Available: 90, IO: hostmonitor.Transfer{Valid: true, Read: 512, Write: 1024}}}, System: hostmonitor.System{Processor: "test cpu"}})
+	p.apply(hostmonitor.Snapshot{Memory: m, CPU: 12, LogicalCPUs: 8, Disks: []hostmonitor.Disk{{Mount: "/", Total: 120, Used: 30, Available: 90, IO: hostmonitor.Transfer{Valid: true, Read: 512, Write: 1024}}}, System: hostmonitor.System{Processor: "test cpu"}})
 	paint()
+	if h.node("1.0 / 8").ID == 0 || h.node("CPU核心分布").ID != 0 || h.node("负载（1 / 5 / 15分钟）").ID != 0 {
+		t.Fatal("logical CPU count requires neither a per-core breakdown nor load averages")
+	}
 	overview := p.pages[hostmonitor.Overview].body
 	if h.node("↓ 512 B/s").ID == 0 || h.node("↑ 1.0 KiB/s").ID == 0 ||
 		p.history[monitorDisk].data[0] != 512 || p.history[monitorDiskWrite].data[0] != 1024 {

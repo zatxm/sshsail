@@ -272,11 +272,13 @@ func (p *monitorPanel) cpuMemoryTiles(height float32) (*ui.Element, func()) {
 			return
 		}
 		cpu.value.SetText(monitorPercent(s.CPU))
-		cores := len(s.Cores)
+		cores := s.CPUCount()
 		if s.CPU >= 0 && cores > 0 {
 			cpu.detail.SetText(fmt.Sprintf("%.1f / %d", s.CPU*float64(cores)/100, cores))
-		} else {
+		} else if cores > 0 {
 			cpu.detail.SetText(fmt.Sprintf("— / %d", cores))
+		} else {
+			cpu.detail.SetText("")
 		}
 		memory.value.SetText(monitorPercent(memoryUsage(s.Memory)))
 		memory.detail.SetText(sizeText(int64(s.Memory.Total-min(s.Memory.Total, s.Memory.Available))) + " / " + sizeText(int64(s.Memory.Total)))
@@ -286,10 +288,13 @@ func (p *monitorPanel) cpuMemoryTiles(height float32) (*ui.Element, func()) {
 }
 
 func mainDiskIO(s *hostmonitor.Snapshot) hostmonitor.Transfer {
-	if len(s.Disks) == 0 {
-		return hostmonitor.Transfer{}
+	if len(s.Disks) > 0 {
+		d := s.Disks[0]
+		if d.Mount == "/" || d.SystemVolume {
+			return d.IO
+		}
 	}
-	return s.Disks[0].IO
+	return hostmonitor.Transfer{}
 }
 
 func (p *monitorPanel) transferTile(label string, kind int, height float32) (*ui.Element, func()) {
@@ -408,6 +413,10 @@ func (p *monitorPanel) overviewPage() (*ui.Element, func()) {
 		refreshNetwork()
 		refreshDisk()
 		available.SetText(sizeText(int64(s.Memory.Available)))
+		load.Hidden(s.Load[0] == "")
+		up.Hidden(s.Uptime < 0)
+		cores.Hidden(len(s.Cores) == 0)
+		disks.Hidden(len(s.Disks) == 0)
 		averages.SetText(strings.Join(s.Load[:], " / "))
 		uptime.SetText(monitorUptime(s.Uptime))
 		refreshCores()
@@ -417,6 +426,7 @@ func (p *monitorPanel) overviewPage() (*ui.Element, func()) {
 		if s.System.User != "" && !slices.Contains(login, s.System.User) {
 			login = append(slices.Clone(login), s.System.User)
 		}
+		users.Hidden(len(login) == 0)
 		usersText.SetText(defaultMonitorText(strings.Join(login, " · "), "—"))
 	}
 	return ui.ScrollView(content).Grow(1).FillWidth(), update
@@ -461,8 +471,8 @@ func (p *monitorPanel) hardwareSection() (*ui.Element, func()) {
 		}
 		model(name)
 		cpu := h.Processor
-		if cpu != "" && len(s.Cores) > 0 {
-			cpu += " × " + strconv.Itoa(len(s.Cores))
+		if cpu != "" && s.CPUCount() > 0 {
+			cpu += " × " + strconv.Itoa(s.CPUCount())
 		}
 		processor(cpu)
 		memory(sizeText(int64(s.Memory.Total)))
