@@ -15,7 +15,7 @@ import (
 
 func TestDisplayPaletteAndBlinkPixels(t *testing.T) {
 	catalog := terminalPalettes()
-	const originalPaletteCount = 45
+	const originalPaletteCount = 46
 	if len(catalog) != originalPaletteCount+45 {
 		t.Fatal("palette count", len(catalog))
 	}
@@ -42,6 +42,11 @@ func TestDisplayPaletteAndBlinkPixels(t *testing.T) {
 	}
 	if originals != originalPaletteCount {
 		t.Fatal("original palette count", originals)
+	}
+	theme := Settings{Theme: "warm-paper"}.colorTheme()
+	warm := displayColors("暖纸", ui.Light)
+	if warm.paper != theme.Background || warm.ink != theme.Text || warm.cursor != theme.Accent || warm.selection != theme.Raised {
+		t.Fatal("warm paper palette must match the application theme")
 	}
 	for _, name := range []string{"3024", "Ubuntu", "Windows Terminal", "MacOS Terminal", "Rosé Pine Dawn", "XTerm"} {
 		if !seen[name] || displayColors(name, ui.Dark) == displayColors("", ui.Dark) {
@@ -254,7 +259,7 @@ func TestFeaturedPaletteNames(t *testing.T) {
 			view := doc.Mount(host)
 			defer view.Close()
 			view.Event(fego.Event{Kind: fego.Paint})
-			if host.node(test.original).Bounds.Empty() || host.node("Ubuntu").ID != 0 {
+			if host.node(test.original).Bounds.Empty() || host.node(a.tr("暖纸")).Bounds.Empty() || host.node("Ubuntu").ID != 0 {
 				t.Fatal("opening the default group should show localized original palettes")
 			}
 			group := host.node(a.tr("调色板类别"))

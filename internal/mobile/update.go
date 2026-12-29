@@ -51,16 +51,12 @@ func (a *phone) updates() {
 		}, func() { a.info("") })
 		proxy.SetChecked(a.updateProxy())
 	})
-	source := "GitHub Releases"
-	if runtime.GOOS == "ios" {
-		source = "App Store"
-	}
 	detail := "启动时及前台每6小时检查，确认后更新。"
 	if version == development {
 		detail = "仅提醒正式版更新，两个版本的数据独立。"
 	}
 	a.show("应用更新", a.settings, scroll(
-		tile(row(app.MobileIcon("refresh", 22, blue), title("SshSail").Grow(1), badge(version)), hint(source)),
+		tile(row(app.MobileIcon("refresh", 22, blue), title("SshSail").Grow(1), badge(version)), hint("GitHub Releases")),
 		section(row(ui.Text("自动更新").Grow(1), auto).Height(52),
 			row(ui.Text("使用代理").Grow(1), proxy).Height(52)),
 		hint(detail).FillWidth(), primary("检查更新", func() { a.checkUpdate(false) })))
@@ -143,8 +139,6 @@ func (a *phone) checkUpdate(auto bool) {
 					s.TestNotified = u.Version
 					a.save(s)
 				}
-			}
-			if runtime.GOOS == "ios" || version == development {
 				a.confirm("最新正式版", "SshSail "+u.Version, "查看版本", func() {
 					if !a.browse(u.NotesURL) {
 						a.fail(errors.New("无法打开版本页面"))

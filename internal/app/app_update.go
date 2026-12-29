@@ -142,52 +142,7 @@ func CheckAppUpdate(ctx context.Context, current, system, format string, useProx
 		return AppUpdate{}, err
 	}
 	defer closeClient()
-	if system == "ios" {
-		return checkAppStore(ctx, client, current)
-	}
 	return fetchAppUpdate(ctx, client, updateLatestAPI, current, system, runtime.GOARCH, format)
-}
-
-func checkAppStore(ctx context.Context, client *http.Client, current string) (AppUpdate, error) {
-	const bundle = "io.github.zatxm.sshsail"
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://itunes.apple.com/lookup?bundleId="+bundle, nil)
-	if err != nil {
-		return AppUpdate{}, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return AppUpdate{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return AppUpdate{}, fmt.Errorf("App Store HTTP %d", resp.StatusCode)
-	}
-	var data struct {
-		Results []struct {
-			BundleID, Version string
-			TrackID           int64
-		}
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
-		return AppUpdate{}, err
-	}
-	for _, item := range data.Results {
-		if item.BundleID == bundle && item.TrackID > 0 {
-			currentVersion, err := updateVersion(current)
-			if err != nil {
-				return AppUpdate{}, err
-			}
-			latest, err := updateVersion(item.Version)
-			if err != nil {
-				return AppUpdate{}, err
-			}
-			return AppUpdate{Version: item.Version, Newer: slices.Compare(latest[:], currentVersion[:]) > 0,
-				NotesURL: fmt.Sprintf("https://apps.apple.com/app/id%d", item.TrackID)}, nil
-		}
-	}
-	return AppUpdate{}, errors.New("App Store 暂无可用的 SshSail 版本")
 }
 
 func (u AppUpdate) Download(ctx context.Context, useProxy bool, proxy, path string, report func(int)) error {

@@ -87,7 +87,7 @@ To update SshSail, go to **Settings → General → App updates** and select **C
 
 ### Phones
 
-For most phones, download the file ending in **`arm64.apk`**. For x86_64 devices or emulators, choose the file ending in `amd64.apk`. Open the APK and follow the installation prompts. For iOS, build from source.
+For most phones, download the file ending in **`arm64.apk`**. For x86_64 devices or emulators, choose the file ending in `amd64.apk`. Open the APK and follow the installation prompts.
 
 - **Connect for the first time.** Tap **＋** under **Hosts**, choose SSH or SFTP, enter the address and login details, then tap **Save and connect**. Verify the host key fingerprint on first connection.
 - **Bring your hosts over from desktop.** Go to **Settings → Backup and sync → Restore backup** and select the encrypted backup you exported on your computer. To import just your host configuration, use **Hosts → More → Import**.

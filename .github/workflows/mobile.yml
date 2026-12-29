@@ -1,4 +1,4 @@
-name: Mobile test builds
+name: Android test builds
 
 on:
   workflow_dispatch:
@@ -30,21 +30,4 @@ jobs:
         with:
           name: SshSail-Android-test
           path: dist/SshSail-*.apk
-          if-no-files-found: error
-
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Build for the iOS simulator
-        run: APPLE_SDK=iphonesimulator bash scripts/build-mobile.sh ios
-      - uses: actions/upload-artifact@v6
-        with:
-          name: SshSail-iOS-simulator
-          path: dist/SshSail.ipa
           if-no-files-found: error

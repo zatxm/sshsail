@@ -19,7 +19,7 @@ var appThemes = func() []appTheme {
 		{"warm-paper", "暖纸", ui.Theme{
 			Background: rgb(0xfdf6e3), Surface: rgb(0xf3edda), Sidebar: rgb(0xeee8d5), Raised: rgb(0xdfca88),
 			Text: rgb(0x405258), Muted: rgb(0x485957), Border: rgb(0xddd6c1), InputBorder: rgb(0xbcb194),
-			Accent: rgb(0x806111), AccentText: rgb(0xfffbed), Ring: rgb(0xb49471),
+			Accent: rgb(0x806111), AccentText: rgb(0xfffbed), Ring: rgb(0x99732a),
 		}},
 		{"deep-sea", "深海青", ui.Theme{
 			Background: rgb(0x002b36), Surface: rgb(0x073641), Sidebar: rgb(0x00212b), Raised: rgb(0x004a5b),

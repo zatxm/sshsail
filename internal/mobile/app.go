@@ -79,7 +79,7 @@ func Run(dir string, key []byte, pick func(string) (*os.File, error), browse, in
 			return
 		}
 		a.win = w
-		w.After(time.Second, ReleaseMemory)
+		w.After(time.Second, releaseMemory)
 		w.After(3*time.Second, a.autoSync)
 		if err == nil {
 			a.scheduleUpdate(6 * time.Second)
@@ -137,8 +137,8 @@ func (a *phone) Mount(h fego.Host) fego.View { return &view{a.doc.Mount(h).(docu
 
 var releasing atomic.Bool
 
-// ReleaseMemory keeps reclamation off the UI thread and coalesces platform notifications.
-func ReleaseMemory() {
+// releaseMemory coalesces requests and keeps reclamation off the UI thread.
+func releaseMemory() {
 	if releasing.CompareAndSwap(false, true) {
 		go func() {
 			defer releasing.Store(false)
@@ -166,7 +166,7 @@ func (v *view) Event(e fego.Event) {
 	}
 	if e.Kind == fego.Focus {
 		if !e.Focused && !v.a.background {
-			ReleaseMemory()
+			releaseMemory()
 		}
 		v.a.background = !e.Focused
 	}

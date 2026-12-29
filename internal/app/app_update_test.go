@@ -313,29 +313,6 @@ func TestAppUpdateProgressCanBeDismissedDuringDownload(t *testing.T) {
 	}
 }
 
-func TestAppStoreUpdateOnlyAcceptsSshSail(t *testing.T) {
-	for _, tc := range []struct {
-		records string
-		want    bool
-	}{
-		{`{"bundleId":"io.github.zatxm.sshsail","version":"26.1224.113000","trackId":101}`, true},
-		{`{"bundleId":"io.github.zatxm.other","version":"26.1224.113000","trackId":101}`, false},
-		{`{"bundleId":"io.github.zatxm.sshsail","version":"26.1224.113000","trackId":0}`, false},
-		{"", false},
-	} {
-		client := &http.Client{Transport: driveTestTransport(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Host != "itunes.apple.com" || r.URL.Query().Get("bundleId") != "io.github.zatxm.sshsail" {
-				t.Fatal(r.URL)
-			}
-			return driveReply(r, 200, `{"results":[`+tc.records+`]}`), nil
-		})}
-		u, err := checkAppStore(t.Context(), client, "26.1224.100000")
-		if tc.want != (err == nil) || tc.want && (!u.Newer || u.NotesURL != "https://apps.apple.com/app/id101" || u.Asset.Name != "") {
-			t.Fatalf("got %+v, %v", u, err)
-		}
-	}
-}
-
 func TestAppUpdateCanceledDownload(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

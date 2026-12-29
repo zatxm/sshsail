@@ -397,14 +397,30 @@ func TestUnlockScreenPasswordRow(t *testing.T) {
 }
 
 func TestUnlockScreenFollowsApplicationTheme(t *testing.T) {
-	for _, name := range []string{"light", "dark"} {
+	for _, name := range []string{"light", "dark", "warm-paper"} {
 		t.Run(name, func(t *testing.T) {
 			a := &workspace{guard: &appGuard{}, cfg: Settings{Theme: name}}
 			view := ui.NewDocumentTester(a.unlockScreen(), minWindowWidth, minWindowHeight)
 			defer view.Close()
-			if got, want := view.Snapshot().RGBAAt(0, 0), a.cfg.colorTheme().Background; got != want {
+			theme := a.cfg.colorTheme()
+			idle := view.Snapshot()
+			if got, want := idle.RGBAAt(0, 0), theme.Background; got != want {
 				t.Fatalf("lock screen background is %v, want %v", got, want)
 			}
+			view.Key("Tab", false, false)
+			focused := view.Snapshot()
+			view.Key("Tab", false, false)
+			blurred := view.Snapshot()
+			x := view.Width / 2
+			for y := range view.Height {
+				if focused.RGBAAt(x, y) == theme.Ring {
+					if idle.RGBAAt(x, y) != theme.Raised || blurred.RGBAAt(x, y) != theme.Raised || focused.RGBAAt(x, y-1) != theme.Background {
+						t.Fatal("password focus must use only the existing edge and disappear on blur")
+					}
+					return
+				}
+			}
+			t.Fatal("missing password focus outline")
 		})
 	}
 }

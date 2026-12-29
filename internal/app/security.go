@@ -250,7 +250,7 @@ func (a *workspace) unlockScreen() *ui.Document {
 	})
 	// The icon avoids loading a second CJK font just for the idle password hint.
 	p.row.Children(ui.Box(glyph("lock")).Size(30, 34).Center(), p.Element, p.eye, enter).Height(46).Radius(12).Padding(2, 6).AlignItems(ui.Center).
-		Background(theme.Raised)
+		Background(theme.Raised).Border(theme.Raised)
 	verify := ui.Button(a.tr("系统解锁"), nil)
 	verify.Hidden(!a.guard.record.System || verificationProgram() == "").OnClick(func() {
 		if a.restartHandoff != nil {
