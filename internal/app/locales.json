@@ -2768,6 +2768,10 @@
     "Copy HTTP configuration",
     "複製HTTP配置"
   ],
+  "复制IP": [
+    "Copy IP",
+    "複製IP"
+  ],
   "复制stdio配置": [
     "Copy stdio configuration",
     "複製stdio配置"

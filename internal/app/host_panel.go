@@ -1,10 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -155,7 +155,6 @@ func (a *workspace) buildControlPanel() {
 	a.controlList.OnSelection(func(keys []int) {
 		if len(keys) == 1 && keys[0] >= 0 && keys[0] < len(a.controlRows) {
 			if r := a.controlRows[keys[0]].note; r != nil {
-				a.controlList.SetSelectedKeys()
 				a.notes.chooseRow(*r)
 			}
 		}
@@ -300,6 +299,28 @@ func (a *workspace) refreshControlRows() {
 	a.controlList.SetOptions(ui.VirtualListOptions{Count: len(rows), EstimatedHeight: controlRowHeight,
 		Name:       func(i int) string { return a.controlRows[i].text },
 		Selectable: func(i int) bool { return a.controlRows[i].note != nil }})
+	a.syncControlNoteSelection()
+}
+
+// The list uses row indices. Reapply the note identity when filtering or
+// rebuilding the tree, without discarding the measured row heights on click.
+func (a *workspace) syncControlNoteSelection() {
+	if a.controlList == nil {
+		return
+	}
+	if n := a.notes; a.notesExpanded && n != nil {
+		for i := len(a.controlRows) - 1; i >= 0; i-- {
+			r := a.controlRows[i].note
+			if r == nil {
+				break
+			}
+			if r.id == n.base.ID && (r.id != "" || r.folder == n.folder) {
+				a.controlList.SetSelectedKeys(i)
+				return
+			}
+		}
+	}
+	a.controlList.SetSelectedKeys()
 }
 
 func (a *workspace) sectionResults(rows []controlRow, section controlKind) []controlRow {
@@ -362,6 +383,7 @@ func (a *workspace) refreshSearchResults(index int) {
 	a.controlRows = slices.Replace(a.controlRows, first, end, a.sectionResults(nil, section)...)
 	a.controlList.SetCount(len(a.controlRows), false)
 	a.controlList.RefreshFrom(first)
+	a.syncControlNoteSelection()
 }
 
 func (a *workspace) appendNoteResults(rows []controlRow) []controlRow {
@@ -602,10 +624,7 @@ func controlItem(name, titleHint string, grouped bool, details []*ui.Element, mo
 
 func (a *workspace) buildHostRow(i int) *ui.Element {
 	p := a.cfg.Hosts[i]
-	detail := a.tr(p.Protocol) + " · " + p.Address
-	if p.Port > 0 {
-		detail += ":" + strconv.Itoa(p.Port)
-	}
+	detail := a.tr(p.Protocol) + " · " + cmp.Or(HostEndpoint(p.Protocol, p.Address, p.Port), p.Address)
 	if p.JumpHost != "" {
 		detail += " · " + a.trf("经由%s", p.JumpHost)
 	}

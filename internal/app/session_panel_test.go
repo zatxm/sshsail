@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"slices"
@@ -267,6 +268,63 @@ func TestControlPanelSectionSearch(t *testing.T) {
 	for i, tc := range cases {
 		if h.node(tc.keep).ID == 0 || (h.node(tc.hide).ID != 0) != (i == 0) || (i != 0 && h.node(tc.label).Value != tc.query) {
 			t.Fatalf("clearing hosts changed the wrong section: %s", tc.label)
+		}
+	}
+}
+
+func TestControlPanelOpenLastNote(t *testing.T) {
+	a := &workspace{w: &fego.Window{}, ctx: t.Context(), hostPanelOpen: true, notesExpanded: true}
+	a.build()
+	for range 11 {
+		a.cfg.Hosts = append(a.cfg.Hosts, Profile{Name: rand.Text(), Protocol: "SSH", Address: "localhost", Port: 22})
+	}
+	n := &notesView{a: a, file: filepath.Join(t.TempDir(), notebookIndex), folded: map[string]bool{}}
+	for _, name := range []string{"AI", "Flatpak", "golang", "安装", "杂笔"} {
+		n.lib.addNotebookPage(libraryNote{ID: rand.Text(), Folder: "我的笔记/常规", Title: name, Canvas: true})
+	}
+	last := n.lib.Notes[len(n.lib.Notes)-1].ID
+	a.notes = n
+	a.buildControlPanel()
+	a.hostPanel.Width(minPanelWidth).Hidden(false)
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: 1200, Height: 880, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	frame := func() { v.Event(fego.Event{Kind: fego.Paint}) }
+	frame()
+	a.controlList.ScrollToEnd()
+	frame()
+	row := h.node("杂笔").Bounds
+	if row.Empty() || !a.controlList.AtEnd() {
+		t.Fatalf("last note not visible at end: %v", row)
+	}
+	click := func() {
+		for _, kind := range []fego.EventKind{fego.PointerDown, fego.PointerUp} {
+			v.Event(fego.Event{Kind: kind, Button: 1, X: float32(row.Min.X + 74), Y: float32(row.Min.Y + row.Dy()/2)})
+		}
+		frame()
+	}
+	click()
+	if n.base.ID != last || a.notebookVisible() || h.node("杂笔").Bounds != row {
+		t.Fatalf("single click moved or opened the last note: %v -> %v", row, h.node("杂笔").Bounds)
+	}
+	click()
+	if !a.notebookVisible() || n.canvas == nil || n.canvas.id != last {
+		t.Fatal("double click did not open the last note")
+	}
+	if got := h.node("杂笔").Bounds; got != row {
+		t.Fatalf("opening the notebook shifted the control panel: %v -> %v", row, got)
+	}
+	search := h.node("搜索笔记标题或正文")
+	for _, query := range []string{"AI", "杂笔", ""} {
+		v.Event(fego.Event{Kind: fego.AccessAction, AccessID: search.ID, Action: "setValue", Text: query})
+		frame()
+		keys := a.controlList.SelectedKeys()
+		if query == "AI" {
+			if len(keys) != 0 {
+				t.Fatal("filtering out the selected note highlighted a different row")
+			}
+		} else if len(keys) != 1 || a.controlRows[keys[0]].text != "杂笔" {
+			t.Fatalf("lost selected note after search %q", query)
 		}
 	}
 }

@@ -99,6 +99,32 @@ func TestHostAndNoteGroupDepth(t *testing.T) {
 	}
 }
 
+func TestHostCopyIP(t *testing.T) {
+	a := &workspace{}
+	for _, tc := range []struct {
+		protocol, address string
+		port              int
+		want              string
+	}{
+		{"SSH", "192.0.2.1", 22, "192.0.2.1:22"},
+		{"SFTP", "2001:db8::1", 2222, "[2001:db8::1]:2222"},
+		{"RDP", "desk.example", 3389, "desk.example:3389"},
+		{"ADB", "192.0.2.2:5555", 0, "192.0.2.2:5555"},
+		{"ADB", "emulator-5554", 0, ""},
+		{"串口", "COM1", 0, ""},
+	} {
+		p := Profile{Name: "demo", Protocol: tc.protocol, Address: tc.address, Port: tc.port, User: "user", JumpHost: "jump"}
+		if got := HostEndpoint(p.Protocol, p.Address, p.Port); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.protocol, got, tc.want)
+		}
+		if !slices.ContainsFunc(a.hostMenu(p), func(m ui.MenuItem) bool {
+			return m.Label == "复制IP" && m.Action != nil && m.Disabled == (tc.want == "")
+		}) {
+			t.Errorf("%s %s: unexpected copy action", p.Protocol, p.Address)
+		}
+	}
+}
+
 func TestHostControlMenus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	p := Profile{Name: "build", Protocol: "SSH", Address: "localhost", Port: 22, User: "user", Secret: rand.Text(), Group: "A"}
@@ -141,7 +167,7 @@ func TestHostControlMenus(t *testing.T) {
 			t.Fatal("live SSH session permits", label)
 		}
 	}
-	if item(a.hostMenu(p), "打开SFTP").Disabled || item(a.hostMenu(p), "移动到目录").Disabled {
+	if item(a.hostMenu(p), "打开SFTP").Disabled || item(a.hostMenu(p), "移动到目录").Disabled || item(a.hostMenu(p), "复制IP").Disabled {
 		t.Fatal("valid actions disabled")
 	}
 	a.tabs[0].term.ended = true

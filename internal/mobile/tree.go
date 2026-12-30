@@ -1,9 +1,9 @@
 package mobile
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
-	"net"
 	"path"
 	"slices"
 	"sort"
@@ -168,7 +168,8 @@ func (a *phone) home() {
 				return row(label, a.folderActions(f, v.count == 0)).Gap(4).Padding(0, 10, 0, inset).Height(48).Background(paper).Radius(0)
 			}
 			h := get[host](a.Items, "host/"+v.name)
-			address := net.JoinHostPort(h.Address, strconv.Itoa(h.Port))
+			endpoint := app.HostEndpoint(h.Protocol, h.Address, h.Port)
+			address := cmp.Or(endpoint, h.Address)
 			if h.User != "" {
 				address = h.User + "@" + address
 			}
@@ -185,7 +186,7 @@ func (a *phone) home() {
 			}
 			label := col(treeText(h.Name, 15, ink, true), treeText(h.Protocol+"  ·  "+address, 12, muted, false)).Gap(5).Grow(1).Clip()
 			main := row(app.MobileIcon(mark, 19, muted), label).Height(61).Grow(1).Clip().OnClick(open).Label(h.Name)
-			return col(row(main, a.hostActions(h)).Padding(0, 10, 0, inset+4).Gap(2).Height(61), ui.Separator()).Gap(0)
+			return col(row(main, a.hostActions(h, endpoint)).Padding(0, 10, 0, inset+4).Gap(2).Height(61), ui.Separator()).Gap(0)
 		}))
 	}
 	search.OnChange(render)
@@ -193,10 +194,14 @@ func (a *phone) home() {
 	a.show("主机", nil, col(col(search).Padding(10, 14), list).Gap(0).Fill(), a.folderActions("", len(keys(a.Items, "host")) == 0), glyph("新增", func() { a.editHost("") }).Background(pale))
 }
 
-func (a *phone) hostActions(h host) *ui.Element {
+func (a *phone) hostActions(h host, endpoint string) *ui.Element {
 	name := h.Name
 	return a.more(ui.MenuItem{Label: "连接", Disabled: !h.mobileProtocol(), Action: func() { a.connect(h) }},
 		ui.MenuItem{Label: "修改", Disabled: !h.mobileProtocol(), Action: func() { a.editHost(name) }},
+		ui.MenuItem{Label: "复制IP", Disabled: endpoint == "", Action: func() {
+			a.win.SetClipboard(endpoint)
+			a.transferSuccess("已复制")
+		}},
 		ui.MenuItem{Label: "导出", Action: func() { a.exportHosts("", name) }},
 		ui.MenuItem{Label: "移除已保存密码", Disabled: h.login(a.Items).Password == "", Action: func() {
 			a.confirm("移除已保存密码", name, "移除", func() {

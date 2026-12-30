@@ -844,9 +844,6 @@ func (a *workspace) showPage(id string, e *ui.Element) {
 	if a.noteOwner != nil && (id != "" || a.noteOwner != a.active) {
 		a.closeSessionNotes()
 	}
-	if a.notesExpanded {
-		a.refreshControlRows()
-	}
 	a.body.Children(e)
 	a.refreshNav()
 	a.layoutTerminal()

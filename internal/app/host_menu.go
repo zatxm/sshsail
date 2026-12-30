@@ -63,6 +63,7 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 		items = append(items, ui.MenuItem{Label: a.tr(label), Action: func() { a.openFiles(p) }})
 	}
 	busy := a.hostBusy(p.Name)
+	endpoint := HostEndpoint(p.Protocol, p.Address, p.Port)
 	removeLabel := a.tr("移除已保存密码")
 	if p.KeyPassRef != "" {
 		removeLabel = a.tr("移除已保存的私钥口令")
@@ -75,6 +76,10 @@ func (a *workspace) hostMenu(p Profile) []ui.MenuItem {
 		}},
 		ui.MenuItem{Label: a.tr("移动到目录"), Action: func() { a.moveHostToGroup(p, nil) }},
 		ui.MenuItem{Label: a.tr("复制"), Action: func() { a.copiedHostName = p.Name }},
+		ui.MenuItem{Label: a.tr("复制IP"), Disabled: endpoint == "", Action: func() {
+			a.w.SetClipboard(endpoint)
+			a.noticeSuccess("已复制")
+		}},
 		a.hostExportItem("", p.Name),
 		ui.MenuItem{Label: removeLabel, Disabled: busy || (p.Secret == "" && p.KeyPassRef == "") || p.Credential != "", Action: func() {
 			a.confirmRemoveHostPassword(p)

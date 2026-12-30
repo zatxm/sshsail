@@ -82,6 +82,24 @@ type Profile struct {
 
 var comPort = regexp.MustCompile(`(?i)^(?:\\\\\.\\)?COM[1-9][0-9]*$`)
 
+// HostEndpoint returns the saved network address without login or jump host details.
+func HostEndpoint(protocol, address string, port int) string {
+	switch protocol {
+	case "串口":
+		return ""
+	case "ADB":
+		// Network ADB targets already include the port. USB serials do not.
+		if _, _, err := net.SplitHostPort(address); err != nil {
+			return ""
+		}
+		return address
+	}
+	if address == "" || port < 1 || port > 65535 {
+		return ""
+	}
+	return net.JoinHostPort(address, strconv.Itoa(port))
+}
+
 func (p Profile) validate() error { return p.validateOn(runtime.GOOS) }
 
 // Synced devices retain serial profiles from other systems for later use.

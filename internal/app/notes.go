@@ -510,6 +510,9 @@ func (n *notesView) restore(id string) {
 		n.base = n.lib.Notes[i]
 	}
 	n.draft = n.base
+	if n.a.notesExpanded {
+		n.a.syncControlNoteSelection()
+	}
 }
 func (n *notesView) message(s string)      { n.setMessage(s, n.a.cfg.colorTheme().Muted) }
 func (n *notesView) messageError(s string) { n.setMessage(s, n.a.cfg.colorTheme().Danger) }
@@ -718,6 +721,7 @@ func (n *notesView) treeRows(query string) []noteRow {
 
 func (n *notesView) chooseRow(r noteRow) {
 	if !n.flush() {
+		n.a.syncControlNoteSelection()
 		return
 	}
 	n.folder = r.folder
@@ -728,7 +732,6 @@ func (n *notesView) chooseRow(r noteRow) {
 		return
 	}
 	n.restore(r.id)
-	n.a.controlList.Refresh()
 }
 
 func (n *notesView) treeRow(r noteRow) *ui.Element {
@@ -745,9 +748,6 @@ func (n *notesView) treeRow(r noteRow) *ui.Element {
 			n.a.controlMenu(n.a.trf("%s的更多操作", r.folder), func() []ui.MenuItem { return n.folderMenu(r.folder) }))
 	} else {
 		row.Append(n.a.controlMenu(n.a.trf("%s的更多操作", r.name), func() []ui.MenuItem { return n.noteMenu(r.id) }))
-	}
-	if r.id != "" && r.id == n.base.ID || r.id == "" && r.folder == n.folder && n.base.ID == "" {
-		row.Background(n.a.cfg.colorTheme().Raised)
 	}
 	return row
 }
