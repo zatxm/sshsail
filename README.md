@@ -98,7 +98,7 @@ Ubuntu 的 amd64 安装包约 8.6 MiB。Intel 或 AMD 电脑一般选 `amd64` �
 
 在桌面端，你可以在同一个窗口连接多台主机、传输文件、使用远程桌面和查看主机负载，也可以把常用命令和巡检记录保存在关联笔记里。
 
-![经典白主题下，左侧按目录管理主机，中间是 SSH 终端，右侧显示 CPU、内存、磁盘和网络监控](docs/screenshots/terminal-classic-white.png)
+![经典白主题下，左侧按目录管理主机，中间是 SSH 终端，右侧显示 CPU、内存、磁盘读写和网络流量](docs/screenshots/terminal-classic-white.png)
 
 界面默认使用简体中文。若要切换语言，请点击左下角的设置齿轮，在**通用→语言**中选择。
 

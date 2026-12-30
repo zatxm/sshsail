@@ -98,7 +98,7 @@ For most phones, download the file ending in **`arm64.apk`**. For x86_64 devices
 
 On desktop, connect to multiple hosts, transfer files, use remote desktops, and monitor server load in one window. Keep commands and checklists in notes linked to each host.
 
-![Classic White with hosts grouped into folders on the left, an SSH terminal in the center, and CPU, memory, disk, and network metrics on the right](docs/screenshots/terminal-classic-white.png)
+![Classic White with hosts grouped into folders on the left, an SSH terminal in the center, and CPU, memory, disk I/O, and network metrics on the right](docs/screenshots/terminal-classic-white.png)
 
 The interface starts in Simplified Chinese. To switch to English, click the settings gear at the lower left, open **通用** (General) and choose **English** under **语言** (Language).
 
