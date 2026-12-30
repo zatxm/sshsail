@@ -34,15 +34,18 @@ func (c *notebookCanvas) toggleDrawing() {
 			c.drawingTools.Children(c.drawingToolbar())
 		}
 	} else {
-		c.n.a.setNotebookCursor("")
+		c.host.setNotebookCursor("")
 	}
 	c.drawingTools.Hidden(!d.mode)
+	if c.mobile != nil {
+		c.formatBar.Hidden(d.mode)
+	}
 	c.refreshDrawingToolbar()
 	c.layout()
 }
 
 func (c *notebookCanvas) drawingToolbar() *ui.Element {
-	a, d := c.n.a, c.drawing
+	a, d := c.host, c.drawing
 	button := func(icon, label string, click func()) *ui.Element {
 		return sizedIconButton(icon, a.tr(label), 16, click).Size(28, 30)
 	}
@@ -67,8 +70,14 @@ func (c *notebookCanvas) drawingToolbar() *ui.Element {
 	d.widthButton = button("ink-width", "粗细", c.openInkWidths)
 	d.undoButton = button("ink-undo", "撤销笔迹", func() { c.stepInk(false) })
 	d.redoButton = button("ink-redo", "重做笔迹", func() { c.stepInk(true) })
-	return ui.Row(d.toolButtons[0], d.toolButtons[1], d.toolButtons[2],
-		d.colorButton, d.widthButton, d.undoButton, d.redoButton).Gap(2).FillWidth()
+	buttons := []*ui.Element{d.toolButtons[0], d.toolButtons[1], d.toolButtons[2],
+		d.colorButton, d.widthButton, d.undoButton, d.redoButton}
+	if c.mobile != nil {
+		for _, button := range buttons {
+			button.Size(1, 38).Grow(1)
+		}
+	}
+	return ui.Row(buttons...).Gap(2).FillWidth()
 }
 
 func (c *notebookCanvas) refreshDrawingToolbar() {
@@ -76,7 +85,7 @@ func (c *notebookCanvas) refreshDrawingToolbar() {
 	if c.drawingToggle != nil {
 		color := ui.Color{}
 		if d.mode {
-			color = c.n.a.cfg.colorTheme().Raised
+			color = c.host.cfg.colorTheme().Raised
 		}
 		c.drawingToggle.Background(color)
 	}
@@ -86,7 +95,7 @@ func (c *notebookCanvas) refreshDrawingToolbar() {
 	for i, button := range d.toolButtons {
 		color := ui.Color{}
 		if notebookInkTool(i) == d.tool {
-			color = c.n.a.cfg.colorTheme().Raised
+			color = c.host.cfg.colorTheme().Raised
 		}
 		button.Background(color)
 	}
@@ -98,7 +107,7 @@ func (c *notebookCanvas) refreshDrawingToolbar() {
 }
 
 func (c *notebookCanvas) openInkColors() {
-	a, d := c.n.a, c.drawing
+	a, d := c.host, c.drawing
 	var dots []*ui.Element
 	for _, value := range notebookInkColors {
 		label := fmt.Sprintf("#%06X", value)
@@ -124,7 +133,7 @@ func (c *notebookCanvas) openInkColors() {
 }
 
 func (c *notebookCanvas) openInkWidths() {
-	a, d := c.n.a, c.drawing
+	a, d := c.host, c.drawing
 	var rows []*ui.Element
 	for _, width := range notebookInkWidths {
 		label := a.trf("粗细 %g", width)

@@ -26,7 +26,7 @@ type notebookTableRow struct {
 }
 
 func (c *notebookCanvas) openTablePicker(anchor *ui.Element, at notebookCaret) {
-	a := c.n.a
+	a := c.host
 	if c.formatTarget(at) == nil {
 		c.message(a.tr("请先在内容块内选择插入位置"))
 		return
@@ -88,7 +88,7 @@ func (c *notebookCanvas) tableMinRowHeight() float32 {
 }
 
 func (c *notebookCanvas) tableSurface(w *notebookWidget, block notebookBlock, size float32, parent string, remove func()) *ui.Element {
-	a := c.n.a
+	a := c.host
 	minHeight := c.tableMinRowHeight()
 	table := &notebookTableView{rows: make([]notebookTableRow, len(block.Table)), dirty: true}
 	w.table = table

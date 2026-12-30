@@ -66,7 +66,7 @@ func TestMonitorSnapshotRates(t *testing.T) {
 	}
 	after := c.update(next, "rp")
 	if before.CPU != -1 || before.Network.Valid || after.CPU != 50 || after.Cores[0].Usage != 50 ||
-		after.Network.Read != 1000 || after.Network.Write != 50 || after.Disks[0].IO.Read != 2560 ||
+		after.Network.Read != 1000 || after.Network.Write != 50 || after.Disks[0].IO.Read != 2560 || after.Disks[0].IO.Write != 1024 ||
 		after.Disks[1].Mount != "/name with spaces" {
 		t.Fatalf("bad rates or disk paths: %+v", after)
 	}
@@ -82,6 +82,44 @@ func TestMonitorSnapshotRates(t *testing.T) {
 	c.updateProcesses(&returned, 1000)
 	if returned.Processes[0].CPU != -1 {
 		t.Fatal("reused a process counter from before an empty snapshot")
+	}
+}
+
+func TestMobileWholeDisks(t *testing.T) {
+	// Two mounted partitions on the first disk, a bind mount, and a mapped
+	// volume on a second disk. The next sample has no new mount information.
+	first := strings.Replace(firstFrame, "=disk\n", "8:0 100 100\n8:16 200 300\n=disk\n", 1)
+	first = strings.Replace(first, "=mounts\n", `/dev/sda1 1000 200 750 21% /bind
+/dev/sda3 300 20 280 7% /boot/efi
+tmpfs 100 10 90 10% /run
+/dev/mapper/data 3000 100 2900 4% /data
+=mounts
+50 36 8:1 / /bind rw - ext4 /dev/sda1 rw
+51 36 8:3 / /boot/efi rw - vfat /dev/sda3 rw
+52 36 253:0 / /data rw - ext4 /dev/mapper/data rw
+=parents
+8:1 8:0
+8:2 8:0
+8:3 8:0
+253:0 8:17
+8:17 8:16
+=mounts
+`, 1)
+	next := strings.Replace(nextFrame, "=diskio\n", "=diskio\n8:0 140 108\n8:16 212 316\n", 1)
+	reader := newReader(strings.NewReader(first + next))
+	var c calculator
+	for _, request := range []string{"hrdb", "r"} {
+		raw, err := reader.sample()
+		if err != nil {
+			t.Fatal(err)
+		}
+		disks := c.update(raw, request).Disks
+		if len(disks) != 2 || disks[0].Total != 2000*1024 || disks[0].Used != 600*1024 || disks[1].Total != 3000*1024 {
+			t.Fatalf("wrong disk grouping: %+v", disks)
+		}
+		if request == "r" && (disks[0].IO.Read != 40*256 || disks[0].IO.Write != 8*256 || disks[1].IO.Read != 12*256) {
+			t.Fatalf("expected whole-disk rates: %+v", disks)
+		}
 	}
 }
 
@@ -124,6 +162,24 @@ proc 0 0 0 - /proc
 	want := "/|/dev/shm|/name with spaces|/run|/run/credentials/systemd-resolved.service|/snap/example/1"
 	if actual := strings.Join(paths, "|"); actual != want {
 		t.Fatalf("unexpected mounts: %s", actual)
+	}
+}
+
+func TestAuxiliaryMounts(t *testing.T) {
+	for _, tt := range []struct {
+		source, path string
+		hide         bool
+	}{
+		{"overlay", "/", false}, {"/dev/mapper/data", "/data", false},
+		{"/dev/sda1", "/run/media/user/disk", false}, {"/dev/sdb", "/development", false},
+		{"udev", "/dev", true}, {"tmpfs", "/tmp", true}, {"tmpfs", "/run/user/1", true},
+		{"/dev/sda1", "/boot", true}, {"/dev/sda1", "/boot/efi", true}, {"/dev/sda1", "/efi", true},
+		{"overlay", "/var/lib/docker/overlay2/test/merged", true},
+		{"/dev/sda1", "/etc/resolv.conf", true}, {"/dev/loop0", "/var/lib/snapd/snap/app/1", true},
+	} {
+		if auxiliaryMount(tt.source, tt.path) != tt.hide {
+			t.Errorf("wrong classification for %s on %s", tt.source, tt.path)
+		}
 	}
 }
 

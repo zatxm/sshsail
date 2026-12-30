@@ -12,6 +12,14 @@ details() {
         df -lPk | awk '/^\/dev\// {print "disk", $0}'
         ;;
     esac
+    case "$request" in *b*)
+        diskutil list 2>/dev/null | awk '
+            /^\/dev\/disk/ {container=$1}
+            $1=="Physical" && $2=="Store" && $3 ~ /^disk[0-9]+s[0-9]+$/ {
+                sub(/s[0-9]+$/, "", $3); print "parent",container,"/dev/"$3
+            }'
+        ;;
+    esac
     case "$request" in *u*) who | awk 'NF {print "userlogin",$1}';; esac
     case "$request" in *p*)
         ps -axo pid=,pcpu=,rss=,ucomm= | awk 'NR<=8192 {print "proc",$0} NR==8193 {print "truncated";exit}'

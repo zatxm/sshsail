@@ -193,10 +193,20 @@ func (p syncPrefs) syncTargetID() string {
 	return shaText([]byte(strings.Join(parts, "\x00")))[:32]
 }
 
+func readCloudBackup(ctx context.Context, p syncPrefs, secret, method string, local portableRecords) (remoteBackup, error) {
+	obj, err := remoteObject(ctx, p, secret, method, nil, "")
+	// First trust on a saved host updates known_hosts after the local snapshot.
+	// Include that decision in the merge and in the check for concurrent edits.
+	if err == nil && p.Server.Name != "" && (p.Kind == "SSH" || p.Kind == "SFTP") && local[sshTrustBackupKey] != nil {
+		err = collectSSHTrust(local)
+	}
+	return obj, err
+}
+
 // Rebuild both the archive and its sync baseline solely from the local selection.
 // The version guard still rejects a concurrent write from another device.
 func overwriteCloudBackup(ctx context.Context, p syncPrefs, secret, pass string, local portableRecords, scope backupScope) ([]byte, error) {
-	current, err := remoteObject(ctx, p, secret, "version", nil, "")
+	current, err := readCloudBackup(ctx, p, secret, "version", local)
 	if err != nil {
 		return nil, backupFailureAt("read-remote-version", err)
 	}
@@ -226,7 +236,7 @@ func syncBackup(ctx context.Context, p syncPrefs, secret, pass, dir string, loca
 	} else if !os.IsNotExist(e) {
 		return nil, nil, backupFailureAt("read-baseline", e)
 	}
-	obj, e := remoteObject(ctx, p, secret, "GET", nil, "")
+	obj, e := readCloudBackup(ctx, p, secret, "GET", local)
 	if e != nil {
 		return nil, nil, backupFailureAt("read-remote", e)
 	}

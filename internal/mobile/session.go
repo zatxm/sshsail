@@ -53,11 +53,25 @@ func (a *phone) connect(h host) {
 	s.conn = sshconn.Dial(cfg)
 	s.view()
 }
+func (a *phone) updateSessionService() {
+	if a.sessionService == nil {
+		return
+	}
+	active := slices.ContainsFunc(a.sessions, func(s *session) bool {
+		return !s.closed && s.reason == "" && s.phase == sshconn.PhaseConnected
+	})
+	if active != a.serviceActive {
+		a.serviceActive = active
+		a.sessionService(active)
+	}
+}
+
 func (s *session) close() {
 	if s.closed {
 		return
 	}
 	s.closed = true
+	s.a.updateSessionService()
 	s.transfer.Close()
 	s.logins, s.draft = nil, ""
 	c, sh := s.conn, s.shell
@@ -109,6 +123,7 @@ func (s *session) end(msg string) {
 		return
 	}
 	s.reason = msg
+	s.a.updateSessionService()
 	s.transfer.Close()
 	s.logins = nil
 	if s.a.active == s {
@@ -137,6 +152,9 @@ func (s *session) update() {
 		msg := "连接已结束"
 		if st.Err != nil {
 			msg = "连接失败，请检查主机地址、网络和认证信息"
+			if errors.Is(st.Err, sshconn.ErrDisconnected) {
+				msg = "与主机的连接已中断，请检查网络后重新连接"
+			}
 			if errors.Is(st.Err, sshconn.ErrHostKeyChanged) {
 				msg = "主机密钥已变更，请核实后管理已知主机"
 			}
@@ -150,6 +168,7 @@ func (s *session) update() {
 		if prev == st.Phase {
 			return
 		}
+		s.a.updateSessionService()
 		s.logins = nil
 		if s.h.Protocol == "SSH" && !s.opening {
 			s.opening = true
@@ -386,6 +405,7 @@ func (s *session) menu() {
 	open := func(fn func()) func() { return func() { a.doc.CloseDialog(); fn() } }
 	a.doc.ShowDialog(ui.Dialog("会话", col(
 		button("指令集", open(func() { a.commands(s) })),
+		button("笔记", open(func() { a.sessionNotes(s) })),
 		button("AI", open(func() { a.newChat(false, s) })),
 		button("主机监控", open(s.monitor)).Hidden(s.h.InteractiveOnly),
 		button("断开连接", open(func() { a.disconnect(s) })).TextColor(red),

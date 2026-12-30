@@ -155,6 +155,7 @@ func (conn *Conn) verifyHostKey(keys *hostKeys, hostname string, remote net.Addr
 	info := HostKeyInfo{
 		Address: hostname, Type: key.Type(), File: keys.path,
 		Fingerprint: ssh.FingerprintSHA256(key),
+		KnownHost:   len(pending.Want) > 0,
 	}
 	for _, old := range pending.Want {
 		if old.Key.Type() == info.Type {

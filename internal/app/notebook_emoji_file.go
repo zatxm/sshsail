@@ -14,7 +14,9 @@ func openNotebookEmojiSource() notebookEmojiSource {
 		"/usr/share/fonts/noto/NotoColorEmoji.ttf",
 		"/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "android" {
+		paths = []string{"/system/fonts/NotoColorEmoji.ttf"}
+	} else if runtime.GOOS == "windows" {
 		root := os.Getenv("WINDIR")
 		if root == "" {
 			root = `C:\Windows`

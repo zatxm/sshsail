@@ -92,6 +92,7 @@ type sample struct {
 	reclaimable, pageSize uint64
 	addresses             map[string]string
 	mounts                map[string]string
+	parents               map[string]string
 }
 
 const (
@@ -138,7 +139,7 @@ func (r *reader) sample() (s sample, err error) {
 			}
 			r.lastProcesses = len(s.Processes)
 			return s, nil
-		case "=basic", "=disk", "=mounts", "=diskio", "=processes", "=addresses", "=listeners", "=users", "=system", "=hardware", "=gpu":
+		case "=basic", "=disk", "=mounts", "=parents", "=diskio", "=processes", "=addresses", "=listeners", "=users", "=system", "=hardware", "=gpu":
 			section = line
 			continue
 		}
@@ -169,6 +170,8 @@ func (r *reader) sample() (s sample, err error) {
 				}
 				s.io[name] = c
 			}
+		case "=parents":
+			s.addParent(line)
 		case "=mounts":
 			fields := strings.Fields(line)
 			if len(fields) > 6 && len(s.mounts) < maxRows {
@@ -272,6 +275,15 @@ func parseCounts(line string) (string, counts, bool) {
 	return fields[0], counts{number(fields[1]), number(fields[2])}, true
 }
 
+func (s *sample) addParent(line string) {
+	if child, parent, ok := strings.Cut(line, " "); ok && child != "" && parent != "" && len(s.parents) < maxRows {
+		if s.parents == nil {
+			s.parents = make(map[string]string)
+		}
+		s.parents[child] = parent
+	}
+}
+
 func (s *sample) basic(line string) {
 	f := strings.Fields(line)
 	if len(f) < 2 {
@@ -349,7 +361,31 @@ func parseDisk(line string) (Disk, bool) {
 	if total == 0 || !strings.HasPrefix(line, "/") {
 		return Disk{}, false
 	}
-	return Disk{Mount: clean(line), Total: total * 1024, Used: number(parts[2]) * 1024, Available: number(parts[3]) * 1024}, true
+	return Disk{
+		Mount: clean(line), device: parts[0],
+		Total: total * 1024, Used: number(parts[2]) * 1024, Available: number(parts[3]) * 1024,
+	}, true
+}
+
+func auxiliaryMount(source, mount string) bool {
+	// Containers can use an overlay as their only root filesystem.
+	if mount == "/" {
+		return false
+	}
+	switch source {
+	case "tmpfs", "devtmpfs", "udev", "devfs", "ramfs", "shm", "overlay", "none":
+		return true
+	}
+	switch mount {
+	case "/boot", "/boot/efi", "/efi", "/run", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf":
+		return true
+	}
+	top, _, _ := strings.Cut(strings.TrimPrefix(mount, "/"), "/")
+	switch top {
+	case "dev", "proc", "sys", "snap":
+		return true
+	}
+	return strings.HasPrefix(mount, "/run/credentials/") || strings.HasPrefix(mount, "/var/lib/snapd/snap/")
 }
 
 func cutField(line string) (string, string, bool) {

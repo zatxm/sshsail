@@ -186,7 +186,7 @@ func (c *notebookCanvas) applyFormat(at notebookCaret, change func(notebookTextS
 		count += len(item.Formats)
 	}
 	if count > notebookMaxFormats {
-		c.message(c.n.a.tr("笔记文字样式已达上限"))
+		c.message(c.host.tr("笔记文字样式已达上限"))
 		return
 	}
 	b.Formats = next
@@ -205,7 +205,7 @@ func (c *notebookCanvas) applyFormat(at notebookCaret, change func(notebookTextS
 }
 
 func (c *notebookCanvas) selectionTools() *ui.Element {
-	a := c.n.a
+	a := c.host
 	menu := func(icon, label string, choices func(notebookCaret) []ui.MenuItem) *ui.Element {
 		var button *ui.Element
 		button = sizedIconButton(icon, a.tr(label), 15, func() {
@@ -319,7 +319,7 @@ func (c *notebookCanvas) selectionTools() *ui.Element {
 func (c *notebookCanvas) applyLineSpacing(at notebookCaret, value uint16) {
 	block := c.block(at.block)
 	if block == nil || c.formatTarget(at) == nil {
-		c.message(c.n.a.tr("请先在内容块内选择插入位置"))
+		c.message(c.host.tr("请先在内容块内选择插入位置"))
 		return
 	}
 	block.LineSpacing = value
@@ -361,7 +361,7 @@ func (c *notebookCanvas) updateSelectionTools() {
 func (c *notebookCanvas) openMenu(owner *ui.Element, items []ui.MenuItem) {
 	bounds := owner.Bounds()
 	c.menuOpen = true
-	c.n.a.doc.ContextMenu(owner, bounds.X, bounds.Y+bounds.H, items...)
+	c.host.doc.ContextMenu(owner, bounds.X, bounds.Y+bounds.H, items...)
 }
 
 func (c *notebookCanvas) menuEvent(e fego.Event) bool {
@@ -383,6 +383,6 @@ func (c *notebookCanvas) menuEvent(e fego.Event) bool {
 	default:
 		return false
 	}
-	c.n.a.view.Event(e)
+	c.host.view.Event(e)
 	return true
 }

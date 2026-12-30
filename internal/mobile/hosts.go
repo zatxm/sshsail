@@ -60,7 +60,7 @@ func (a *phone) hostForm(old, folder string) {
 		labels = append(labels, get[backup.Identity](a.Items, "identity/"+id).Name)
 	}
 	key := ui.Select(labels, max(0, slices.Index(ids, h.identity(a.Items)))).FloatingLabel("私钥").Height(46).FillWidth()
-	keepAlive := field("保活间隔（秒，0 使用 30 秒）", strconv.Itoa(h.KeepAlive))
+	keepAlive := field("保活间隔（秒，0 使用 "+strconv.Itoa(mobileKeepAliveSeconds)+" 秒）", strconv.Itoa(h.KeepAlive))
 	interactive := ui.Switch("仅交互式登录", h.InteractiveOnly)
 	proxy := ui.Switch("出站代理", h.UseProxy)
 	hops := []string{"不使用通道"}

@@ -101,6 +101,8 @@ var (
 	perfTX        = winCounter{"Network Interface", "Bytes Sent/sec", true}
 	perfRead      = winCounter{"LogicalDisk", "Disk Read Bytes/sec", true}
 	perfWrite     = winCounter{"LogicalDisk", "Disk Write Bytes/sec", true}
+	perfDiskRead  = winCounter{"PhysicalDisk", "Disk Read Bytes/sec", true}
+	perfDiskWrite = winCounter{"PhysicalDisk", "Disk Write Bytes/sec", true}
 	perfSpace     = winCounter{"LogicalDisk", "Free Megabytes", true}
 	perfFree      = winCounter{"LogicalDisk", "% Free Space", true}
 	perfPID       = winCounter{"Process", "ID Process", true}
@@ -221,6 +223,8 @@ func perfSample(cols []perfColumn, values []string, drive string) (Snapshot, err
 		return s, errInvalidSample
 	}
 	disks := map[string]winVolume{}
+	var physical map[string]Transfer
+	var topology sample
 	network := map[string]Transfer{}
 	procs := map[string]Process{}
 	var haveFree bool
@@ -269,6 +273,31 @@ func perfSample(cols []perfColumn, values []string, drive string) (Snapshot, err
 				x.Write = v
 			}
 			network[id] = x
+		case perfDiskRead, perfDiskWrite:
+			// PDH names a disk by its number and drive letters, e.g. "0 C: D:".
+			disk, drives, ok := strings.Cut(id, " ")
+			if !ok || len(physical) >= 512 {
+				continue
+			}
+			if physical == nil {
+				physical = make(map[string]Transfer)
+				topology.parents = make(map[string]string)
+			}
+			rate := physical[disk]
+			if !rate.Valid {
+				for drive := range strings.FieldsSeq(drives) {
+					if len(drive) == 2 && drive[1] == ':' {
+						topology.parents[drive] = disk
+					}
+				}
+			}
+			rate.Valid = true
+			if col.counter == perfDiskRead {
+				rate.Read = v
+			} else {
+				rate.Write = v
+			}
+			physical[disk] = rate
 		case perfRead, perfWrite, perfSpace, perfFree:
 			if len(disks) > 512 {
 				continue
@@ -350,9 +379,16 @@ func perfSample(cols []perfColumn, values []string, drive string) (Snapshot, err
 		}
 		free := uint64(x.free * (1 << 20))
 		d := Disk{SystemVolume: strings.EqualFold(name, drive), Mount: name, Available: free, Total: uint64(size), Used: uint64(size) - free, IO: x.io}
+		if disk := topology.parents[name]; disk != "" {
+			d.IO = physical[disk]
+		}
+		d.device = name
 		s.Disks = append(s.Disks, d)
 	}
 	slices.SortFunc(s.Disks, compareDisks)
+	if len(topology.parents) > 0 {
+		s.Disks = topology.groupDisks(s.Disks)
+	}
 	for _, p := range procs {
 		if p.PID > 0 {
 			s.Processes = append(s.Processes, p)
@@ -498,6 +534,9 @@ func collectWindows(parent context.Context, q query, publish func(Snapshot), run
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	counters := countersFor(q.page)
+	if q.wholeDisks {
+		counters = append(counters, perfDiskRead, perfDiskWrite)
+	}
 	cp := registryValue(run.output(ctx, "reg.exe", "query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage", "/v", "OEMCP"))
 	enc := windowsEncoding(cp)
 	drive := ""
@@ -570,6 +609,12 @@ func collectWindows(parent context.Context, q query, publish func(Snapshot), run
 			if len(names) > 0 {
 				continue
 			}
+		}
+		if !received && q.wholeDisks && ctx.Err() == nil {
+			// PhysicalDisk counters can be disabled independently of LogicalDisk.
+			q.wholeDisks = false
+			counters = countersFor(q.page)
+			continue
 		}
 		if !received {
 			return errors.Join(ErrUnsupported, err)

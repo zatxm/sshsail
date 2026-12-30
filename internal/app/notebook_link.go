@@ -22,7 +22,7 @@ func validNotebookLinkText(text string) bool {
 
 func (c *notebookCanvas) insertLink(at notebookCaret) {
 	if c.formatTarget(at) == nil {
-		c.message(c.n.a.tr("请先在内容块内选择插入位置"))
+		c.message(c.host.tr("请先在内容块内选择插入位置"))
 		return
 	}
 	text := ""
@@ -57,7 +57,7 @@ func (c *notebookCanvas) editLink(w *notebookWidget, token rune, link notebookBl
 }
 
 func (c *notebookCanvas) linkDialog(text, address, action string, accept func(string, string)) {
-	a := c.n.a
+	a := c.host
 	label := ui.TextInput(text).Label(a.tr("显示文字")).FillWidth()
 	target := ui.TextInput(address).Label(a.tr("链接地址")).Placeholder("https://example.com").FillWidth()
 	status := ui.WrappedText("").TextColor(a.cfg.colorTheme().Danger).Hidden(true)
@@ -81,8 +81,12 @@ func (c *notebookCanvas) linkDialog(text, address, action string, accept func(st
 
 func (c *notebookCanvas) openLink(target string) {
 	if validNotebookLinkURL(target) {
-		if err := openBrowserURL(target); err != nil {
-			c.message(c.n.a.tr("无法打开链接"))
+		if c.mobile != nil {
+			if !c.mobile.Browse(target) {
+				c.message("无法打开链接")
+			}
+		} else if err := openBrowserURL(target); err != nil {
+			c.message(c.host.tr("无法打开链接"))
 		}
 	}
 }

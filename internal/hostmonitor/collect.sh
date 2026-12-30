@@ -90,6 +90,22 @@ while IFS= read -r request; do
         cat /proc/self/mountinfo 2>/dev/null
         ;;
     esac
+    case "$request" in *b*)
+        printf '=parents\n'
+        for disk in /sys/block/*; do
+            [ -r "$disk/dev" ] && IFS= read -r id < "$disk/dev" || continue
+            for partition in "$disk"/*/partition; do
+                [ -r "$partition" ] && IFS= read -r part < "${partition%/*}/dev" || continue
+                printf '%s %s\n' "$part" "$id"
+            done
+            # Only assign a mapped volume to a single unambiguous backing device.
+            set -- "$disk"/slaves/*/dev
+            if [ "$#" = 1 ] && [ -r "$1" ] && IFS= read -r backing < "$1"; then
+                printf '%s %s\n' "$id" "$backing"
+            fi
+        done 2>/dev/null
+        ;;
+    esac
     case "$request" in *p*)
         printf '=processes\n'
         # Pass file names through a pipe to avoid exceeding the argument limit

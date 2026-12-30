@@ -134,7 +134,7 @@ func (a *workspace) showZCode() {
 		a.showChat()
 	})
 	settings := iconButton("settings", a.tr("ZCode设置"), a.zCodeSettings)
-	head := a.assistantHeader(a.tr("AI"), fresh, save, history, settings)
+	head := a.assistantHeader("", fresh, save, history, settings)
 	view := ui.Column().Gap(14).Padding(4, 6, 4, 0).FillWidth()
 	// Keep a single retained transcript so expansion and text selection survive
 	// appends. Follow the tail only while the reader is already there.

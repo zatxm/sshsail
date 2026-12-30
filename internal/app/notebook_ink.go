@@ -146,7 +146,7 @@ func (c *notebookCanvas) drawingPointer(e fego.Event) bool {
 			return true
 		}
 		if d.tool != notebookEraser && (len(c.page.Ink) >= notebookInkStrokeLimit || d.points >= notebookInkPointLimit) {
-			c.message(c.n.a.tr("页面笔迹已达上限"))
+			c.message(c.host.tr("页面笔迹已达上限"))
 			return true
 		}
 		d.active, d.last = true, at
@@ -161,9 +161,9 @@ func (c *notebookCanvas) drawingPointer(e fego.Event) bool {
 		return true
 	case fego.PointerMove:
 		if inside {
-			c.n.a.setNotebookCursor("crosshair")
+			c.host.setNotebookCursor("crosshair")
 		} else {
-			c.n.a.setNotebookCursor("")
+			c.host.setNotebookCursor("")
 		}
 		if d.active {
 			c.extendInk(at, false)

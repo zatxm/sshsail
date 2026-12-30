@@ -1,24 +1,17 @@
 package mobile
 
 import (
-	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/zatxm/fego/v26/ui"
+	"github.com/zatxm/sshsail/internal/app"
 	"github.com/zatxm/sshsail/internal/backup"
 	"github.com/zatxm/sshsail/internal/hostmonitor"
 )
 
-type note struct {
-	ID, Title, Body, Link, Folder string
-	Canvas                        bool
-	Updated                       time.Time
-	Document                      json.RawMessage `json:",omitempty"`
-}
 type command struct {
 	Name, Command, Group string
 	ShellScript          bool
@@ -31,37 +24,9 @@ func link(text, desc string, fn func()) *ui.Element {
 func (a *phone) tools() {
 	a.show("工具", nil, scroll(
 		link("指令集", "保存常用命令，可在远程会话中选用", func() { a.commands(nil) }),
-		link("笔记", "记录配置和操作步骤", a.notes),
+		link("笔记", "笔记本、分区与关联主机的页面", a.notes),
 		link("AI", "App 与通用对话", a.assistant),
 		hint("打开 SSH 会话后，从右上角「更多」查看主机监控。")))
-}
-func (a *phone) notes() {
-	views := []*ui.Element{}
-	for _, id := range keys(a.Items, "note") {
-		n := get[note](a.Items, "note/"+id)
-		if !n.plain() {
-			continue
-		}
-		views = append(views, link(n.Title, n.Updated.Local().Format("2006-01-02 15:04"), func() { a.editNote(n) }))
-	}
-	if len(views) == 0 {
-		views = append(views, hint("暂无笔记"))
-	}
-	a.show("笔记", a.tools, scroll(views...), glyph("新增", func() { a.editNote(note{}) }))
-}
-func (a *phone) editNote(n note) {
-	name, body := field("标题", n.Title), ui.TextArea(n.Body).Placeholder("输入笔记").Height(240).FillWidth()
-	controls := []*ui.Element{name, body, primary("保存", func() {
-		if n.ID == "" {
-			n.ID = rand.Text()
-		}
-		n.Title, n.Body = name.Text(), body.Text()
-		a.change(func(r backup.Records) error { return storeNote(r, n) }, a.notes)
-	})}
-	if n.ID != "" {
-		controls = append(controls, a.deleteItem("note/"+n.ID, n.Title, a.notes))
-	}
-	a.show("文本笔记", a.notes, scroll(controls...))
 }
 func (a *phone) deleteItem(k, label string, done func()) *ui.Element {
 	return button("删除", func() {
@@ -116,14 +81,14 @@ func (a *phone) editCommand(c command, s *session) {
 func (s *session) monitor() {
 	a := s.a
 	cpu, mem, net, system := title("—"), title("—"), hint(""), hint(s.h.Address)
-	disks := col()
+	disks := diskPanel{Element: tile().Hidden(true)}
 	a.show("主机监控", s.view, scroll(tile(title(s.h.Name), system),
 		row(tile(hint("CPU"), cpu.FontSize(24).TextColor(blue)).Grow(1), tile(hint("内存"), mem.FontSize(24).TextColor(blue)).Grow(1)),
-		tile(title("网络"), net), disks, hint("每 2 秒更新 · 离开页面后停止采集")))
+		tile(title("网络"), net), disks.Element, hint("每 2 秒更新 · 离开页面后停止采集")))
 	ctx := a.page
 	stream := hostmonitor.Remote(s.conn)
 	go func() {
-		err := hostmonitor.Collect(ctx, stream, hostmonitor.Overview, 2*time.Second, false, func(x hostmonitor.Snapshot) {
+		err := hostmonitor.CollectMobileOverview(ctx, stream, 2*time.Second, func(x hostmonitor.Snapshot) {
 			a.Post(func() {
 				if ctx.Err() != nil {
 					return
@@ -138,11 +103,7 @@ func (s *session) monitor() {
 				if x.Network.Valid {
 					net.SetText("接收 " + size(x.Network.Read) + "/s   发送 " + size(x.Network.Write) + "/s")
 				}
-				var mounts []*ui.Element
-				for _, d := range x.Disks {
-					mounts = append(mounts, tile(title(d.Mount), hint(size(float64(d.Used))+" / "+size(float64(d.Total)))))
-				}
-				disks.Children(mounts...)
+				disks.update(x.Disks)
 			})
 		})
 		if err != nil {
@@ -153,6 +114,47 @@ func (s *session) monitor() {
 			})
 		}
 	}()
+}
+
+type diskPanel struct {
+	*ui.Element
+	rows []diskRow
+}
+
+type diskRow struct {
+	usage, read, write *ui.Element
+}
+
+func (p *diskPanel) update(disks []hostmonitor.Disk) {
+	if len(disks) != len(p.rows) {
+		p.Hidden(len(disks) == 0).Children()
+		p.rows = make([]diskRow, len(disks))
+		for i := range p.rows {
+			if i > 0 {
+				p.Append(ui.Separator())
+			}
+			name := "磁盘"
+			if len(disks) > 1 {
+				name = fmt.Sprintf("磁盘 %d", i+1)
+			}
+			r := diskRow{usage: hint(""), read: hint(""), write: hint("")}
+			read := ui.Row(app.MobileIcon("arrow-down", 16, blue), r.read).AlignItems(ui.Center).Gap(4).Grow(1).Label("读取")
+			write := ui.Row(app.MobileIcon("up", 16, green), r.write).AlignItems(ui.Center).Gap(4).Grow(1).Label("写入")
+			p.rows[i] = r
+			p.Append(col(row(title(name).Grow(1), r.usage), row(read, write)).Gap(6))
+		}
+	}
+	for i, d := range disks {
+		r := p.rows[i]
+		r.usage.SetText(size(float64(d.Used)) + " / " + size(float64(d.Total)))
+		if d.IO.Valid {
+			r.read.SetText(size(d.IO.Read) + "/s")
+			r.write.SetText(size(d.IO.Write) + "/s")
+		} else {
+			r.read.SetText("—")
+			r.write.SetText("—")
+		}
+	}
 }
 
 func storeCommand(r backup.Records, old, label, value string) error {

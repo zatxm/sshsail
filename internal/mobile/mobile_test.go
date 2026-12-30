@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/zatxm/fego/v26/ui"
 	"github.com/zatxm/sshsail/internal/app"
 	"github.com/zatxm/sshsail/internal/backup"
+	"github.com/zatxm/sshsail/internal/hostmonitor"
 	"github.com/zatxm/sshsail/internal/sshconn"
 	"github.com/zatxm/sshsail/internal/term"
 )
@@ -38,12 +40,12 @@ func TestPhoneSyncTrustPath(t *testing.T) {
 }
 
 func TestMobileKeepAlive(t *testing.T) {
-	for seconds, want := range map[int]int{0: 30, 12: 12} {
+	for seconds, want := range map[int]int{0: 15, 1: 1, 12: 12, 90: 90} {
 		h := sampleHost()
 		h.KeepAlive = seconds
 		cfg, _, err := connectionConfig(h, nil, "", "", nil)
 		k := cfg.KeepAlive
-		if err != nil || k.Interval != time.Duration(want)*time.Second || k.Timeout != 0 || k.CountMax == nil || *k.CountMax != 3 {
+		if err != nil || k.Interval != time.Duration(want)*time.Second || k.Timeout != 0 || k.CountMax == nil || *k.CountMax != max(3, (120+want-1)/want) {
 			t.Fatalf("interval %d: %+v, %v", seconds, k, err)
 		}
 	}
@@ -182,7 +184,12 @@ func TestWebDAVPreservesDesktopAndStopsOnConflict(t *testing.T) {
 	archive := backup.Records{}
 	put(archive, "host/Remote", map[string]any{"Name": "Remote", "Protocol": "RDP"})
 	put(archive, "device/preferences", map[string]bool{"GPU": true})
-	put(archive, "note/Canvas", map[string]any{"ID": "Canvas", "Canvas": true, "Document": map[string]any{}})
+	page := app.NewNote(archive, "运维/服务器", "巡检")
+	page.AppendText("systemctl status")
+	if err := app.StoreNote(archive, page); err != nil {
+		t.Fatal(err)
+	}
+	key := "note/" + page.ID
 	put(archive, "trust/known_hosts", "unrelated")
 	pass := "test-only-pass"
 	data, err := backup.Seal(archive, pass)
@@ -215,7 +222,7 @@ func TestWebDAVPreservesDesktopAndStopsOnConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Base) != 2 || len(s.Items) != 3 || h.login(s.Items).Password != "private" {
+	if len(s.Base) != 5 || len(s.Items) != 6 || !bytes.Equal(s.Items[key], archive[key]) || !bytes.Equal(s.Base[key], archive[key]) || h.login(s.Items).Password != "private" {
 		t.Fatal("unexpected local records")
 	}
 	merged, err := backup.Open(uploaded, pass)
@@ -229,6 +236,23 @@ func TestWebDAVPreservesDesktopAndStopsOnConflict(t *testing.T) {
 		if !bytes.Equal(merged[k], raw) {
 			t.Fatal("modified", k)
 		}
+	}
+	phoneEdit := maps.Clone(s.Items)
+	edited := get[note](phoneEdit, key)
+	edited.AppendText("phone")
+	if err := app.StoreNote(phoneEdit, edited); err != nil {
+		t.Fatal(err)
+	}
+	next, err := app.MergeRecords(s.selection(s.Base), s.selection(phoneEdit), s.selection(merged))
+	if err != nil || !bytes.Equal(next[key], phoneEdit[key]) {
+		t.Fatal("phone edit was not merged", err)
+	}
+	page.AppendText("desktop")
+	if err := app.StoreNote(merged, page); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.MergeRecords(s.selection(s.Base), s.selection(phoneEdit), s.selection(merged)); err == nil {
+		t.Fatal("concurrent page edits silently overwritten")
 	}
 	local := maps.Clone(s.Items)
 	h.Address = "changed.test"
@@ -344,5 +368,122 @@ func TestUpdatePreferencesAndForeground(t *testing.T) {
 	_, saved, err := openVault(dir, key)
 	if err != nil || !saved.DisableAutoUpdate || !saved.updateProxy() {
 		t.Fatal("lost update preferences", err)
+	}
+}
+
+func TestPhoneMonitorDisks(t *testing.T) {
+	p := diskPanel{Element: tile().Hidden(true)}
+	display := ui.NewTester(scroll(p.Element), 320, 600)
+	defer display.Close()
+	disks := []hostmonitor.Disk{
+		{Mount: "/", Total: 40 << 30, Used: 9 << 30},
+		{Mount: "/data", Total: 2 << 40, IO: hostmonitor.Transfer{Valid: true}},
+	}
+	p.update(disks)
+	display.Step()
+	if len(p.rows) != 2 || p.rows[0].read.Text() != "—" || p.rows[1].write.Text() != "0.0 B/s" {
+		t.Fatal("unexpected disk list or missing sample shown as zero")
+	}
+	first := p.rows[0]
+	disks[0].IO = hostmonitor.Transfer{Valid: true, Read: 2048, Write: 3 << 20}
+	p.update(disks)
+	display.Step()
+	if p.rows[0] != first || first.read.Text() != "2.0 KiB/s" || first.write.Text() != "3.0 MiB/s" ||
+		first.usage.Text() != "9.0 GiB / 40.0 GiB" || first.read.Bounds().Y != first.write.Bounds().Y {
+		t.Fatal("wrong rate, layout or row rebuilt")
+	}
+	p.update(disks[1:])
+	display.Step()
+	if len(p.rows) != 1 || p.rows[0].usage.Text() != "0.0 B / 2.0 TiB" {
+		t.Fatal("removed disk still visible")
+	}
+	before := display.Snapshot()
+	disks[1].Mount = "/another-mount"
+	p.update(disks[1:])
+	display.Step()
+	if !bytes.Equal(before.Pix, display.Snapshot().Pix) {
+		t.Fatal("mount path changed the single-disk display")
+	}
+	p.update(nil)
+	display.Step()
+	if len(p.rows) != 0 {
+		t.Fatal("empty disk section retained old rows")
+	}
+}
+
+func TestSessionServiceLifetime(t *testing.T) {
+	var starts []bool
+	a := &phone{sessionService: func(on bool) { starts = append(starts, on) }}
+	first, second := &session{a: a}, &session{a: a}
+	a.sessions = []*session{first, second}
+	a.updateSessionService()
+	first.phase = sshconn.PhaseConnected
+	a.updateSessionService()
+	second.phase = sshconn.PhaseConnected
+	a.updateSessionService()
+	first.end("disconnected")
+	if len(starts) != 1 || !starts[0] {
+		t.Fatalf("foreground service should be shared: %v", starts)
+	}
+	a.remove(second)
+	a.remove(first)
+	if len(starts) != 2 || starts[1] {
+		t.Fatalf("last session did not stop service: %v", starts)
+	}
+}
+
+func TestPhoneChatChoiceKeepsArrowSeparate(t *testing.T) {
+	for _, icon := range []string{"terminal", ""} {
+		button := chatChoice("选择连接").Width(134)
+		choiceLabel(button, icon, "短名")
+		display := ui.NewTester(button, 134, 40)
+		before := display.Snapshot()
+		choiceLabel(button, icon, strings.Repeat("production-主机", 10))
+		display.Step()
+		after := display.Snapshot()
+		// The last 19 pixels contain only the disclosure icon and right inset.
+		changed := false
+		for y := 0; y < 40; y++ {
+			for x := 0; x < 134; x++ {
+				if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+					if x >= 115 {
+						t.Fatalf("label overlaps icon at %d,%d", x, y)
+					}
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			t.Fatal("selection label did not update")
+		}
+		display.Close()
+	}
+}
+
+func TestPhoneChatSessionPicker(t *testing.T) {
+	a := &phone{state: state{Items: backup.Records{}, AI: aiConfig{URL: "https://example.invalid", Model: "long-name-chat-model"}}}
+	a.init(nil)
+	defer func() { a.leave() }()
+	s := &session{a: a, h: sampleHost(), phase: sshconn.PhaseConnected}
+	s.h.Name = strings.Repeat("server", 9)
+	a.sessions = []*session{s}
+	a.newChat(false, s)
+	test := ui.NewDocumentTester(a.doc, 360, 720)
+	defer test.Close()
+	test.Click(200, 567)
+	if !a.doc.OverlayOpen() {
+		t.Fatal("session choices did not open")
+	}
+	test.Click(100, 347)
+	if a.chatSession != nil || a.doc.OverlayOpen() {
+		t.Fatal("could not clear selected terminal")
+	}
+	test.Click(48, 567)
+	if !a.doc.OverlayOpen() {
+		t.Fatal("mode choices did not open")
+	}
+	test.Click(100, 409)
+	if !a.general || a.chatSession != nil {
+		t.Fatal("general chat retained terminal selection")
 	}
 }

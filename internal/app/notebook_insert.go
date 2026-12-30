@@ -32,7 +32,10 @@ func (a *workspace) editingNotebookCanvas() *notebookCanvas {
 }
 
 func (a *workspace) captureNotebookCaret(nodes []fego.AccessNode) {
-	c := a.editingNotebookCanvas()
+	a.editingNotebookCanvas().captureSelection(nodes)
+}
+
+func (c *notebookCanvas) captureSelection(nodes []fego.AccessNode) {
 	if c == nil {
 		return
 	}
@@ -102,7 +105,7 @@ func (c *notebookCanvas) insertAtCaret(at notebookCaret, inserted notebookBlock)
 	}
 	block, item := c.block(at.block), c.block(at.item)
 	if block == nil || item == nil || item.Text != at.text || item.Asset != "" {
-		c.message(c.n.a.tr("插入位置已变化，请重新选择"))
+		c.message(c.host.tr("插入位置已变化，请重新选择"))
 		return false
 	}
 	inline := block.Kind == "group"
@@ -151,7 +154,7 @@ func (c *notebookCanvas) insertAtCaret(at notebookCaret, inserted notebookBlock)
 		count++
 	}
 	if count > notebookMaxBlocks {
-		c.message(c.n.a.tr("页面内容块已达上限"))
+		c.message(c.host.tr("页面内容块已达上限"))
 		return false
 	}
 	if inserted.Kind == "table" {
@@ -181,7 +184,7 @@ func (c *notebookCanvas) insertAtCaret(at notebookCaret, inserted notebookBlock)
 }
 
 func (c *notebookCanvas) blockLineMenu(parent, id string, items []ui.MenuItem) []ui.MenuItem {
-	a := c.n.a
+	a := c.host
 	before, _ := c.blankLineBeside(parent, id, true)
 	after, _ := c.blankLineBeside(parent, id, false)
 	return append(items,
@@ -329,7 +332,7 @@ func (c *notebookCanvas) insertLineBesideItem(parent, id string, before bool) {
 		}
 	}
 	if c.page.blockCount()+added > notebookMaxBlocks {
-		c.message(c.n.a.tr("页面内容块已达上限"))
+		c.message(c.host.tr("页面内容块已达上限"))
 		return
 	}
 	if group == nil {

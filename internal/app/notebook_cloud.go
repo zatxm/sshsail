@@ -100,7 +100,26 @@ func notebookAttachmentCipher(key string) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(enc)
 }
 
+type NotebookObject func(context.Context, SyncTarget, string, []byte) ([]byte, error)
+
+func (p syncPrefs) NoteTarget() string { return notebookAttachmentTarget(p) }
+
+func desktopNoteObject(secret string) NotebookObject {
+	return func(ctx context.Context, target SyncTarget, method string, data []byte) ([]byte, error) {
+		result, err := remoteObject(ctx, target, secret, method, data, "")
+		return result.data, err
+	}
+}
+
 func uploadNotebookAttachment(ctx context.Context, p syncPrefs, name string, raw []byte) (notebookBlock, error) {
+	secret, err := p.credential("")
+	if err != nil {
+		return notebookBlock{}, err
+	}
+	return uploadNoteFile(ctx, p, name, raw, secret, desktopNoteObject(secret))
+}
+
+func uploadNoteFile(ctx context.Context, p syncPrefs, name string, raw []byte, secret string, object NotebookObject) (notebookBlock, error) {
 	var empty notebookBlock
 	if len(raw) > notebookCloudAttachmentLimit {
 		return empty, errNotebookAttachmentTooLarge
@@ -109,10 +128,6 @@ func uploadNotebookAttachment(ctx context.Context, p syncPrefs, name string, raw
 		return empty, errors.New("无效的笔记附件")
 	}
 	if err := p.validate(); err != nil {
-		return empty, err
-	}
-	secret, err := p.credential("")
-	if err != nil {
 		return empty, err
 	}
 	var key [32]byte
@@ -139,18 +154,22 @@ func uploadNotebookAttachment(ctx context.Context, p syncPrefs, name string, raw
 	if err != nil {
 		return empty, err
 	}
-	if _, err = remoteObject(ctx, target, secret, "PUT", data, ""); err != nil {
+	if _, err = object(ctx, target, "PUT", data); err != nil {
 		return empty, err
 	}
 	return b, nil
 }
 
 func downloadNotebookAttachment(ctx context.Context, p syncPrefs, b notebookBlock) ([]byte, error) {
-	target, err := notebookAttachmentObject(p, b)
+	secret, err := p.credential("")
 	if err != nil {
 		return nil, err
 	}
-	secret, err := p.credential("")
+	return downloadNoteFile(ctx, p, b, desktopNoteObject(secret))
+}
+
+func downloadNoteFile(ctx context.Context, p syncPrefs, b notebookBlock, object NotebookObject) ([]byte, error) {
+	target, err := notebookAttachmentObject(p, b)
 	if err != nil {
 		return nil, err
 	}
@@ -162,18 +181,18 @@ func downloadNotebookAttachment(ctx context.Context, p syncPrefs, b notebookBloc
 	if target.isSnippet() {
 		method = "notebook-attachment"
 	}
-	result, err := remoteObject(ctx, target, secret, method, nil, "")
+	result, err := object(ctx, target, method, nil)
 	if err != nil {
 		return nil, err
 	}
-	if result.data == nil {
+	if result == nil {
 		return nil, errors.New("云端附件不存在")
 	}
-	if len(result.data) <= notebookLocalAttachmentLimit+box.Overhead() ||
-		len(result.data) > notebookCloudAttachmentLimit+box.Overhead() {
+	if len(result) <= notebookLocalAttachmentLimit+box.Overhead() ||
+		len(result) > notebookCloudAttachmentLimit+box.Overhead() {
 		return nil, errors.New("无效的笔记附件")
 	}
-	raw, err := box.Open(result.data[:0], nil, result.data, []byte(b.Asset))
+	raw, err := box.Open(result[:0], nil, result, []byte(b.Asset))
 	if err != nil {
 		return nil, errors.New("云端附件校验失败")
 	}

@@ -111,6 +111,7 @@ func (c *cloudClient) object(ctx context.Context, method string, data []byte, pr
 	stop := context.AfterFunc(ctx, conn.Cancel)
 	defer stop()
 	var last uint64
+	var trusted bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -124,18 +125,29 @@ func (c *cloudClient) object(ctx context.Context, method string, data []byte, pr
 		last = st.Version
 		switch st.Phase {
 		case sshconn.PhaseHostKeyPrompt:
-			if st.HostKey.Changed || c.challenge == nil {
+			if st.HostKey.KnownHost {
+				return nil, "", errors.New("备份主机的密钥已改变，请核对新指纹")
+			}
+			if c.challenge == nil {
 				return nil, "", errors.New("请先测试连接并核实主机密钥")
 			}
-			if err = c.challenge(st.Endpoint.Host + "\n" + st.HostKey.Type + "\n" + st.HostKey.Fingerprint); err != nil {
+			if err = c.challenge(st.HostKey.Address + "\n" + st.HostKey.Type + "\n" + st.HostKey.Fingerprint); err != nil {
 				return nil, "", err
 			}
+			trusted = true
 			conn.TrustHostKey(true)
 		case sshconn.PhasePasswordPrompt, sshconn.PhaseKeyPassphrasePrompt:
 			if !logins.submit(conn, st) {
 				return nil, "", errors.New("请检查同步主机和通道的登录凭据")
 			}
 		case sshconn.PhaseConnected:
+			if trusted && cfg.HostName != "" && method != "probe" && c.s.Scope.Trust {
+				raw, err := os.ReadFile(c.trust)
+				if err != nil {
+					return nil, "", err
+				}
+				put(c.s.Items, trustKey, string(raw))
+			}
 			return p.SSHObject(ctx, conn.Client(), method, data, prev)
 		case sshconn.PhaseFailed, sshconn.PhaseClosed:
 			return nil, "", errors.New("无法连接同步主机，请检查地址、登录信息和主机密钥")
@@ -159,11 +171,6 @@ func (s state) selection(r backup.Records) backup.Records {
 		switch kind {
 		case "host", "login", "key-link", "tunnel-login", "tunnel-key-link":
 			if r["host/"+id] != nil && !get[host](r, "host/"+id).mobileProtocol() {
-				delete(out, k)
-			}
-		case "note":
-			n := get[note](r, k)
-			if !n.plain() {
 				delete(out, k)
 			}
 		}

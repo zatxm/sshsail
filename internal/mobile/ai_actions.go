@@ -3,7 +3,6 @@ package mobile
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/zatxm/sshsail/internal/app"
 	"github.com/zatxm/sshsail/internal/backup"
@@ -231,7 +229,7 @@ func (t *aiTask) apply(v app.AIAction) (string, error) {
 			}
 			if kind == "note" {
 				n := get[note](r, "note/"+id)
-				if !n.plain() || v.Folder != "" && v.Folder != n.Folder {
+				if v.Folder != "" && v.Folder != n.Folder {
 					continue
 				}
 				title = n.Title
@@ -261,22 +259,31 @@ func (t *aiTask) apply(v app.AIAction) (string, error) {
 		var n note
 		for _, id := range keys(r, "note") {
 			x := get[note](r, "note/"+id)
+			if v.Host != "" && !linkedNote(x, get[host](r, "host/"+v.Host)) {
+				continue
+			}
 			if x.Title != v.Title || v.Folder != "" && v.Folder != x.Folder {
 				continue
 			}
-			if n.ID != "" || !x.plain() {
-				return "", errors.New("重名或富文本笔记，请在桌面端操作")
+			if n.ID != "" {
+				return "", errors.New("存在重名笔记，请指定分区")
 			}
 			n = x
 		}
-		if v.Host != "" || v.Name == "create_note" && v.Folder != "" && r["folder/"+v.Folder] == nil {
-			return "", errors.New("手机端仅支持普通文本笔记")
+		if v.Name == "create_note" && v.Folder != "" && r["folder/"+v.Folder] == nil {
+			return "", errors.New("未找到笔记分区")
 		}
 		if v.Name == "create_note" {
 			if n.ID != "" {
 				return "", errors.New("已存在同名笔记")
 			}
-			n = note{ID: rand.Text(), Title: v.Title, Folder: v.Folder}
+			n = app.NewNote(r, v.Folder, v.Title)
+			if v.Host != "" {
+				if r["host/"+v.Host] == nil {
+					return "", errors.New("未找到主机")
+				}
+				n.Hosts = []string{v.Host}
+			}
 		} else if n.ID == "" {
 			return "", errors.New("未找到笔记")
 		}
@@ -288,16 +295,13 @@ func (t *aiTask) apply(v app.AIAction) (string, error) {
 			return write(func(items backup.Records) error { return storeNote(items, n) })
 		}
 		if v.Name == "read_note" {
-			return n.Body, nil
+			return n.Text(), nil
 		}
 		if v.Name == "open_note" {
-			t.navigate = func() { a.editNote(n) }
+			t.navigate = func() { a.editNote(n.ID, a.notes) }
 			return "打开笔记 · " + n.Title, nil
 		}
-		if n.Body != "" {
-			n.Body += "\n"
-		}
-		n.Body += v.Content
+		n.AppendText(v.Content)
 		return write(func(items backup.Records) error { return storeNote(items, n) })
 	case "get_preferences":
 		return "terminal_palette: " + cmp.Or(a.paletteName(), "SshSail"), nil
@@ -378,25 +382,9 @@ func (t *aiTask) apply(v app.AIAction) (string, error) {
 	return "", errors.New("手机端暂不支持此操作")
 }
 
-func (n note) plain() bool {
-	return !n.Canvas && (len(n.Document) == 0 || string(n.Document) == "null")
-}
 func storeNote(items backup.Records, n note) error {
-	if !n.plain() || !validName(n.Title) || len(n.Body) > 1<<20 {
-		return errors.New("请填写标题，正文不超过 1 MiB")
+	if !validName(n.Title) {
+		return errors.New("请填写标题")
 	}
-	key := "note/" + n.ID
-	m := get[backup.Records](items, key)
-	if m == nil {
-		m = backup.Records{}
-	}
-	put(m, "ID", n.ID)
-	put(m, "Title", n.Title)
-	if n.Folder != "" {
-		put(m, "Folder", n.Folder)
-	}
-	put(m, "Body", n.Body)
-	put(m, "Updated", time.Now().UTC())
-	put(items, key, m)
-	return nil
+	return app.StoreNote(items, n)
 }

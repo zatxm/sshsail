@@ -34,14 +34,22 @@ func writeNotebookArchive(file, target string) error {
 			delete(records, key)
 		}
 	}
-	data, err := json.Marshal(backup.Envelope{Format: notebookArchiveFormat, Records: records})
+	data, err := encodeNotebookArchive(records)
 	if err != nil {
 		return err
 	}
-	if len(data) > backup.MaxSize {
-		return errors.New("备份超过64MiB")
-	}
 	return writeAtomic(target, bytes.NewReader(data))
+}
+
+func encodeNotebookArchive(records backup.Records) ([]byte, error) {
+	data, err := json.Marshal(backup.Envelope{Format: notebookArchiveFormat, Records: records})
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > backup.MaxSize {
+		return nil, errors.New("备份超过64MiB")
+	}
+	return data, nil
 }
 
 // Restore as new notebooks, assigning fresh page and asset IDs so an archive
@@ -50,6 +58,40 @@ func readNotebookArchive(file, source string) (noteLibrary, error) {
 	data, err := readBackupFile(source)
 	if err != nil {
 		return noteLibrary{}, err
+	}
+	incoming, err := decodeNotebookArchive(data)
+	if err != nil {
+		return noteLibrary{}, err
+	}
+	var created []string
+	lib, err := changeNotes(file, func(l *noteLibrary) error {
+		return l.importNotebook(incoming, func(dir, id string, data []byte) error {
+			if err := writeNotebookFile(file, dir, id, data); err != nil {
+				return err
+			}
+			created = append(created, notebookPath(file, dir, id))
+			return nil
+		}, func(note libraryNote) error {
+			if err := writeNotebookPage(file, note.ID, *note.Document); err != nil {
+				return err
+			}
+			created = append(created, notebookPath(file, notebookPages, note.ID+".json"))
+			note.Document = nil
+			l.Notes = append(l.Notes, note)
+			return nil
+		})
+	})
+	if err != nil {
+		for _, path := range created {
+			_ = os.Remove(path)
+		}
+	}
+	return lib, err
+}
+
+func decodeNotebookArchive(data []byte) (noteLibrary, error) {
+	if len(data) > backup.MaxSize {
+		return noteLibrary{}, errors.New("备份超过64MiB")
 	}
 	var archive backup.Envelope
 	bad := errors.New("无效的笔记本文件")
@@ -75,64 +117,55 @@ func readNotebookArchive(file, source string) (noteLibrary, error) {
 			return noteLibrary{}, bad
 		}
 	}
-	var created []string
-	lib, err := changeNotes(file, func(l *noteLibrary) error {
-		folders := make(map[string]string)
-		for _, old := range incoming.Folders {
-			original, sub, _ := strings.Cut(old, "/")
-			book := folders[original]
-			if book == "" {
-				book = original
-				for counter := 2; l.folderExists(book); counter++ {
-					book = fmt.Sprintf("%s (%d)", original, counter)
-				}
-				l.Folders = append(l.Folders, book)
-				folders[original] = book
+	return incoming, nil
+}
+
+func (l *noteLibrary) importNotebook(incoming noteLibrary, asset func(string, string, []byte) error, page func(libraryNote) error) error {
+	folders := make(map[string]string)
+	for _, old := range incoming.Folders {
+		original, sub, _ := strings.Cut(old, "/")
+		book := folders[original]
+		if book == "" {
+			book = original
+			for counter := 2; l.folderExists(book); counter++ {
+				book = fmt.Sprintf("%s (%d)", original, counter)
 			}
-			if sub != "" {
-				l.Folders = append(l.Folders, book+"/"+sub)
-			}
+			l.Folders = append(l.Folders, book)
+			folders[original] = book
 		}
-		assets := make(map[string]string)
-		for _, note := range incoming.Notes {
-			doc := note.Document
-			for block := range doc.contents {
-				if block.Asset == "" || block.Cloud != nil {
-					continue
-				}
-				key := block.Kind + "/" + block.Asset
-				if assets[key] == "" {
-					dir, data := notebookImages, incoming.Images[block.Asset]
-					if block.Kind == "file" {
-						dir, data = notebookFiles, incoming.Files[block.Asset]
-					}
-					id := rand.Text()
-					if err := writeNotebookFile(file, dir, id, data); err != nil {
-						return err
-					}
-					created = append(created, notebookPath(file, dir, id))
-					assets[key] = id
-				}
-				block.Asset = assets[key]
-			}
-			book, sub, _ := strings.Cut(note.Folder, "/")
-			note.ID, note.Folder, note.Updated = rand.Text(), folders[book]+"/"+sub, time.Now().UTC()
-			doc.Revision = rand.Text()
-			if err := writeNotebookPage(file, note.ID, *doc); err != nil {
-				return err
-			}
-			created = append(created, notebookPath(file, notebookPages, note.ID+".json"))
-			note.Document = nil
-			l.Notes = append(l.Notes, note)
-		}
-		return nil
-	})
-	if err != nil {
-		for _, path := range created {
-			_ = os.Remove(path)
+		if sub != "" {
+			l.Folders = append(l.Folders, book+"/"+sub)
 		}
 	}
-	return lib, err
+	assets := make(map[string]string)
+	for _, note := range incoming.Notes {
+		doc := note.Document
+		for block := range doc.contents {
+			if block.Asset == "" || block.Cloud != nil {
+				continue
+			}
+			key := block.Kind + "/" + block.Asset
+			if assets[key] == "" {
+				dir, data := notebookImages, incoming.Images[block.Asset]
+				if block.Kind == "file" {
+					dir, data = notebookFiles, incoming.Files[block.Asset]
+				}
+				id := rand.Text()
+				if err := asset(dir, id, data); err != nil {
+					return err
+				}
+				assets[key] = id
+			}
+			block.Asset = assets[key]
+		}
+		book, sub, _ := strings.Cut(note.Folder, "/")
+		note.ID, note.Folder, note.Updated = rand.Text(), folders[book]+"/"+sub, time.Now().UTC()
+		doc.Revision = rand.Text()
+		if err := page(note); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (n *notesView) notebookArchive(save bool) {

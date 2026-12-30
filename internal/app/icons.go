@@ -625,6 +625,9 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			line(10, 8, 10, 14)
 		case "down":
 			path(5, 8, 10, 13, 15, 8)
+		case "arrow-down":
+			path(4, 10, 10, 16, 16, 10)
+			line(10, 3, 10, 16)
 		case "up":
 			path(4, 10, 10, 4, 16, 10)
 			line(10, 4, 10, 17)

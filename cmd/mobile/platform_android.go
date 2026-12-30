@@ -19,7 +19,7 @@ static int requestActivity(void *name, int n, int operation){
  if(attach && (*vm)->AttachCurrentThread(vm,&env,NULL)!=JNI_OK)return 0;
  jbyteArray arg=(*env)->NewByteArray(env,n);
  if(n)(*env)->SetByteArrayRegion(env,arg,0,n,name);
- const char *action=operation==2 ? "install" : operation==1 ? "browse" : "pick";
+ const char *action=operation==3 ? "sessions" : operation==2 ? "install" : operation==1 ? "browse" : "pick";
  jmethodID method=(*env)->GetStaticMethodID(env,activity,action,"([B)V");
  if(method)(*env)->CallStaticVoidMethod(env,activity,method,arg);
  int ok=!(*env)->ExceptionCheck(env);
@@ -82,4 +82,12 @@ func browse(target string) bool {
 
 func install(version string) bool {
 	return C.requestActivity(unsafe.Pointer(unsafe.StringData(version)), C.int(len(version)), 2) != 0
+}
+
+func sessionService(active bool) {
+	var enabled byte
+	if active {
+		enabled = 1
+	}
+	C.requestActivity(unsafe.Pointer(&enabled), 1, 3)
 }

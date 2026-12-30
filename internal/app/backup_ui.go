@@ -24,14 +24,6 @@ type syncConnectionTest struct {
 	err     error
 }
 
-func (a *workspace) syncTestContext(ctx context.Context, p syncPrefs) context.Context {
-	if p.isFileServer() {
-		ctx = context.WithValue(ctx, promptWorkspace{}, a)
-		ctx = context.WithValue(ctx, sshAllowTestTrust{}, true)
-	}
-	return ctx
-}
-
 func testSyncTarget(ctx context.Context, p syncPrefs, entered string) error {
 	credential, err := p.credential(entered)
 	if err != nil {
@@ -324,7 +316,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 	}
 	scope := a.cfg.BackupScope
 	device := true
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel := context.WithCancel(a.connectionContext())
 	a.backupCancel = cancel
 	a.backupBusy, a.backupMode = true, mode
 	a.refreshBackupPage()
@@ -368,7 +360,7 @@ func (a *workspace) runBackup(mode, file, pass string, settings syncPrefs, uploa
 						if mode == "remote" {
 							var obj remoteBackup
 							stage = "read-remote"
-							obj, err = remoteObject(ctx, settings, credential, "GET", nil, "")
+							obj, err = readCloudBackup(ctx, settings, credential, "GET", local)
 							if err == nil && obj.version == "" {
 								err = errors.New("远程服务尚无备份")
 							}
@@ -653,7 +645,7 @@ func (a *workspace) testSync(p syncPrefs) *syncConnectionTest {
 	probe := &syncConnectionTest{target: p}
 	a.syncTests[p.ID] = probe
 	a.refreshBackupPage()
-	ctx := a.syncTestContext(a.connectionContext(), p)
+	ctx := a.connectionContext()
 	go func() {
 		err := testSyncTarget(ctx, p, "")
 		a.post(func() {

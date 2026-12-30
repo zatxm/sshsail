@@ -32,6 +32,9 @@ func askpass() int {
 	} else if os.Getenv("SSH_ASKPASS_PROMPT") == "none" {
 		kind = "info"
 	}
+	if os.Getenv("SSHSAIL_ASKPASS_CONFIRM_ONLY") == "1" && kind != "confirm" {
+		return 1
+	}
 	ctx := context.WithValue(context.Background(), connectionLocale{}, os.Getenv("SSHSAIL_ASKPASS_LANG"))
 	answer, err := systemPrompt(ctx, kind, "SshSail · SSH", prompt)
 	if err != nil {
@@ -109,8 +112,7 @@ func connectFileTransfer(ctx context.Context, p Profile, shared *ssh.Client, tes
 	if err != nil {
 		return nil, err
 	}
-	// Only a user-initiated connection test can ask to trust a new sync host.
-	confirmTrust := p.manualSync && ctx.Value(sshAllowTestTrust{}) == true
+	confirmTrust := test && canPromptSyncTrust(ctx)
 	base, dir, err := connectionArgs(p, test && !confirmTrust)
 	if err != nil {
 		return nil, err
@@ -120,6 +122,10 @@ func connectFileTransfer(ctx context.Context, p Profile, shared *ssh.Client, tes
 	cmd.Dir = dir
 	language, _ := ctx.Value(connectionLocale{}).(string)
 	cmd.Env = append(os.Environ(), "SSHSAIL_ASKPASS_LANG="+language, "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force", "SSHSAIL_ASKPASS=1")
+	if confirmTrust && !(p.manualSync && ctx.Value(sshSyncMethod{}) == "probe") {
+		// Accept a first-use confirmation without enabling password prompts on scheduled jobs.
+		cmd.Env = append(cmd.Env, "SSHSAIL_ASKPASS_CONFIRM_ONLY=1")
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

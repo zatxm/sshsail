@@ -44,10 +44,13 @@ func (a *phone) readDocument(limit int) (document, error) {
 	return document{f.Name(), b}, err
 }
 func (a *phone) writeDocument(ctx context.Context, prefix, ext string, data []byte) (string, error) {
+	return a.saveDocument(ctx, prefix+time.Now().Format("20060102-150405")+ext, data)
+}
+func (a *phone) saveDocument(ctx context.Context, name string, data []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	f, err := a.pick(prefix + time.Now().Format("20060102-150405") + ext)
+	f, err := a.pick(name)
 	if err != nil {
 		return "", err
 	}

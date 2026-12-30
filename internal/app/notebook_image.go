@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/jpeg"
@@ -33,7 +34,11 @@ func fitNotebookImage(img image.Image, alignLeft bool) *ui.Element {
 }
 
 func (c *notebookCanvas) pickImage(at notebookCaret) {
-	a := c.n.a
+	if c.mobile != nil {
+		c.mobile.pick(at, true)
+		return
+	}
+	a := c.host
 	a.filePicker(a.tr("插入图片"), a.tr("打开"), "", false, func(path string) {
 		c.importFile(path, true, at)
 	}, zenity.FileFilter{Name: a.tr("图片文件"), Patterns: []string{"*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"}, CaseFold: true})
@@ -44,7 +49,7 @@ func (c *notebookCanvas) pasteImage(at notebookCaret) {
 }
 
 func (c *notebookCanvas) loadVisibleThumbnail() {
-	if c.closed || c.loading || !c.thumbnailsDirty || c.n.a.app == nil {
+	if c.closed || c.loading || !c.thumbnailsDirty || c.host.app == nil {
 		return
 	}
 	view := c.layer.Bounds()
@@ -63,9 +68,10 @@ func (c *notebookCanvas) loadVisibleThumbnail() {
 		w.requested = true
 		asset := c.block(w.id).Asset
 		c.loading = true
+		read := c.imageReader(asset, true)
 		go func() {
-			img, err := readNotebookThumbnail(c.n.file, asset)
-			c.n.a.post(func() {
+			img, err := read()
+			c.host.post(func() {
 				c.loading = false
 				if c.closed {
 					return
@@ -75,7 +81,7 @@ func (c *notebookCanvas) loadVisibleThumbnail() {
 						continue
 					}
 					if err != nil {
-						w.picture.Children(ui.Text(c.n.a.tr("无法读取图片")).TextColor(ui.Light.Muted))
+						w.picture.Children(ui.Text(c.host.tr("无法读取图片")).TextColor(ui.Light.Muted))
 					} else {
 						w.picture.Children(fitNotebookImage(img, true))
 					}
@@ -111,9 +117,10 @@ func (c *notebookCanvas) loadFlowThumbnail(w *notebookWidget, view ui.Rect) bool
 		w.flow.images[run.token] = nil
 		asset := item.object(run.token).Asset
 		c.loading = true
+		read := c.imageReader(asset, true)
 		go func() {
-			img, err := readNotebookThumbnail(c.n.file, asset)
-			c.n.a.post(func() {
+			img, err := read()
+			c.host.post(func() {
 				c.loading = false
 				if c.closed {
 					return
@@ -152,6 +159,18 @@ func readNotebookThumbnail(file, asset string) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	thumb, err := notebookThumbnail(raw)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, thumb, &jpeg.Options{Quality: 80}); err == nil {
+		_ = writeNotebookFile(file, notebookThumbnails, key, out.Bytes())
+	}
+	return thumb, nil
+}
+
+func notebookThumbnail(raw []byte) (image.Image, error) {
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
@@ -161,25 +180,51 @@ func readNotebookThumbnail(file, asset string) (image.Image, error) {
 	w, h := max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))
 	thumb := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), src, b, draw.Src, nil)
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, thumb, &jpeg.Options{Quality: 80}); err == nil {
-		_ = writeNotebookFile(file, notebookThumbnails, key, out.Bytes())
-	}
 	return thumb, nil
 }
 
+// Snapshot the immutable record on the UI thread before decoding off-thread.
+func (c *notebookCanvas) imageReader(asset string, thumbnail bool) func() (image.Image, error) {
+	var encoded json.RawMessage
+	if c.mobile != nil {
+		encoded = c.mobile.asset("note-image/" + asset)
+	}
+	return func() (image.Image, error) {
+		var raw []byte
+		if c.mobile != nil {
+			if err := json.Unmarshal(encoded, &raw); err != nil {
+				return nil, err
+			}
+			if _, err := notebookImageConfig(raw); err != nil {
+				return nil, err
+			}
+			if thumbnail {
+				return notebookThumbnail(raw)
+			}
+		} else {
+			if thumbnail {
+				return readNotebookThumbnail(c.host.file, asset)
+			}
+			var err error
+			raw, err = readNotebookImage(c.host.file, asset)
+			if err != nil {
+				return nil, err
+			}
+		}
+		img, _, err := image.Decode(bytes.NewReader(raw))
+		return img, err
+	}
+}
+
 func (c *notebookCanvas) viewImage(asset string) {
-	a := c.n.a
+	a := c.host
 	if c.closed || c.viewing {
 		return
 	}
 	c.viewing = true
+	read := c.imageReader(asset, false)
 	go func() {
-		data, err := readNotebookImage(c.n.file, asset)
-		var img image.Image
-		if err == nil {
-			img, _, err = image.Decode(bytes.NewReader(data))
-		}
+		img, err := read()
 		a.post(func() {
 			c.viewing = false
 			if c.closed {

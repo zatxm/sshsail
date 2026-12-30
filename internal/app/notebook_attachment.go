@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"image"
 	"os"
@@ -63,7 +64,7 @@ func (c *notebookCanvas) importFile(path string, picture bool, at notebookCaret)
 	if c.closed || c.importing {
 		return
 	}
-	a := c.n.a
+	a := c.host
 	info, err := os.Stat(path)
 	if err != nil {
 		c.message(a.tr(err.Error()))
@@ -89,7 +90,7 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 	if c.closed || c.importing {
 		return
 	}
-	a := c.n.a
+	a := c.host
 	if !validNotebookFilename(name) {
 		c.message(a.tr("无效的附件文件名"))
 		return
@@ -130,8 +131,8 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 				b.Height = min(900, max(86, 24+b.Width*cfg.Height/cfg.Width))
 			}
 		}
-		if err == nil {
-			err = writeNotebookFile(c.n.file, dir, b.Asset, raw)
+		if err == nil && c.mobile == nil {
+			err = writeNotebookFile(c.host.file, dir, b.Asset, raw)
 		}
 		a.post(func() {
 			c.importing = false
@@ -142,8 +143,16 @@ func (c *notebookCanvas) importAttachment(name string, picture bool, read func(c
 				}
 				return
 			}
-			if c.closed || !c.placeAttachment(b, at) {
-				_ = os.Remove(notebookPath(c.n.file, dir, b.Asset))
+			if c.mobile != nil {
+				if !c.closed {
+					key := noteAssetKey(&b)
+					c.mobile.pending[key], _ = json.Marshal(raw)
+					if !c.placeAttachment(b, at) {
+						delete(c.mobile.pending, key)
+					}
+				}
+			} else if c.closed || !c.placeAttachment(b, at) {
+				_ = os.Remove(notebookPath(c.host.file, dir, b.Asset))
 			}
 		})
 	}()
@@ -154,20 +163,24 @@ func (c *notebookCanvas) placeAttachment(b notebookBlock, at notebookCaret) bool
 }
 
 func (c *notebookCanvas) releaseAfterImport() {
-	if n := c.n; n.canvas == c && !n.a.notebookVisible() && !c.importing {
-		n.suspendNotebook()
+	if c.host.release != nil {
+		c.host.release()
 	}
 }
 
 func (c *notebookCanvas) pickAttachment(at notebookCaret) {
-	a := c.n.a
+	if c.mobile != nil {
+		c.mobile.pick(at, false)
+		return
+	}
+	a := c.host
 	a.filePicker(a.tr("添加附件"), a.tr("打开"), "", false, func(path string) {
 		c.importFile(path, false, at)
 	})
 }
 
 func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.Context) ([]byte, error), at notebookCaret) {
-	a := c.n.a
+	a := c.host
 	if !validNotebookFilename(name) {
 		c.message(a.tr("无效的附件文件名"))
 		return
@@ -177,6 +190,11 @@ func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.C
 		return
 	}
 	target := a.cfg.activeSync()
+	var secret string
+	var object NotebookObject
+	if c.mobile != nil {
+		target, secret, object = c.mobile.Cloud("")
+	}
 	if target.Kind == "" {
 		c.message(a.tr("附件超过2MiB，请先在备份和同步中启用同步服务"))
 		return
@@ -195,7 +213,11 @@ func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.C
 			var b notebookBlock
 			raw, err := read(ctx)
 			if err == nil && ctx.Err() == nil {
-				b, err = uploadNotebookAttachment(ctx, target, name, raw)
+				if object != nil {
+					b, err = uploadNoteFile(ctx, target, name, raw, secret, object)
+				} else {
+					b, err = uploadNotebookAttachment(ctx, target, name, raw)
+				}
 			}
 			logBackupFailure("notebook-upload", "upload-attachment", target.Kind, err)
 			a.post(func() {
@@ -220,7 +242,11 @@ func (c *notebookCanvas) confirmCloudAttachment(name string, read func(context.C
 }
 
 func (c *notebookCanvas) downloadAttachment(b notebookBlock) {
-	a := c.n.a
+	if c.mobile != nil {
+		c.mobile.download(b)
+		return
+	}
+	a := c.host
 	var target syncPrefs
 	if b.Cloud != nil {
 		for _, p := range a.cfg.SyncServices {
@@ -242,7 +268,7 @@ func (c *notebookCanvas) downloadAttachment(b notebookBlock) {
 				raw, err = downloadNotebookAttachment(a.ctx, target, b)
 				logBackupFailure("notebook-download", "download-attachment", target.Kind, err)
 			} else {
-				raw, err = readNotebookFile(notebookPath(c.n.file, notebookFiles, b.Asset))
+				raw, err = readNotebookFile(notebookPath(c.host.file, notebookFiles, b.Asset))
 			}
 			if err == nil {
 				err = writeAtomic(path, bytes.NewReader(raw))

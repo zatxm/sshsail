@@ -46,5 +46,5 @@ func main() {
 		debug.SetGCPercent(80)
 	}
 	dir, key := device()
-	mobile.Run(dir, key, pick, browse, install)
+	mobile.Run(dir, key, pick, browse, install, sessionService)
 }

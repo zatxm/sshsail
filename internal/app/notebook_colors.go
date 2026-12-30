@@ -72,7 +72,7 @@ func (c *notebookCanvas) paintPageColor() {
 }
 
 func (c *notebookCanvas) openPageColors(anchor *ui.Element) {
-	a := c.n.a
+	a := c.host
 	choose := func(color uint32) {
 		c.closePopup()
 		if c.page.Color != color {
@@ -124,7 +124,7 @@ func (c *notebookCanvas) colorButton() *ui.Element {
 		p.Line(21, 12, 24, 9, 1, theme.Muted)
 	})
 	button = ui.Box(icon).Center().Radius(7).Size(34, 30).
-		Label(c.n.a.tr("文字颜色")).Tooltip(c.n.a.tr("文字颜色")).OnClick(func() {
+		Label(c.host.tr("文字颜色")).Tooltip(c.host.tr("文字颜色")).OnClick(func() {
 		if c.popup != nil {
 			c.closePopup()
 			return
@@ -138,7 +138,7 @@ func (c *notebookCanvas) openColors(anchor *ui.Element) {
 	if c.popupSlot == nil {
 		return
 	}
-	a := c.n.a
+	a := c.host
 	at := c.caret
 	current := c.formatStyle.Color
 	choose := func(value uint32) {
@@ -274,6 +274,6 @@ func (c *notebookCanvas) popupEvent(e fego.Event) bool {
 	default:
 		return false
 	}
-	c.n.a.view.Event(e)
+	c.host.view.Event(e)
 	return true
 }

@@ -72,6 +72,8 @@ type HostKeyInfo struct {
 	Type string
 	// Fingerprint is the SHA256 fingerprint in the form OpenSSH prints.
 	Fingerprint string
+	// KnownHost includes previously trusted keys of other algorithms.
+	KnownHost bool
 	// Changed says the address has a trusted key of this type and the server
 	// presented a different one.
 	Changed bool

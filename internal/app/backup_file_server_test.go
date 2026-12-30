@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"io"
 	"net"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -60,6 +62,16 @@ func TestSSHFileServerBackups(t *testing.T) {
 			}
 			// SFTP can also use a saved SSH host.
 			saved := syncPrefs{Kind: protocol, Server: host, File: "SshSail/team/" + defaultDriveFile}
+			// A first-use confirmation can save the host key after taking this snapshot.
+			local := portableRecords{sshTrustBackupKey: []byte(`""`)}
+			if _, err := readCloudBackup(t.Context(), saved, "", "GET", local); err != nil {
+				t.Fatal(err)
+			}
+			var snapshot string
+			trust, err := os.ReadFile(sshTrustPath(dir))
+			if err != nil || len(trust) == 0 || json.Unmarshal(local[sshTrustBackupKey], &snapshot) != nil || snapshot != string(trust) {
+				t.Fatal("backup did not include the newly trusted host")
+			}
 			testFileServerBackup(t, t.Context(), saved, "", root)
 			host.Auth, host.Key = "key", filepath.Join(dir, "test_key")
 			if err := os.WriteFile(host.Key, client.Private, 0600); err != nil {
@@ -96,6 +108,20 @@ func TestSSHFileServerBackups(t *testing.T) {
 			}
 			if b, err := os.ReadFile(SyncTrustPath(dir)); err != nil || len(b) != 0 {
 				t.Fatalf("expected an empty sync trust file: %v, %q", err, b)
+			}
+			// A backup may request first trust, but cannot replace a previously saved key.
+			address := net.JoinHostPort(host.Address, strconv.Itoa(host.Port))
+			pinned := knownhosts.Line([]string{address}, authorized) + "\n"
+			if err := os.WriteFile(SyncTrustPath(dir), []byte(pinned), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), promptWorkspace{}, &workspace{}), 5*time.Second)
+			defer cancel()
+			if _, err := remoteObject(ctx, manual, "test-password", "GET", nil, ""); err == nil || !strings.Contains(err.Error(), "密钥已改变") {
+				t.Fatalf("changed backup host key was not blocked: %v", err)
+			}
+			if b, err := os.ReadFile(SyncTrustPath(dir)); err != nil || string(b) != pinned {
+				t.Fatalf("backup replaced the trusted key: %v", err)
 			}
 			// Reverse the fixture: only the manual sync service trusts this key.
 			if err := os.Rename(sshTrustPath(dir), SyncTrustPath(dir)); err != nil {

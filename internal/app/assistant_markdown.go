@@ -31,6 +31,19 @@ func chatPlain(text string) string {
 }
 
 func (a *workspace) chatMarkdown(source string) *ui.Element {
+	return renderChatMarkdown(source, a.cfg.colorTheme(), a.tr, func(code string) { a.w.SetClipboard(code) }, a.chatDataTable)
+}
+
+func MobileChatMarkdown(source string, copyText func(string)) *ui.Element {
+	return renderChatMarkdown(source, ui.Light, func(s string) string { return s }, copyText, func(rows [][]string) *ui.Element {
+		t := newChatTable(rows, ui.Light)
+		t.compact = t.useCards(300)
+		t.render()
+		return t.root
+	})
+}
+
+func renderChatMarkdown(source string, theme ui.Theme, tr func(string) string, copyText func(string), table func([][]string) *ui.Element) *ui.Element {
 	lines := strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n")
 	body := ui.Column().Gap(8).SelectableText().FillWidth()
 	var blocks []*ui.Element
@@ -55,11 +68,11 @@ func (a *workspace) chatMarkdown(source string) *ui.Element {
 			i++
 			lang := strings.TrimSpace(line[len(tag):])
 			if lang == "" {
-				lang = a.tr("代码块")
+				lang = tr("代码块")
 			}
-			copyCode := iconButton("copy", a.tr("复制代码"), func() { a.w.SetClipboard(code) }).Size(24, 24)
+			copyCode := iconButton("copy", tr("复制代码"), func() { copyText(code) }).Size(24, 24)
 			header := ui.Row(ui.Text(lang).FontSize(12).Muted().Grow(1).Clip(), copyCode).FillWidth()
-			blocks = append(blocks, ui.Column(header, ui.WrappedText(code).FontSize(13)).Gap(5).Padding(6, 11, 11, 11).Radius(10).Background(a.cfg.colorTheme().Raised).FillWidth())
+			blocks = append(blocks, ui.Column(header, ui.WrappedText(code).FontSize(13)).Gap(5).Padding(6, 11, 11, 11).Radius(10).Background(theme.Raised).FillWidth())
 		case chatHeading.MatchString(line):
 			heading := chatHeading.FindStringSubmatch(line)
 			size := max(15, 18-len(heading[1]))
@@ -76,7 +89,7 @@ func (a *workspace) chatMarkdown(source string) *ui.Element {
 				rows = append(rows, chatCells(lines[i]))
 				i++
 			}
-			blocks = append(blocks, a.chatDataTable(rows))
+			blocks = append(blocks, table(rows))
 		case line == "---" || line == "***":
 			blocks = append(blocks, ui.Separator())
 		default:
@@ -160,9 +173,12 @@ type chatTable struct {
 	compact bool
 }
 
+func newChatTable(rows [][]string, theme ui.Theme) *chatTable {
+	return &chatTable{root: ui.Column().Gap(0).FillWidth().Border(theme.Border).Background(theme.Surface).Radius(10).Padding(1), rows: rows, theme: theme}
+}
+
 func (a *workspace) chatDataTable(rows [][]string) *ui.Element {
-	t := &chatTable{root: ui.Column().Gap(0).FillWidth(), rows: rows, theme: a.cfg.colorTheme()}
-	t.root.Border(t.theme.Border).Background(t.theme.Surface).Radius(10).Padding(1)
+	t := newChatTable(rows, a.cfg.colorTheme())
 	width := float32(minAssistantWidth)
 	if a.aiPane != nil && a.aiPane.Bounds().W > 0 {
 		width = a.aiPane.Bounds().W

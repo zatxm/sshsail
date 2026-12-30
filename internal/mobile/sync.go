@@ -208,45 +208,7 @@ func (a *phone) runCloud(mode string, c config) {
 	if !automatic {
 		a.info("正在处理…")
 	}
-	client := cloudClient{s: s, trust: a.syncTrustPath(c)}
-	if mode == "test" {
-		client.challenge = func(msg string) error { return a.ask(ctx, "请核实主机指纹", msg, "信任") }
-	}
-	client.saveToken = func(value string) error {
-		result := make(chan error, 1)
-		if !a.Post(func() {
-			next := a.state
-			if next.Sync.target().ID == c.target().ID && next.Sync.Password == c.Password {
-				next.Sync.Password = value
-			} else {
-				i := slices.IndexFunc(next.Others, func(v config) bool { return v.target().ID == c.target().ID && v.Password == c.Password })
-				if i < 0 {
-					result <- errors.New("授权已变更，请重新授权")
-					return
-				}
-				next.Others = slices.Clone(next.Others)
-				next.Others[i].Password = value
-			}
-			same := a.revision == revision
-			if !a.save(next) {
-				result <- errors.New("无法保存授权")
-				return
-			}
-			if same {
-				revision = a.revision
-			}
-			c.Password = value
-			result <- nil
-		}) {
-			return context.Canceled
-		}
-		select {
-		case e := <-result:
-			return e
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
+	client := a.cloudConnection(ctx, s, &c, &revision)
 	go func() {
 		defer cancel()
 		next, err := client.transfer(ctx, mode)
@@ -296,4 +258,45 @@ func (a *phone) runCloud(mode string, c config) {
 			}
 		})
 	}()
+}
+
+func (a *phone) cloudConnection(ctx context.Context, s state, c *config, revision *uint64) cloudClient {
+	client := cloudClient{s: s, trust: a.syncTrustPath(*c)}
+	client.challenge = func(msg string) error { return a.ask(ctx, "请核实备份主机指纹", msg, "信任并保存") }
+	client.saveToken = func(value string) error {
+		result := make(chan error, 1)
+		if !a.Post(func() {
+			next := a.state
+			if next.Sync.target().ID == c.target().ID && next.Sync.Password == c.Password {
+				next.Sync.Password = value
+			} else {
+				i := slices.IndexFunc(next.Others, func(v config) bool { return v.target().ID == c.target().ID && v.Password == c.Password })
+				if i < 0 {
+					result <- errors.New("授权已变更，请重新授权")
+					return
+				}
+				next.Others = slices.Clone(next.Others)
+				next.Others[i].Password = value
+			}
+			same := a.revision == *revision
+			if !a.save(next) {
+				result <- errors.New("无法保存授权")
+				return
+			}
+			if same {
+				*revision = a.revision
+			}
+			c.Password = value
+			result <- nil
+		}) {
+			return context.Canceled
+		}
+		select {
+		case e := <-result:
+			return e
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return client
 }

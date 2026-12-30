@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ncruces/zenity"
 	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
 )
@@ -47,8 +49,45 @@ type notebookDrag struct {
 	start    notebookBlock
 }
 
+// The page editor only needs the UI services common to both platforms.
+type notebookHost struct {
+	file         string
+	filePicker   func(string, string, string, bool, func(string), ...zenity.Option)
+	noticeError  func(string)
+	visible      func() bool
+	editingTitle func() bool
+	release      func()
+
+	ctx               context.Context
+	app               *fego.Application
+	w                 *fego.Window
+	view              fego.View
+	doc               *ui.Document
+	cfg               *Settings
+	post              func(func())
+	showDialog        func(*ui.Element, func())
+	currentDialog     func() *ui.Element
+	setNotebookCursor func(string)
+	contentScale      func() float32
+}
+
+func (a *notebookHost) tr(message string) string { return localize(a.cfg.Language, message) }
+func (a *notebookHost) trf(message string, args ...any) string {
+	return fmt.Sprintf(a.tr(message), args...)
+}
+
+func (a *workspace) notebookHost() *notebookHost {
+	return &notebookHost{
+		ctx: a.ctx, app: a.app, w: a.w, view: a.view, doc: a.doc, cfg: &a.cfg,
+		post: a.post, showDialog: a.showDialog, currentDialog: a.currentDialog,
+		setNotebookCursor: a.setNotebookCursor, contentScale: a.contentScale,
+		visible: a.notebookVisible, noticeError: a.noticeError, filePicker: a.filePicker,
+	}
+}
+
 type notebookCanvas struct {
-	n                           *notesView
+	host                        *notebookHost
+	mobile                      *MobileNotebook
 	id                          string
 	page                        notebookPage
 	draft, clickedAway          *notebookBlock
@@ -123,8 +162,8 @@ func (c *notebookCanvas) changed() {
 	if c.stop != nil {
 		c.stop()
 	}
-	if c.n.a.app != nil && c.n.a.w != nil {
-		c.stop = c.n.a.w.After(600*time.Millisecond, func() {
+	if c.host.app != nil && c.host.w != nil {
+		c.stop = c.host.w.After(600*time.Millisecond, func() {
 			c.stop = nil
 			c.flush()
 		})
@@ -139,9 +178,15 @@ func (c *notebookCanvas) flush() bool {
 	if !c.dirty {
 		return true
 	}
-	revision, err := saveNotebookPage(c.n.file, c.id, c.page)
+	var revision string
+	var err error
+	if c.mobile != nil {
+		revision, err = c.mobile.savePage()
+	} else {
+		revision, err = saveNotebookPage(c.host.file, c.id, c.page)
+	}
 	if err != nil {
-		c.message(c.n.a.tr(err.Error()))
+		c.message(c.host.tr(err.Error()))
 		return false
 	}
 	c.page.Revision, c.dirty = revision, false
@@ -150,17 +195,17 @@ func (c *notebookCanvas) flush() bool {
 }
 
 func (c *notebookCanvas) close() {
-	c.n.a.setNotebookCursor("")
+	c.host.setNotebookCursor("")
 	c.closePopup()
 	c.hideObjectTip()
 	if c.drawing != nil {
 		c.finishInk(false)
 	}
-	if !c.flush() {
+	if !c.flush() && c.mobile == nil {
 		if raw, err := json.Marshal(c.page.saved()); err == nil {
 			name := "recovered-notebook-" + c.id + "-" + rand.Text() + ".json"
-			if err := writeAtomic(filepath.Join(filepath.Dir(c.n.file), name), strings.NewReader(string(raw))); err == nil {
-				c.n.a.noticeError(c.n.a.tr("笔记页面保存失败，草稿已保留"))
+			if err := writeAtomic(filepath.Join(filepath.Dir(c.host.file), name), strings.NewReader(string(raw))); err == nil {
+				c.host.noticeError(c.host.tr("笔记页面保存失败，草稿已保留"))
 			}
 		}
 	}
@@ -185,11 +230,26 @@ func (n *notesView) newCanvas(id string, compact bool) (*notebookCanvas, error) 
 	if err != nil {
 		return nil, err
 	}
-	p.combineInlineRows()
-	c := &notebookCanvas{n: n, id: id, page: p, zoom: 1, compact: compact, widgets: make(map[string]*notebookWidget)}
-	c.status = ui.WrappedText("").TextColor(n.a.cfg.colorTheme().Danger).Hidden(true)
+	c := canvasForPage(n.a.notebookHost(), id, compact, p)
+	c.host.file = n.file
+	c.host.release = func() {
+		if n.canvas == c && !n.a.notebookVisible() && !c.importing {
+			n.suspendNotebook()
+		}
+	}
+	c.host.editingTitle = func() bool {
+		t := n.notebook
+		return t != nil && (t.query.ContainsFocus() || t.title != nil && t.title.ContainsFocus())
+	}
+	return c, nil
+}
 
-	c.layer = ui.Stack().Fill().Clip().Background(c.paperColor()).Label(n.a.tr("笔记画布"))
+func canvasForPage(host *notebookHost, id string, compact bool, p notebookPage) *notebookCanvas {
+	p.combineInlineRows()
+	c := &notebookCanvas{host: host, id: id, page: p, zoom: 1, compact: compact, widgets: make(map[string]*notebookWidget)}
+	c.status = ui.WrappedText("").TextColor(host.cfg.colorTheme().Danger).Hidden(true)
+
+	c.layer = ui.Stack().Fill().Clip().Background(c.paperColor()).Label(host.tr("笔记画布"))
 	c.objectTip = ui.Box().Hidden(true)
 	c.guides = ui.Canvas(1, 1, func(p *ui.Painter) {
 		if c.guideX >= 0 {
@@ -201,12 +261,12 @@ func (n *notesView) newCanvas(id string, compact bool) (*notebookCanvas, error) 
 	}).Fill().Hidden(true)
 	c.guideX, c.guideY = -1, -1
 	c.horizontalBar = c.newHorizontalBar()
-	return c, nil
+	return c
 }
 
 func (c *notebookCanvas) insert(b notebookBlock, draft bool) bool {
 	if c.page.blockCount() >= notebookMaxBlocks {
-		c.message(c.n.a.tr("页面内容块已达上限"))
+		c.message(c.host.tr("页面内容块已达上限"))
 		return false
 	}
 	if c.draft != nil {
@@ -242,8 +302,8 @@ func (c *notebookCanvas) draftClickedAway(e fego.Event) *notebookBlock {
 		x, y := e.X/scale, e.Y/scale
 		for _, b := range c.insertButtons {
 			if e.Button == 1 && tabElementHit(b, x, y) {
-				if c.layer.ContainsFocus() && c.n.a.view != nil {
-					c.n.a.view.(interface{ PaintIfDirty() }).PaintIfDirty()
+				if c.layer.ContainsFocus() && c.host.view != nil {
+					c.host.view.(interface{ PaintIfDirty() }).PaintIfDirty()
 				}
 				return nil
 			}
@@ -251,8 +311,8 @@ func (c *notebookCanvas) draftClickedAway(e fego.Event) *notebookBlock {
 		if e.Button == 1 {
 			for _, b := range c.formatButtons {
 				if tabElementHit(b, x, y) {
-					if c.layer.ContainsFocus() && c.n.a.view != nil {
-						c.n.a.view.(interface{ PaintIfDirty() }).PaintIfDirty()
+					if c.layer.ContainsFocus() && c.host.view != nil {
+						c.host.view.(interface{ PaintIfDirty() }).PaintIfDirty()
 					}
 					return nil
 				}
@@ -287,7 +347,7 @@ func (c *notebookCanvas) nextPosition() (float32, float32) {
 }
 
 func (c *notebookCanvas) toolbarButtons() []*ui.Element {
-	a := c.n.a
+	a := c.host
 	button := func(icon, label string, insert func(notebookCaret)) *ui.Element {
 		return iconButton(icon, a.tr(label), func() {
 			at := c.caret
@@ -324,7 +384,7 @@ func (c *notebookCanvas) toolbarButtons() []*ui.Element {
 }
 
 func (c *notebookCanvas) zoomButtons() []*ui.Element {
-	a := c.n.a
+	a := c.host
 	width := float32(45)
 	if c.compact {
 		width = 28
@@ -342,6 +402,16 @@ func (c *notebookCanvas) zoomButtons() []*ui.Element {
 }
 
 func (c *notebookCanvas) toolbar() *ui.Element {
+	if c.mobile != nil {
+		tools := c.toolbarButtons()
+		format := c.selectionTools()
+		for _, buttons := range [][]*ui.Element{tools, c.formatButtons} {
+			for _, button := range buttons {
+				button.Size(1, 38).Grow(1)
+			}
+		}
+		return ui.Column(ui.Row(tools...).Gap(0).FillWidth(), format.FillWidth()).Gap(0).Padding(0, 5).FillWidth()
+	}
 	if c.compact {
 		c.toolColumns, c.formatColumns = 10, 9
 		c.toolbarSlot = ui.Box(c.wrappedTools()).FillWidth()
@@ -366,6 +436,9 @@ func (c *notebookCanvas) wrappedTools() *ui.Element {
 }
 
 func (c *notebookCanvas) layoutToolbar() {
+	if c.mobile != nil {
+		return
+	}
 	width := c.toolbarSlot.Bounds().W
 	if width <= 0 {
 		return
@@ -402,7 +475,13 @@ func (c *notebookCanvas) content() *ui.Element {
 	if len(c.page.Ink) != 0 {
 		c.initDrawing()
 	}
-	c.popupArea = ui.Stack(ui.Column(c.toolbar(), c.drawingTools, c.status, c.paper.Grow(1)).Gap(6).Fill(), c.popupSlot).Fill().Clip()
+	body := ui.Column(c.toolbar(), c.drawingTools, c.status, c.paper.Grow(1)).Gap(6).Fill()
+	if c.mobile != nil {
+		body.Gap(0)
+		c.paper.Radius(0)
+		c.layer.Radius(0)
+	}
+	c.popupArea = ui.Stack(body, c.popupSlot).Fill().Clip()
 	return c.popupArea
 }
 
@@ -436,7 +515,7 @@ func noteBlockColor(color int) ui.Color {
 }
 
 func (c *notebookCanvas) widget(b notebookBlock, parent string, spacing uint16) *notebookWidget {
-	a := c.n.a
+	a := c.host
 	theme := ui.Light
 	theme.Background, theme.Surface = c.paperColor(), c.paperColor()
 	w := &notebookWidget{id: b.ID, formatted: b.hasRichText()}
@@ -473,10 +552,10 @@ func (c *notebookCanvas) widget(b notebookBlock, parent string, spacing uint16) 
 		deleteLabel, deleteTarget = "删除此项", "此项"
 	}
 	remove := func() {
-		a.showDialog(a.deleteDialog(a.tr(deleteTarget), nil, a.deleteButton(func() {
+		a.showDialog(ui.Dialog(a.tr("删除"), ui.Text(a.trf("确定删除%s？", a.tr(deleteTarget))), ui.Button(a.tr("取消"), a.doc.CloseDialog), ui.PrimaryButton(a.tr("确定"), func() {
 			a.doc.CloseDialog()
 			c.removeBlock(b.ID, parent)
-		})).Width(360), nil)
+		}).Background(a.cfg.colorTheme().Danger)).Width(360), nil)
 	}
 	var body *ui.Element
 	if b.Kind == "group" {
@@ -883,7 +962,7 @@ func (c *notebookCanvas) updateGripCursor(x, y float32, viewport ui.Rect) {
 			cursor = horizontalResizeCursor()
 		}
 	}
-	c.n.a.setNotebookCursor(cursor)
+	c.host.setNotebookCursor(cursor)
 }
 
 func (c *notebookCanvas) pointer(e fego.Event) bool {
@@ -892,7 +971,7 @@ func (c *notebookCanvas) pointer(e fego.Event) bool {
 		return false
 	}
 	if e.Kind == fego.PointerCancel {
-		c.n.a.setNotebookCursor("")
+		c.host.setNotebookCursor("")
 	}
 	switch e.Kind {
 	case fego.PointerDown, fego.PointerMove, fego.PointerUp, fego.PointerCancel, fego.Scroll:
@@ -914,7 +993,7 @@ func (c *notebookCanvas) pointer(e fego.Event) bool {
 	inside := x >= 0 && y >= 0 && x < r.W && y < r.H
 	if !inside && c.drag.mode == "" {
 		if e.Kind == fego.PointerMove {
-			c.n.a.setNotebookCursor("")
+			c.host.setNotebookCursor("")
 		}
 		return false
 	}
@@ -954,7 +1033,7 @@ func (c *notebookCanvas) pointer(e fego.Event) bool {
 							!tabElementHit(item.editor, px, py) && strings.TrimSpace(item.editor.Text()) == "" {
 							e.X = max(row.X+min(1, row.W/2), r.X) * scale
 							if !c.flowPointer(e) {
-								c.n.a.view.Event(e)
+								c.host.view.Event(e)
 							}
 							return true
 						}
@@ -968,7 +1047,7 @@ func (c *notebookCanvas) pointer(e fego.Event) bool {
 				if runtime.GOOS == "linux" {
 					cursor = "move"
 				}
-				c.n.a.setNotebookCursor(cursor)
+				c.host.setNotebookCursor(cursor)
 			}
 			return true
 		}
@@ -1058,7 +1137,7 @@ func (c *notebookCanvas) snap(b *notebookBlock) {
 }
 
 func (c *notebookCanvas) focusEditor() {
-	if c.focus == "" || c.n.a.view == nil {
+	if c.focus == "" || c.host.view == nil {
 		return
 	}
 	for w := range c.visibleWidgets {
@@ -1076,7 +1155,7 @@ func (c *notebookCanvas) focusEditor() {
 		edit := c.lineEdit
 		c.lineEdit = notebookLineEdit{}
 		if edit.id == w.id && editor.Text() == edit.original {
-			view := c.n.a.view
+			view := c.host.view
 			view.Event(fego.Event{Kind: fego.TextSelection, Start: edit.start, End: edit.end})
 			view.(interface{ PaintIfDirty() }).PaintIfDirty()
 			view.Event(fego.Event{Kind: fego.TextEdit, Start: edit.start, End: edit.end, Text: edit.text})
@@ -1098,7 +1177,7 @@ func (c *notebookCanvas) placeEditorCaret(editor *ui.Element, offset int) bool {
 	if right <= left || bottom <= top {
 		return false
 	}
-	a := c.n.a
+	a := c.host
 	scale := c.scale()
 	e := fego.Event{Kind: fego.PointerDown, Button: 1, X: (left + min(16, (right-left)/2)) * scale,
 		Y: (top + min(14, (bottom-top)/2)) * scale}
@@ -1113,7 +1192,7 @@ func (c *notebookCanvas) placeEditorCaret(editor *ui.Element, offset int) bool {
 }
 
 func (c *notebookCanvas) scale() float32 {
-	return c.n.a.contentScale()
+	return c.host.contentScale()
 }
 
 func (c *notebookCanvas) key(e fego.Event) bool {
@@ -1137,7 +1216,7 @@ func (c *notebookCanvas) key(e fego.Event) bool {
 		}
 		return true
 	case "v":
-		if n := c.n.notebook; n != nil && (n.query.ContainsFocus() || n.title != nil && n.title.ContainsFocus()) {
+		if c.host.editingTitle != nil && c.host.editingTitle() {
 			return false
 		}
 		if c.layer.ContainsFocus() && (c.focusedEditor() != nil || c.tableContainsFocus()) {
@@ -1155,7 +1234,7 @@ func (c *notebookCanvas) editorShortcut(e fego.Event) bool {
 	if c.drawingKey(e) || (c.drawing == nil || !c.drawing.mode) && c.flowKey(e) {
 		return true
 	}
-	if e.Kind != fego.KeyDown || !c.layer.ContainsFocus() || c.n.a.view == nil || e.Alt || e.Shift {
+	if e.Kind != fego.KeyDown || !c.layer.ContainsFocus() || c.host.view == nil || e.Alt || e.Shift {
 		return false
 	}
 	clipboard := (e.Control || e.Super) && strings.EqualFold(e.Key, "v")
@@ -1167,7 +1246,7 @@ func (c *notebookCanvas) editorShortcut(e fego.Event) bool {
 	if w == nil || indent && !w.code {
 		return false
 	}
-	view := c.n.a.view
+	view := c.host.view
 	if clipboard {
 		view.(interface{ PaintIfDirty() }).PaintIfDirty()
 		return false

@@ -14,6 +14,7 @@ type query struct {
 	page            Page
 	interval        time.Duration
 	listeners, once bool
+	wholeDisks      bool
 }
 
 type Stream func(context.Context, query, func(Snapshot)) error
@@ -21,6 +22,10 @@ type pipes func(context.Context, func(io.Writer, io.Reader) error) error
 
 func Collect(ctx context.Context, stream Stream, page Page, interval time.Duration, listeners bool, publish func(Snapshot)) error {
 	return stream(ctx, query{page: page, interval: interval, listeners: listeners}, publish)
+}
+
+func CollectMobileOverview(ctx context.Context, stream Stream, interval time.Duration, publish func(Snapshot)) error {
+	return stream(ctx, query{page: Overview, interval: interval, wholeDisks: true}, publish)
 }
 
 // Measure requests only the fields used by one diagnostic report.
@@ -114,6 +119,9 @@ func poll(ctx context.Context, cancel context.CancelCauseFunc, q query, publish 
 		refreshListeners := includeListeners && !now.Before(nextListeners)
 		request := requestFor(page, nextSlow.IsZero(), !now.Before(nextSlow), refreshListeners)
 		if !now.Before(nextSlow) {
+			if q.wholeDisks {
+				request += "b"
+			}
 			nextSlow = now.Add(slowInterval)
 		}
 		if page == Network && refreshListeners {
@@ -179,6 +187,54 @@ func compareDisks(a, b Disk) int {
 	return strings.Compare(a.Mount, b.Mount)
 }
 
+// Count mounted space once per filesystem. IO is sampled on the parent
+// device itself, so partition and whole-device counters never overlap.
+func (s *sample) groupDisks(disks []Disk) []Disk {
+	seen := make(map[string]bool)
+	index := make(map[string]int)
+	out := disks[:0]
+	for _, d := range disks {
+		if d.Total == 0 || auxiliaryMount(d.device, d.Mount) {
+			continue
+		}
+		id := d.device
+		if dev := s.mounts[d.Mount]; !s.mac && dev != "" {
+			id = dev
+		}
+		filesystem := id
+		if s.mac && strings.HasPrefix(id, "/dev/disk") {
+			// APFS volumes and snapshots share their container's free space.
+			base, _, _ := strings.Cut(strings.TrimPrefix(id, "/dev/disk"), "s")
+			id = "/dev/disk" + base
+			if s.parents[id] != "" {
+				filesystem = id
+				d.Used = d.Total - min(d.Total, d.Available)
+			}
+		}
+		if seen[filesystem] {
+			continue
+		}
+		seen[filesystem] = true
+		// Bound the traversal even for cyclic or malformed remote input.
+		for depth := 0; depth < 16 && s.parents[id] != ""; depth++ {
+			id = s.parents[id]
+		}
+		if i, ok := index[id]; ok {
+			out[i].Total += d.Total
+			out[i].Used += d.Used
+			out[i].Available += d.Available
+			continue
+		}
+		index[id] = len(out)
+		d.device = id
+		if s.mac && d.Mount == "/" {
+			d.device = "root"
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
 func (c *calculator) update(raw sample, request string) Snapshot {
 	result := raw.Snapshot
 	if strings.Contains(request, "h") {
@@ -207,11 +263,15 @@ func (c *calculator) update(raw sample, request string) Snapshot {
 	slices.SortFunc(result.Cores, func(a, b CPU) int { return a.ID - b.ID })
 	if strings.Contains(request, "d") {
 		c.disks = raw.Disks
-		for i := range c.disks {
-			c.disks[i].device = raw.mounts[c.disks[i].Mount]
-		}
 		slices.SortStableFunc(c.disks, compareDisks)
 		c.disks = slices.CompactFunc(c.disks, func(a, b Disk) bool { return a.Mount == b.Mount })
+		if strings.Contains(request, "b") {
+			c.disks = raw.groupDisks(c.disks)
+		} else {
+			for i := range c.disks {
+				c.disks[i].device = raw.mounts[c.disks[i].Mount]
+			}
+		}
 	}
 	if strings.Contains(request, "u") {
 		c.users = raw.Users

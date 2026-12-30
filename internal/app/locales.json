@@ -4060,6 +4060,11 @@
     "This host is still used as a jump host by %s",
     "此主機仍被用作%s的跳板"
   ],
+  "备份主机指纹": ["Backup server fingerprint", "備份主機指紋"],
+  "备份主机%s的密钥已改变，请通过“测试连接”核对新指纹。": [
+    "The host key for backup server %s has changed. Use Test Connection to verify the new fingerprint.",
+    "備份主機%s的金鑰已變更，請透過「測試連線」核對新指紋。"
+  ],
   "此主机的密钥已改变。请核对新指纹。": [
     "This host key has changed. Check the new fingerprint.",
     "此主機的金鑰已改變。請核對新指紋。"

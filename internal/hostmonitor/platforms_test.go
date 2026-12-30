@@ -43,6 +43,14 @@ func TestTypeperfOverview(t *testing.T) {
 	if d.Mount != "D:" || !d.SystemVolume || d.Total != 8192<<20 || d.Used != 6144<<20 || d.IO.Read != 400 || d.IO.Write != 200 {
 		t.Fatal(d)
 	}
+	physical := strings.Replace(frames, "\r\n", `,"\\PC\PhysicalDisk(0 C: D:)\Disk Read Bytes/sec","\\PC\PhysicalDisk(0 C: D:)\Disk Write Bytes/sec"`+"\r\n", 1)
+	physical = strings.TrimSpace(physical) + `,"900","700"`
+	counters := append(countersFor(Overview), perfDiskRead, perfDiskWrite)
+	err = readPerf(strings.NewReader(physical), nil, counters, nil, "D:", func(s Snapshot) { snapshot = s })
+	if err != nil || len(snapshot.Disks) != 1 || snapshot.Disks[0].Total != 8292<<20 ||
+		snapshot.Disks[0].IO.Read != 900 || snapshot.Disks[0].IO.Write != 700 {
+		t.Fatal(err, snapshot.Disks)
+	}
 }
 
 func TestTypeperfProcesses(t *testing.T) {
@@ -147,6 +155,16 @@ ports
 	}
 	if len(s.Disks) != 2 || s.Disks[0].IO.Read != 100 || s.Disks[0].Used != 2000*1024 || s.Disks[1].Mount != "/Volumes/My Drive" {
 		t.Fatal(s.Disks)
+	}
+	mac := frame(1000, 40)
+	shared, _ := parseDisk("/dev/disk3s7 5000 100 3000 4% /Volumes/Shared")
+	mac.Disks = append(mac.Disks, shared)
+	mac.addParent("/dev/disk3 /dev/disk0")
+	mac.addParent("/dev/disk5 /dev/disk0")
+	var mobile calculator
+	grouped := mobile.update(mac, "hrdb")
+	if len(grouped.Disks) != 1 || grouped.Disks[0].Total != 9000*1024 {
+		t.Fatalf("shared APFS space counted twice: %+v", grouped.Disks)
 	}
 	if s.Processes[0].RSS != 4096*1024 || s.Processes[0].CPU != 180.1 || s.Processes[0].Name != "App Name" || s.Listeners[0].Address != "[::1]:80" {
 		t.Fatal(s)

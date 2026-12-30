@@ -43,6 +43,9 @@ func (logins loginSet) submit(conn *sshconn.Conn, st sshconn.Status) bool {
 func (h host) endpoint() sshconn.Endpoint {
 	return sshconn.Endpoint{Host: h.Address, Port: uint16(h.Port), User: h.User}
 }
+
+const mobileKeepAliveSeconds = 15
+
 func connectionConfig(h host, r backup.Records, trust, proxy string, notify func()) (cfg sshconn.Config, logins loginSet, err error) {
 	cfg = sshconn.Config{Host: h.Address, Port: uint16(h.Port), User: h.User, KnownHostsPath: trust, InteractiveOnly: h.InteractiveOnly, NoProbes: true, DialTimeout: 15 * time.Second, Notify: notify, Authentication: map[sshconn.Endpoint]sshconn.Authentication{}}
 	if h.UseProxy {
@@ -54,9 +57,11 @@ func connectionConfig(h host, r backup.Records, trust, proxy string, notify func
 	// Use an idle-only probe on mobile without changing synced host settings.
 	interval := h.KeepAlive
 	if interval == 0 {
-		interval = 30
+		interval = mobileKeepAliveSeconds
 	}
-	cfg.KeepAlive = sshconn.KeepAliveConfig{Interval: time.Duration(interval) * time.Second, CountMax: new(3)}
+	// A short probe interval must not turn a brief radio outage into a disconnect.
+	missed := max(3, (120+interval-1)/interval)
+	cfg.KeepAlive = sshconn.KeepAliveConfig{Interval: time.Duration(interval) * time.Second, CountMax: &missed}
 	logins = loginSet{}
 	materials := map[string]backup.Identity{}
 	cfg.StoredKey = func(ref string) ([]byte, error) {

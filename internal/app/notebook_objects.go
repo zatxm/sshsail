@@ -182,7 +182,7 @@ func (c *notebookCanvas) insertObject(at notebookCaret, object notebookBlock) bo
 		return false
 	}
 	if c.page.blockCount() >= notebookMaxBlocks {
-		c.message(c.n.a.tr("页面内容块已达上限"))
+		c.message(c.host.tr("页面内容块已达上限"))
 		return false
 	}
 	if at.block == "" {
@@ -201,7 +201,7 @@ func (c *notebookCanvas) insertObject(at notebookCaret, object notebookBlock) bo
 	}
 	b := c.block(at.item)
 	if b == nil || b.Text != at.text || b.Asset != "" {
-		c.message(c.n.a.tr("插入位置已变化，请重新选择"))
+		c.message(c.host.tr("插入位置已变化，请重新选择"))
 		return false
 	}
 	if b.Kind == "code" {
@@ -212,7 +212,7 @@ func (c *notebookCanvas) insertObject(at notebookCaret, object notebookBlock) bo
 	}
 	token, ok := b.addObject(object)
 	if !ok {
-		c.message(c.n.a.tr("页面内容块已达上限"))
+		c.message(c.host.tr("页面内容块已达上限"))
 		return false
 	}
 	text := []rune(b.Text)
@@ -227,7 +227,7 @@ func (c *notebookCanvas) insertObject(at notebookCaret, object notebookBlock) bo
 		inserted = "\n" + inserted
 		next++
 	}
-	if a := c.n.a; a.view != nil && (c.compact || a.notebookVisible()) {
+	if a := c.host; a.view != nil && (c.compact || a.visible()) {
 		for w := range c.visibleWidgets {
 			if w.id == b.ID && w.editor != nil && w.editor.Text() == at.text && w.accessID != 0 {
 				a.view.Event(fego.Event{Kind: fego.AccessAction, AccessID: w.accessID, Action: "focus"})

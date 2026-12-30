@@ -24,7 +24,7 @@ var notebookEmojiGroups = [...]struct {
 }
 
 func (c *notebookCanvas) openCharacterPicker(anchor *ui.Element, at notebookCaret, emoji bool) {
-	a := c.n.a
+	a := c.host
 	if b := c.block(at.item); b == nil || b.Text != at.text || b.Asset != "" {
 		c.message(a.tr("请先在内容块内选择插入位置"))
 		return
@@ -84,7 +84,7 @@ func (c *notebookCanvas) openCharacterPicker(anchor *ui.Element, at notebookCare
 
 func (c *notebookCanvas) categoryFill(selected bool) ui.Color {
 	if selected {
-		return c.n.a.cfg.colorTheme().Raised
+		return c.host.cfg.colorTheme().Raised
 	}
 	return ui.Color{}
 }

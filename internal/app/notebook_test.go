@@ -1745,7 +1745,7 @@ func TestNotebookFormatsAndInlineObjectsAtCaret(t *testing.T) {
 func TestNotebookFontSizeBadge(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.75, 2} {
 		a := &workspace{}
-		c := &notebookCanvas{n: &notesView{a: a}, page: notebookPage{
+		c := &notebookCanvas{host: a.notebookHost(), page: notebookPage{
 			Blocks: []notebookBlock{{ID: "block", Kind: "text", Text: "笔记"}},
 		}}
 		c.caret = notebookCaret{block: "block", item: "block", text: "笔记"}

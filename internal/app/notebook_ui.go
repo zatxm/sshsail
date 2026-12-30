@@ -36,20 +36,24 @@ func (a *workspace) notebookVisible() bool {
 }
 
 func (n *notesView) defaultSection(book string) string {
-	for _, name := range n.lib.Folders {
+	return n.lib.defaultSection(book, n.a.tr("我的笔记"), n.a.tr("常规"))
+}
+
+func (l *noteLibrary) defaultSection(book, fallback, section string) string {
+	for _, name := range l.Folders {
 		if folderParent(name) == book && book != "" {
 			return name
 		}
 	}
 	if book == "" {
-		for _, name := range n.lib.Folders {
+		for _, name := range l.Folders {
 			if folderDepth(name) == 2 {
 				return name
 			}
 		}
-		book = n.a.tr("我的笔记")
+		book = fallback
 	}
-	return book + "/" + n.a.tr("常规")
+	return book + "/" + section
 }
 
 func (n *notesView) newNotebookPage(folder string, session *tab) string {
@@ -559,24 +563,21 @@ func (n *notesView) notebookEvent(e fego.Event) bool {
 func (a *workspace) layoutNotebook() {
 	if n := a.notes; n != nil {
 		if a.notebookVisible() && n.canvas != nil && !a.doc.OverlayOpen() {
-			n.canvas.layoutToolbar()
-			n.canvas.layoutPopup()
-			if n.canvas.lastViewport != n.canvas.layer.Bounds() {
-				n.canvas.layout()
-			}
-			n.canvas.fitTextBlocks()
-			n.canvas.focusEditor()
-			n.canvas.loadVisibleThumbnail()
+			n.canvas.layoutVisible()
 		}
 		if c := n.compact; c != nil && a.noteOwner != nil && !a.doc.OverlayOpen() {
-			c.layoutToolbar()
-			c.layoutPopup()
-			if c.lastViewport != c.layer.Bounds() {
-				c.layout()
-			}
-			c.fitTextBlocks()
-			c.focusEditor()
-			c.loadVisibleThumbnail()
+			c.layoutVisible()
 		}
 	}
+}
+
+func (c *notebookCanvas) layoutVisible() {
+	c.layoutToolbar()
+	c.layoutPopup()
+	if c.lastViewport != c.layer.Bounds() {
+		c.layout()
+	}
+	c.fitTextBlocks()
+	c.focusEditor()
+	c.loadVisibleThumbnail()
 }

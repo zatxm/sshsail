@@ -109,12 +109,12 @@ func (c *notebookCanvas) listMenu(at notebookCaret, styles []string) []ui.MenuIt
 func (c *notebookCanvas) applyList(at notebookCaret, style string) {
 	b := c.formatTarget(at)
 	if b == nil {
-		c.message(c.n.a.tr("请先在内容块内选择插入位置"))
+		c.message(c.host.tr("请先在内容块内选择插入位置"))
 		return
 	}
 	for w := range c.visibleWidgets {
 		if w.id == at.item && w.accessID != 0 {
-			view := c.n.a.view
+			view := c.host.view
 			view.Event(fego.Event{Kind: fego.AccessAction, AccessID: w.accessID, Action: "focus"})
 			if w.editor.ContainsFocus() {
 				c.markListLines(b, at, style)
@@ -148,7 +148,7 @@ func (c *notebookCanvas) markListLines(b *notebookBlock, at notebookCaret, style
 			} else if head <= caret {
 				caret++
 			}
-			c.n.a.view.Event(fego.Event{Kind: fego.TextEdit, Start: head, End: tail, Text: string(token)})
+			c.host.view.Event(fego.Event{Kind: fego.TextEdit, Start: head, End: tail, Text: string(token)})
 		}
 		if head == 0 {
 			break
@@ -163,7 +163,7 @@ func (c *notebookCanvas) newListMarker(b *notebookBlock, style string) rune {
 			return token
 		}
 	}
-	c.message(c.n.a.tr("页面内容块已达上限"))
+	c.message(c.host.tr("页面内容块已达上限"))
 	return 0
 }
 
@@ -175,7 +175,7 @@ func notebookLineStart(text []rune, at int) int {
 }
 
 func (c *notebookCanvas) continueList() bool {
-	view := c.n.a.view
+	view := c.host.view
 	view.(interface{ PaintIfDirty() }).PaintIfDirty()
 	at := c.caret
 	b := c.formatTarget(at)

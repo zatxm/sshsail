@@ -96,6 +96,8 @@ func (r *reader) macSample() (s sample, err error) {
 					storage = append(storage, pair)
 				}
 			}
+		case "parent":
+			s.addParent(value)
 		case "disk":
 			if d, ok := parseDisk(value); ok && len(s.Disks) < 512 {
 				if d.Mount == "/" {

@@ -33,6 +33,8 @@ var (
 )
 
 type phone struct {
+	sessionService      func(bool)
+	serviceActive       bool
 	browse              func(string) bool
 	install             func(string) bool
 	checkingUpdate      context.Context
@@ -43,6 +45,8 @@ type phone struct {
 	locked bool
 	*fego.Application
 	doc                  *ui.Document
+	editor               *app.MobileNotebook
+	documentView         documentView
 	root, status, notice *ui.Element
 	win                  *fego.Window
 	store                vault
@@ -63,8 +67,8 @@ type phone struct {
 	collapsed                   map[string]bool
 }
 
-func Run(dir string, key []byte, pick func(string) (*os.File, error), browse, install func(string) bool) {
-	a := &phone{Application: fego.NewApp(), pick: pick, browse: browse, install: install}
+func Run(dir string, key []byte, pick func(string) (*os.File, error), browse, install func(string) bool, service func(bool)) {
+	a := &phone{Application: fego.NewApp(), sessionService: service, pick: pick, browse: browse, install: install}
 	var err error
 	a.store, a.state, err = openVault(dir, key)
 	if err == nil {
@@ -134,7 +138,50 @@ type view struct {
 	host fego.Host
 }
 
-func (a *phone) Mount(h fego.Host) fego.View { return &view{a.doc.Mount(h).(documentView), a, h} }
+type noteWindow struct {
+	*fego.Window
+	a *phone
+}
+
+func (h noteWindow) AccessibilityActive() bool {
+	return h.a.editor != nil || h.Window.AccessibilityActive()
+}
+func (h noteWindow) SetAccessibility(nodes []fego.AccessNode) {
+	if m := h.a.editor; m != nil {
+		m.Selection(nodes)
+	}
+	if h.Window.AccessibilityActive() {
+		h.Window.SetAccessibility(nodes)
+	}
+}
+func (h noteWindow) SetClipboard(text string) {
+	if m := h.a.editor; m != nil {
+		text = m.Clipboard(text, true)
+	}
+	h.Window.SetClipboard(text)
+}
+func (h noteWindow) Clipboard() string {
+	text := h.Window.Clipboard()
+	if m := h.a.editor; m != nil {
+		text = m.Clipboard(text, false)
+	}
+	return text
+}
+
+func (a *phone) Mount(h fego.Host) fego.View {
+	if w, ok := h.(*fego.Window); ok {
+		h = noteWindow{w, a}
+	}
+	a.documentView = a.doc.Mount(h).(documentView)
+	return &view{a.documentView, a, h}
+}
+
+func (v *view) PaintIfDirty() {
+	v.documentView.PaintIfDirty()
+	if m := v.a.editor; m != nil {
+		m.Layout()
+	}
+}
 
 var releasing atomic.Bool
 
@@ -175,6 +222,14 @@ func (v *view) Event(e fego.Event) {
 		if s.scroll(e) {
 			return
 		}
+	}
+	if m := v.a.editor; m != nil {
+		_, _, scale := v.host.Size()
+		m.Event(e, scale)
+		if v.a.editor == m && (e.Kind == fego.Paint || e.Kind == fego.Resize) {
+			m.Layout()
+		}
+		return
 	}
 	v.documentView.Event(e)
 }
@@ -247,6 +302,12 @@ func glyph(name string, fn func()) *ui.Element {
 	return ui.Row(icon(name, blue)).Size(42, 42).Center().Radius(12).OnClick(fn).Label(name)
 }
 func (a *phone) show(name string, back func(), content *ui.Element, actions ...*ui.Element) {
+	if a.editor != nil {
+		if !a.editor.Close() {
+			return
+		}
+		a.editor = nil
+	}
 	a.leave()
 	a.page, a.leave = context.WithCancel(context.Background())
 	if a.active != nil {
@@ -265,7 +326,9 @@ func (a *phone) show(name string, back func(), content *ui.Element, actions ...*
 	} else if !a.locked {
 		top = append(top, ui.Image(logo).Size(35, 35))
 	}
-	top = append(top, title(name).FontSize(20).Grow(1))
+	if name != "" {
+		top = append(top, title(name).FontSize(20).Grow(1))
+	}
 	bar.Children(append(top, actions...)...)
 	a.status = ui.WrappedText("").FontSize(14).FillWidth()
 	a.notice = col(a.status).Padding(8, 16).Hidden(true)

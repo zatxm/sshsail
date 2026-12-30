@@ -352,7 +352,7 @@ func (a *workspace) syncForm(original syncPrefs) {
 			test.Busy(true).Disabled(true)
 			msg.Hidden(true).SetText("")
 			go func() {
-				err := testSyncTarget(a.syncTestContext(ctx, q), q, token)
+				err := testSyncTarget(ctx, q, token)
 				a.post(func() {
 					if !live() {
 						return

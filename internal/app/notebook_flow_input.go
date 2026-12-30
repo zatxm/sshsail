@@ -9,7 +9,7 @@ import (
 )
 
 func (c *notebookCanvas) flowPointer(e fego.Event) bool {
-	a := c.n.a
+	a := c.host
 	if a.view == nil || c.drag.mode != "" {
 		return false
 	}
@@ -127,7 +127,7 @@ func (c *notebookCanvas) showObjectTip(text string, bounds ui.Rect) {
 	// A transparent target gives Fego the inline object's bounds without taking editor focus.
 	c.objectTip.Size(bounds.X+bounds.W, bounds.Y+bounds.H).Padding(bounds.Y, 0, 0, bounds.X).
 		Children(ui.Box().Fill().Tooltip(text)).Hidden(false)
-	c.n.a.view.(interface{ PaintIfDirty() }).PaintIfDirty()
+	c.host.view.(interface{ PaintIfDirty() }).PaintIfDirty()
 }
 
 func (c *notebookCanvas) hideObjectTip() {
@@ -138,7 +138,7 @@ func (c *notebookCanvas) hideObjectTip() {
 }
 
 func (c *notebookCanvas) flowSelect(anchor, caret int) {
-	c.n.a.view.Event(fego.Event{Kind: fego.TextSelection, Start: anchor, End: caret})
+	c.host.view.Event(fego.Event{Kind: fego.TextSelection, Start: anchor, End: caret})
 }
 
 func (c *notebookCanvas) openObjectMenu(w *notebookWidget, token rune, x, y float32) {
@@ -150,7 +150,7 @@ func (c *notebookCanvas) openObjectMenu(w *notebookWidget, token rune, x, y floa
 	if object == nil {
 		return
 	}
-	a := c.n.a
+	a := c.host
 	if object.Kind == "task" {
 		object.Checked = !object.Checked
 		w.styleRevision++
@@ -186,7 +186,7 @@ func (c *notebookCanvas) deleteObject(w *notebookWidget, token rune) {
 	for _, r := range b.Text {
 		if r == token {
 			if w.editor.ContainsFocus() {
-				c.n.a.view.Event(fego.Event{Kind: fego.TextEdit, Start: pos, End: pos + 1})
+				c.host.view.Event(fego.Event{Kind: fego.TextEdit, Start: pos, End: pos + 1})
 			} else {
 				text := []rune(b.Text)
 				b.replaceText(string(text[:pos])+string(text[pos+1:]), nil)
@@ -212,7 +212,7 @@ func (c *notebookCanvas) flowKey(e fego.Event) bool {
 	}
 	if w.plainLine && e.Kind == fego.KeyDown && !e.Control && !e.Super && !e.Alt && !e.Shift &&
 		(e.Key == "Backspace" || e.Key == "Delete") {
-		c.n.a.view.(interface{ PaintIfDirty() }).PaintIfDirty()
+		c.host.view.(interface{ PaintIfDirty() }).PaintIfDirty()
 		if at := c.caret; at.item == w.id && at.text == w.editor.Text() && c.deleteBlankRow(at, e.Key == "Backspace") {
 			return true
 		}
@@ -233,7 +233,7 @@ func (c *notebookCanvas) flowKey(e fego.Event) bool {
 		return true
 	}
 	if e.Key == "Delete" && !e.Alt && !e.Shift && f.caret.start == f.caret.end {
-		c.n.a.view.(interface{ PaintIfDirty() }).PaintIfDirty()
+		c.host.view.(interface{ PaintIfDirty() }).PaintIfDirty()
 		text, pos := []rune(w.editor.Text()), f.caret.offset
 		if pos > 0 && pos <= len(text) && notebookObjectRune(text[pos-1]) &&
 			(pos == len(text) || !notebookObjectRune(text[pos])) {
@@ -261,7 +261,7 @@ func (c *notebookCanvas) flowKey(e fego.Event) bool {
 	default:
 		return false
 	}
-	c.n.a.view.(interface{ PaintIfDirty() }).PaintIfDirty()
+	c.host.view.(interface{ PaintIfDirty() }).PaintIfDirty()
 	at = f.caret.offset
 	row := f.lineAt(at)
 	line := f.lines[row]
@@ -303,7 +303,10 @@ func (c *notebookCanvas) flowCaret() image.Rectangle {
 }
 
 func (a *workspace) filterNotebookClipboard(text string, copy bool) string {
-	c := a.editingNotebookCanvas()
+	return a.editingNotebookCanvas().filterClipboard(text, copy)
+}
+
+func (c *notebookCanvas) filterClipboard(text string, copy bool) string {
 	if c == nil || !c.layer.ContainsFocus() {
 		return text
 	}
@@ -316,7 +319,7 @@ func (a *workspace) filterNotebookClipboard(text string, copy bool) string {
 		if b := c.block(w.id); b != nil && len(b.Objects) != 0 {
 			labels = b.inlineLabels()
 		}
-		return notebookPlainText(text, a.tr("附件"), labels)
+		return notebookPlainText(text, c.host.tr("附件"), labels)
 	}
 	return strings.Map(func(r rune) rune {
 		if notebookObjectRune(r) {

@@ -11,7 +11,7 @@ const notebookCodeGutter = 30
 var notebookCodeInk = ui.RGB(28, 53, 87)
 
 func (c *notebookCanvas) codeSurface(w *notebookWidget, size float32, parent string, remove func()) *ui.Element {
-	a := c.n.a
+	a := c.host
 	background := ui.RGB(231, 239, 249)
 	w.editor.TextColor(notebookCodeInk)
 	var more *ui.Element

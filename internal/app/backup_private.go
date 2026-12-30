@@ -124,17 +124,24 @@ func collectBackup(s Settings, l noteLibrary, device bool, opts ...backupScope) 
 		}
 	}
 	if scope.Trust {
-		dir, e := dataDirectory()
-		if e != nil {
-			return nil, e
+		if err := collectSSHTrust(r); err != nil {
+			return nil, err
 		}
-		b, e := readBackupFile(sshTrustPath(dir))
-		if e != nil && !os.IsNotExist(e) {
-			return nil, e
-		}
-		put(sshTrustBackupKey, string(b))
 	}
 	return r, nil
+}
+
+func collectSSHTrust(r portableRecords) error {
+	dir, err := dataDirectory()
+	if err != nil {
+		return err
+	}
+	b, err := readBackupFile(sshTrustPath(dir))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	r[sshTrustBackupKey], err = json.Marshal(string(b))
+	return err
 }
 
 // On first enablement, the two devices may each have accepted different hosts.

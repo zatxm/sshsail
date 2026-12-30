@@ -513,7 +513,7 @@ func (a *workspace) showChat() {
 	updateSave()
 	if len(models) == 0 {
 		a.aiPaneContext = updateSave
-		a.setAssistantPanel("chat", ui.Column(a.assistantHeader(a.tr("AI"), saveButton, historyButton), ui.Separator(), ui.Text(a.tr("请添加服务商并启用模型。")).Muted().FillWidth(), ui.Row(iconButton("plus", a.tr("添加服务商"), func() { a.modelForm(-1) }), iconButton("settings", a.tr("模型服务商"), a.aiSettings)).Gap(4), status).Fill().Padding(12).Gap(10))
+		a.setAssistantPanel("chat", ui.Column(a.assistantHeader("", saveButton, historyButton), ui.Separator(), ui.Text(a.tr("请添加服务商并启用模型。")).Muted().FillWidth(), ui.Row(iconButton("plus", a.tr("添加服务商"), func() { a.modelForm(-1) }), iconButton("settings", a.tr("模型服务商"), a.aiSettings)).Gap(4), status).Fill().Padding(12).Gap(10))
 		return
 	}
 	if a.aiProviderID == "" {
@@ -1036,7 +1036,7 @@ func (a *workspace) showChat() {
 		a.aiTarget = nil
 		a.showChat()
 	})
-	head := a.assistantHeader(a.tr("AI"), clear, saveButton, historyButton, iconButton("settings", a.tr("模型服务商"), a.aiSettings))
+	head := a.assistantHeader("", clear, saveButton, historyButton, iconButton("settings", a.tr("模型服务商"), a.aiSettings))
 	tools := ui.Row(add, permission, ui.Column(modelButton).AlignItems(ui.End).Grow(1), stop, send).Gap(3).Padding(0, 5).FillWidth()
 	field := ui.InputGroup(edit, nil, nil).FillWidth().Border(theme.Surface).Background(theme.Surface).Radius(18)
 	composer := ui.Column(attachments, field, tools).Padding(6, 5, 10, 5).Gap(2).FillWidth().Radius(24).Border(theme.Border).Background(theme.Surface)

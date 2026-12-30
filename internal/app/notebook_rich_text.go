@@ -56,7 +56,7 @@ func noteFormatColor(color uint32) ui.Color {
 
 func (c *notebookCanvas) drawsTextFlow(w *notebookWidget) bool {
 	return w.code || w.formatted || w.lineSpacing != 0 || c.page.Color != 0 ||
-		(w.borderless || darkColor(c.n.a.cfg.colorTheme().Background)) && w.editor.ContainsFocus()
+		(w.borderless || darkColor(c.host.cfg.colorTheme().Background)) && w.editor.ContainsFocus()
 }
 
 // The block clips the native focus ring to its rectangular bounds. Restore
@@ -133,10 +133,10 @@ func (c *notebookCanvas) styledTextSurface(w *notebookWidget, body *ui.Element, 
 				label = "输入笔记内容"
 			}
 			if label != "" {
-				p.Label(c.n.a.tr(label), f.left, f.top, base, ui.Light.Muted, false)
+				p.Label(c.host.tr(label), f.left, f.top, base, ui.Light.Muted, false)
 			}
 		}
-		f.paint(p, w.editor.ContainsFocus(), r, c.n.a.tr("附件"))
+		f.paint(p, w.editor.ContainsFocus(), r, c.host.tr("附件"))
 	}).Fill()
 	w.textSurface = ui.Stack(body, w.richText).Fill()
 	w.textSurfaceBody = body
@@ -352,7 +352,7 @@ func (c *notebookCanvas) objectRun(p *ui.Painter, token rune, b notebookBlock, m
 		w = min(width, float32(b.Width)*c.zoom+4)
 		h = 4 + float32(max(1, b.Height-24))*(w-4)/float32(b.Width)
 	case "file", "cloud-file":
-		label, _ := p.Measure(c.n.a.tr("附件"), base*scale, false)
+		label, _ := p.Measure(c.host.tr("附件"), base*scale, false)
 		w = min(width, label/scale+24)
 	case "link":
 		label, _ := p.Measure(b.Text, base*scale, false)

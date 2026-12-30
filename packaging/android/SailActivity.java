@@ -1,7 +1,11 @@
 package org.fego;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -47,6 +51,63 @@ public final class SailActivity extends FegoActivity {
         configure(bytes(getFilesDir().getAbsolutePath()), key);
         Arrays.fill(key, (byte)0);
         super.onCreate(state);
+    }
+
+    private static boolean connected, serviceStarted;
+
+    static void sessions(byte[] enabled) {
+        SailActivity a = active.get();
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            connected = enabled[0] != 0;
+            a.updateSessions();
+        });
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateSessions();
+    }
+
+    private void updateSessions() {
+        if (connected == serviceStarted) return;
+        Intent intent = new Intent(this, Sessions.class);
+        if (!connected) {
+            stopService(intent);
+            serviceStarted = false;
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
+            else startService(intent);
+            serviceStarted = true;
+        } catch (IllegalStateException | SecurityException e) {
+            // The handshake may finish after the app leaves the foreground. Retry on resume.
+            android.util.Log.w("SshSail", "Session service unavailable", e);
+        }
+    }
+
+    public static final class Sessions extends Service {
+        @Override public android.os.IBinder onBind(Intent intent) { return null; }
+
+        @Override public int onStartCommand(Intent intent, int flags, int id) {
+            Notification.Builder notification;
+            if (Build.VERSION.SDK_INT >= 26) {
+                String channel = "sessions";
+                getSystemService(NotificationManager.class).createNotificationChannel(
+                        new NotificationChannel(channel, "远程会话", NotificationManager.IMPORTANCE_LOW));
+                notification = new Notification.Builder(this, channel);
+            } else {
+                notification = new Notification.Builder(this).setPriority(Notification.PRIORITY_LOW);
+            }
+            Intent open = new Intent(this, SailActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startForeground(1, notification.setSmallIcon(getApplicationInfo().icon)
+                    .setContentTitle("SshSail").setContentText("远程会话已连接")
+                    .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
+                    .setOngoing(true).build());
+            return START_NOT_STICKY;
+        }
     }
 
     // Only the wrapped data key is persisted outside Android Keystore.

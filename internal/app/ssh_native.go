@@ -20,9 +20,6 @@ import (
 	"github.com/zatxm/sshsail/internal/x11fwd"
 )
 
-type sshAllowTestTrust struct{}
-type sshSavedOTP struct{}
-
 func (p Profile) nativeSSH() bool {
 	return p.authMethod() != "openssh" && !(p.authMethod() == "gssapi" && !sshconn.KerberosAvailable)
 }
@@ -235,14 +232,27 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 				return nil, ep, errors.New("SSH连接已关闭")
 			case sshconn.PhaseHostKeyPrompt:
 				k := st.HostKey
-				if test && ctx.Value(sshAllowTestTrust{}) != true {
+				if test && !canPromptSyncTrust(ctx) {
 					return nil, ep, fmt.Errorf(connectionText(ctx, "尚未信任主机%s的指纹%s"), k.Address, k.Fingerprint)
 				}
 				message := k.Address + "\n" + k.Type + "  " + k.Fingerprint
-				if k.Changed {
+				title := "SSH主机指纹"
+				choices := []string{"仅信任本次", "信任并保存"}
+				if test {
+					title = "备份主机指纹"
+					if k.KnownHost && ctx.Value(sshSyncMethod{}) != "probe" {
+						return nil, ep, fmt.Errorf(connectionText(ctx, "备份主机%s的密钥已改变，请通过“测试连接”核对新指纹。"), k.Address)
+					}
+					// A backup can open separate connections for reading and writing.
+					choices = choices[1:]
+				}
+				if k.Changed || test && k.KnownHost {
 					message += "\n" + connectionText(ctx, "此主机的密钥已改变。请核对新指纹。")
 				}
-				choice, _, e := authDialog(ctx, "SSH主机指纹", message, nil, []string{"仅信任本次", "信任并保存"})
+				choice, _, e := authDialog(ctx, title, message, nil, choices)
+				if test && errors.Is(e, context.Canceled) && ctx.Err() == nil {
+					return nil, ep, errors.New(connectionText(ctx, "未信任此服务器"))
+				}
 				if e != nil {
 					return nil, ep, e
 				}
@@ -288,7 +298,7 @@ func nativeSSHConnection(ctx context.Context, p Profile, interactive, test bool,
 				var questions []sshconn.Question
 				for i, q := range st.Questions {
 					passwordQuestion := q.Text == "" || strings.Contains(strings.ToLower(q.Text), "password") || strings.Contains(q.Text, "密码")
-					if profile.OTPRef != "" && otp.LooksLikeQuestion(q.Text) && (!test || ctx.Value(sshSavedOTP{}) == true) {
+					if profile.OTPRef != "" && otp.LooksLikeQuestion(q.Text) && (!test || ctx.Value(sshSyncMethod{}) != nil) {
 						answers[i], err = hostOTP(ctx, profile.OTPRef)
 					} else if profile.trialPassword != "" && test && st.Attempt <= 1 && passwordQuestion {
 						answers[i] = profile.trialPassword

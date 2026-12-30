@@ -272,7 +272,7 @@ func (a *phone) syncForm(original config) {
 			}
 			items, proxy := a.Items, a.Proxy
 			task(a, "正在测试连接…", body, func(ctx context.Context) (string, error) {
-				client := cloudClient{s: state{Items: items, Sync: c, Proxy: proxy}, trust: a.syncTrustPath(c), challenge: func(text string) error { return a.ask(ctx, "请核实主机指纹", text, "信任") }}
+				client := cloudClient{s: state{Items: items, Sync: c, Proxy: proxy}, trust: a.syncTrustPath(c), challenge: func(text string) error { return a.ask(ctx, "请核实备份主机指纹", text, "信任并保存") }}
 				_, err := client.transfer(ctx, "test")
 				return client.s.Sync.Password, err
 			}, func(value string) {

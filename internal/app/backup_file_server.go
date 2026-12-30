@@ -76,6 +76,14 @@ type syncFileRemote interface {
 	PosixRename(string, string) error
 }
 
+type sshSyncMethod struct{}
+
+// Ordinary connection tests and headless backups must never open a trust dialog.
+func canPromptSyncTrust(ctx context.Context) bool {
+	a, _ := ctx.Value(promptWorkspace{}).(*workspace)
+	return a != nil && ctx.Value(sshSyncMethod{}) != nil
+}
+
 func syncFileObject(ctx context.Context, p syncPrefs, secret, method string, data []byte, previous string) (remoteBackup, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -105,7 +113,7 @@ func syncFileObject(ctx context.Context, p syncPrefs, secret, method string, dat
 	} else if p.Server.Name == "" && p.Server.Credential == "" && sharedAllowed(host.Protocol, host.authMethod()) {
 		host.trialPassword = secret
 	}
-	ctx = context.WithValue(ctx, sshSavedOTP{}, true)
+	ctx = context.WithValue(ctx, sshSyncMethod{}, method)
 	client, err := connectFileTransfer(ctx, host, nil, true)
 	if err != nil {
 		return remoteBackup{}, err
