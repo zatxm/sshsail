@@ -70,8 +70,10 @@ var appThemes = func() []appTheme {
 	for i := range themes {
 		t := &themes[i].colors
 		base := light
+		t.DialogBackdrop = ui.RGBA(t.Text.R, t.Text.G, t.Text.B, 76)
 		if darkColor(t.Background) {
 			base = dark
+			t.DialogBackdrop = ui.RGBA(0, 0, 0, 96)
 		}
 		t.Chart, t.Danger, t.FontSize = base.Chart, base.Danger, 15
 	}

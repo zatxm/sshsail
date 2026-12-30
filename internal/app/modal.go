@@ -34,7 +34,7 @@ func (a *workspace) showDialog(panel *ui.Element, dismissed func()) {
 
 func (a *workspace) presentDialog() {
 	entry := a.dialogs[len(a.dialogs)-1]
-	if a.modalBackdrop != nil {
+	if a.modalBackdrop != nil && len(a.dialogs) > 1 {
 		a.modalBackdrop.Children().Hidden(true)
 	}
 	a.sessionCaret = image.Rectangle{}
@@ -45,7 +45,7 @@ func (a *workspace) presentDialog() {
 		}
 		a.dialogs[len(a.dialogs)-1] = modal{}
 		a.dialogs = a.dialogs[:len(a.dialogs)-1]
-		if a.modalBackdrop != nil {
+		if a.modalBackdrop != nil && len(a.dialogs) > 0 {
 			a.modalBackdrop.Children().Hidden(true)
 		}
 		if entry.dismissed != nil {

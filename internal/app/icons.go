@@ -91,13 +91,22 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			arc(cx, cy, r, 0, 360)
 			stroke.Close()
 		}
+		outline := func(x, y, w, h, r float32) {
+			arc(x+r, y+r, r, 180, 270)
+			arcTo(x+w-r, y+r, r, 270, 360)
+			arcTo(x+w-r, y+h-r, r, 0, 90)
+			arcTo(x+r, y+h-r, r, 90, 180)
+			stroke.Close()
+		}
 		switch name {
 		case "toolbox":
-			path(3, 7, 17, 7, 18, 9, 18, 16, 2, 16, 2, 9, 3, 7)
-			path(7, 7, 7, 4, 13, 4, 13, 7)
-			line(2.5, 11, 17.5, 11)
-			line(8, 11, 8, 13)
-			line(12, 11, 12, 13)
+			arc(13.2, 6.8, 5, 158, 278)
+			to(10.5, 5.2)
+			to(11.4, 8.6)
+			to(14.8, 9.5)
+			arcTo(13.2, 6.8, 5, -8, 112)
+			arcTo(4, 16, 2, 45, 225)
+			stroke.Close()
 		case "format-heading":
 			line(3, 5, 3, 15)
 			line(10, 5, 10, 15)
@@ -174,14 +183,27 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			line(14.5, 8.5, 18.3, 4.7)
 			path(6.1, 14.7, 3.5, 17.3, 1.5, 17.3)
 		case "keychain":
-			ink = tone(theme.Text)
-			path(10, 8, 9.2, 6.4, 7.8, 5.3, 6, 4.9, 4.2, 5.3, 2.8, 6.5, 2, 8.3,
-				2, 10.7, 2.8, 12.4, 4.2, 13.6, 6, 14, 7.8, 13.6, 9.2, 12.5, 10, 11,
-				12, 11, 12, 13.4, 14, 13.4, 14, 11, 16, 11, 16, 12.5, 18, 12.5, 18, 8, 10, 8)
-			circle(5.5, 9.5, 1.1, ink)
+			arc(13.1, 6.9, 4.9, 155, 475)
+			to(9, 13)
+			to(7, 13)
+			to(7, 15.2)
+			to(5, 15.2)
+			to(5, 17.8)
+			to(2, 17.8)
+			to(2, 15.6)
+			stroke.Close()
+			circle(14.2, 5.8, 1.1, ink)
 		case "ai":
-			path(8, 2, 10, 8, 16, 10, 10, 12, 8, 18, 6, 12, 1, 10, 6, 8, 8, 2)
-			path(16, 1, 17, 4, 20, 5, 17, 6, 16, 9, 15, 6, 12, 5, 15, 4, 16, 1)
+			strokeWidth = 1.45
+			path(5, 15.5, 5, 18.5, 9.4, 15.5)
+			arcTo(15.5, 12.5, 3, 90, 0)
+			arcTo(15.5, 5, 3, 0, -90)
+			arcTo(4.5, 5, 3, -90, -180)
+			arcTo(4.5, 12.5, 3, 180, 90)
+			stroke.Close()
+			path(5.2, 12, 7.9, 5.6, 10.6, 12)
+			line(6.1, 10.1, 9.7, 10.1)
+			line(14, 5.6, 14, 12)
 		case "context-lines":
 			path(2, 3, 18, 3, 18, 17, 2, 17, 2, 3)
 			path(5, 6.5, 7.5, 9, 5, 11.5)
@@ -228,10 +250,12 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 				line(10, y, 18, y)
 			}
 		case "notes":
-			path(5, 2, 16, 2, 17, 3, 17, 17, 16, 18, 5, 18, 4, 17, 4, 3, 5, 2)
-			line(7, 3, 7, 17)
-			line(9, 6, 14, 6)
-			line(9, 9, 13, 9)
+			outline(4, 2, 13.5, 16, 2)
+			for _, y := range []float32{5.5, 10, 14.5} {
+				line(2, y, 5.5, y)
+			}
+			line(8.7, 6.5, 14, 6.5)
+			line(8.7, 10, 12.5, 10)
 		case "split":
 			path(2, 3, 18, 3, 18, 17, 2, 17, 2, 3)
 			line(10, 3, 10, 17)
@@ -259,11 +283,10 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(6, 3, 6, 8, 13, 8, 13, 3)
 			path(6, 17, 6, 12, 14, 12, 14, 17)
 		case "command-set":
-			path(2.5, 3.5, 17.5, 3.5, 17.5, 16.5, 2.5, 16.5, 2.5, 3.5)
-			path(5.5, 6, 7.5, 7.7, 5.5, 9.4)
-			line(10, 7.7, 14.5, 7.7)
-			path(5.5, 10.6, 7.5, 12.3, 5.5, 14)
-			line(10, 12.3, 14.5, 12.3)
+			line(5, 2, 15, 2)
+			outline(2, 5, 16, 12.5, 2)
+			path(5.5, 8.5, 8.5, 11.2, 5.5, 14)
+			line(11, 14, 14.5, 14)
 		case "record":
 			circle(10, 10, 7.2, ink)
 			circle(10, 10, 5.7, theme.Sidebar)
@@ -282,10 +305,10 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(2, 4, 17, 4, 17, 14, 2, 14, 2, 4)
 			path(5, 17, 19, 17, 19, 7)
 		case "hosts":
-			for _, y := range []float32{3, 11} {
-				path(2, y, 18, y, 18, y+5, 2, y+5, 2, y)
-				line(5, y+2.5, 7, y+2.5)
-			}
+			outline(1.7, 2.8, 16.6, 11.4, 1.8)
+			line(10, 14.2, 10, 17.4)
+			line(6, 17.4, 14, 17.4)
+			circle(5, 10.9, 1, ink)
 		case "folder-item":
 			yellow := tone(ui.RGB(245, 180, 42))
 			roundRect(2, 4, 8, 5, 1.4, yellow)
@@ -365,6 +388,10 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 		case "ink-redo":
 			path(13, 4, 17, 8, 13, 12)
 			path(17, 8, 8, 8, 4.3, 9.8, 3.2, 13, 5, 16, 8.5, 16.7)
+		case "restart":
+			line(10, 1.6, 10, 9.2)
+			arc(10, 10.8, 7.3, -56, 235)
+			path(1.7, 4.6, 5.8, 4.6, 5.8, 8.7)
 		case "refresh":
 			arc(10, 10, 7, 25, 315)
 			to(17, 8)
@@ -414,11 +441,11 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(2, 6, 2, 4, 8, 4, 10, 6, 17, 6, 17, 8)
 			path(2, 8, 19, 8, 16, 16, 2, 16, 2, 8)
 		case "settings":
-			path(8, 2, 12, 2, 12.5, 5, 14.5, 6, 17, 5, 19, 8.5, 16.5, 10,
-				16.5, 12, 19, 13.5, 17, 17, 14.5, 16, 12.5, 17, 12, 19, 8, 19,
-				7.5, 17, 5.5, 16, 3, 17, 1, 13.5, 3.5, 12, 3.5, 10, 1, 8.5,
-				3, 5, 5.5, 6, 7.5, 5, 8, 2)
-			ring(10, 10.5, 3)
+			path(8, 2, 12, 2, 12.5, 4.3, 14, 5.2, 16.3, 4.4, 18.3, 7.8, 16.5, 9.4,
+				16.5, 10.6, 18.3, 12.2, 16.3, 15.6, 14, 14.8, 12.5, 15.7, 12, 18, 8, 18,
+				7.5, 15.7, 6, 14.8, 3.7, 15.6, 1.7, 12.2, 3.5, 10.6, 3.5, 9.4,
+				1.7, 7.8, 3.7, 4.4, 6, 5.2, 7.5, 4.3, 8, 2)
+			ring(10, 10, 2.8)
 		case "language":
 			path(2, 3, 13, 3, 13, 12, 7, 12, 3, 15, 3, 12, 2, 12, 2, 3)
 			path(14, 7, 18, 7, 18, 18, 14, 15, 8, 15)
@@ -552,12 +579,16 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(7, 9, 7, 6)
 			arcTo(10, 6, 3, 180, 360)
 			line(10, 12, 10, 14.5)
-		case "lock":
-			path(4, 9, 16, 9, 16, 17, 4, 17, 4, 9)
-			path(7, 9, 7, 6.5)
-			arcTo(10, 6.5, 3, 180, 360)
-			to(13, 9)
-			line(10, 12, 10, 14.5)
+		case "lock", "lock-workspace":
+			if name == "lock-workspace" && !p.Disabled() {
+				ink = theme.Danger
+			}
+			line(6.3, 8.5, 6.3, 6)
+			arcTo(10, 6, 3.7, 180, 360)
+			to(13.7, 8.5)
+			outline(3.4, 8.5, 13.2, 9.5, 2)
+			circle(10, 12.6, 1.1, ink)
+			line(10, 13, 10, 14.8)
 		case "collapse-all":
 			path(4, 3, 14, 3, 15, 4, 15, 14, 14, 15, 4, 15, 3, 14, 3, 4, 4, 3)
 			path(6, 18, 16, 18, 18, 16, 18, 6)

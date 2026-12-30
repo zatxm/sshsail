@@ -179,6 +179,34 @@ func TestHistoryPaginationAndFilters(t *testing.T) {
 	}
 }
 
+func TestSidebarLockColor(t *testing.T) {
+	a := &workspace{guard: &appGuard{}}
+	a.build()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: minWindowHeight, Scale: 1}}
+	v := a.doc.Mount(h)
+	defer v.Close()
+	for _, hash := range [][]byte{nil, {1}, nil} {
+		a.guard.record.Hash = hash
+		a.refreshRail()
+		v.Event(fego.Event{Kind: fego.Paint})
+		lock := h.node("锁定")
+		img := h.Snapshot()
+		red := a.cfg.colorTheme().Danger
+		found := false
+		for y := lock.Bounds.Min.Y; y < lock.Bounds.Max.Y && !found; y++ {
+			for x := lock.Bounds.Min.X; x < lock.Bounds.Max.X; x++ {
+				if img.RGBAAt(x, y) == red {
+					found = true
+					break
+				}
+			}
+		}
+		if lock.ID == 0 || lock.Disabled == a.canLock() || found != a.canLock() {
+			t.Fatalf("canLock=%t disabled=%t red=%t", a.canLock(), lock.Disabled, found)
+		}
+	}
+}
+
 func TestLockSettingsAndShortcut(t *testing.T) {
 	g, err := newGuard(t.TempDir())
 	if err != nil {

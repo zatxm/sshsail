@@ -558,16 +558,19 @@ func (a *workspace) Close() {
 }
 func (a *workspace) build() {
 	a.caretPeriod = cursorBlinkInterval
-	a.hostsNav = iconButton("hosts", a.tr("主机"), func() { a.toggleControlSection(hostSection) }).Size(36, 37)
-	a.keychainNav = iconButton("keychain", a.keysSectionLabel(), func() { a.toggleControlSection(keySection) }).Size(36, 37)
-	a.snippetsNav = iconButton("command-set", a.tr("指令集"), func() { a.toggleControlSection(snippetSection) }).Size(36, 37)
-	a.notesNav = iconButton("notes", a.tr("笔记"), func() { a.toggleControlSection(notesSection) }).Size(36, 37)
-	a.restartNav = iconButton("refresh", a.tr("重启"), a.confirmRestart).Size(36, 37)
-	a.lockNav = iconButton("lock", a.tr("锁定"), a.lockWorkspace).Size(36, 37).Disabled(!a.canLock())
-	a.aiNav = iconButton("ai", a.tr("AI"), a.assistant).Size(36, 37)
+	navButton := func(icon, label string, action func()) *ui.Element {
+		return sizedIconButton(icon, label, 24, action).Size(36, 37)
+	}
+	a.hostsNav = navButton("hosts", a.tr("主机"), func() { a.toggleControlSection(hostSection) })
+	a.keychainNav = navButton("keychain", a.keysSectionLabel(), func() { a.toggleControlSection(keySection) })
+	a.snippetsNav = navButton("command-set", a.tr("指令集"), func() { a.toggleControlSection(snippetSection) })
+	a.notesNav = navButton("notes", a.tr("笔记"), func() { a.toggleControlSection(notesSection) })
+	a.restartNav = navButton("restart", a.tr("重启"), a.confirmRestart)
+	a.lockNav = navButton("lock-workspace", a.tr("锁定"), a.lockWorkspace).Disabled(!a.canLock())
+	a.aiNav = navButton("ai", a.tr("AI"), a.assistant)
 	a.updateAssistantEntries()
-	a.settingsNav = iconButton("settings", a.tr("设置"), a.openSettings).Size(36, 37)
-	a.toolboxNav = iconButton("toolbox", a.tr("工具箱"), a.openToolbox).Size(36, 37)
+	a.settingsNav = navButton("settings", a.tr("设置"), a.openSettings)
+	a.toolboxNav = navButton("toolbox", a.tr("工具箱"), a.openToolbox)
 	a.rail = ui.Column(a.hostsNav, a.keychainNav, a.snippetsNav, a.notesNav, ui.Box().Grow(1), a.toolboxNav, a.restartNav, a.lockNav, a.aiNav, a.settingsNav).
 		Width(46).FillHeight().Radius(0).Padding(10, 5).Gap(5).AlignItems(ui.Center)
 	a.bar = ui.Row().Height(49).Gap(4).Padding(5, 10).Clip()
@@ -594,8 +597,8 @@ func (a *workspace) build() {
 	overlays := ui.Column(a.buildNotice(), a.buildAppUpdateProgress()).AlignItems(ui.End).Gap(0)
 	a.modalBackdrop = ui.Stack().AlignItems(ui.Center).Justify(ui.Center).Fill().Padding(16).Hidden(true)
 	a.titleBar = ui.Box().FillWidth().Hidden(true)
-	contentLayer := ui.Stack(content, overlays, a.modalBackdrop).AlignItems(ui.End).Justify(ui.End).Grow(1).FillWidth()
-	a.doc = ui.View(ui.Column(a.titleBar, contentLayer).Gap(0).Fill())
+	base := ui.Column(a.titleBar, content).Gap(0).Fill()
+	a.doc = ui.View(ui.Stack(base, overlays, a.modalBackdrop).AlignItems(ui.End).Justify(ui.End).Fill())
 	a.updateTerminalFont()
 	a.applyTheme()
 }

@@ -105,6 +105,7 @@ func Run(dir string, key []byte, pick func(string) (*os.File, error), browse, in
 
 func (a *phone) init(err error) {
 	t := ui.Light
+	t.DialogBackdrop = ui.RGBA(ink.R, ink.G, ink.B, 76)
 	t.Text, t.Muted, t.Border, t.InputBorder, t.Accent, t.Ring, t.Background, t.Raised, t.FontSize = ink, muted, edge, edge, blue, blue, paper, pale, 15
 	a.root = ui.Column().Padding(0).Gap(0).Fill()
 	a.doc = ui.View(a.root).Theme(t)
