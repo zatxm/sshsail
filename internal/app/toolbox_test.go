@@ -145,8 +145,13 @@ func TestToolboxTabAndCopyPassword(t *testing.T) {
 	checkInline("密码", "解密", 0)
 	act("工具", "select", strconv.Itoa(toolboxPasswordTool))
 	checkInline("密码长度", "生成密码", 10)
-	if h.node("小写字母").Bounds.Min.Y != h.node("符号").Bounds.Min.Y {
-		t.Fatal("password options should share a row on a wide panel")
+	end, button := h.node("密码长度").Bounds.Max.X, h.node("生成密码").Bounds
+	for _, label := range []string{"小写字母", "大写字母", "数字", "符号"} {
+		rect := h.node(label).Bounds
+		if rect.Min.X <= end || rect.Max.X >= button.Min.X || rect.Min.Y+rect.Max.Y != button.Min.Y+button.Max.Y {
+			t.Fatalf("password option %s is not inline: %v, button %v", label, rect, button)
+		}
+		end = rect.Max.X
 	}
 	act("符号", "press", "")
 	resize := func(width int) {
@@ -289,4 +294,92 @@ func TestCloseAndMoreButtonsHaveNoTooltip(t *testing.T) {
 	if h.scheduled != before {
 		t.Fatal("more button should not show a tooltip")
 	}
+}
+
+func TestCalculatorRadicals(t *testing.T) {
+	got := calculatorRuns(calculationSymbols.Replace("sqrt(9)+cbrt(27)+16#4"))
+	want := []calculatorRun{{"9", "2"}, {" + ", ""}, {"27", "3"}, {" + ", ""}, {"16", "4"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("radicals rendered as %+v", got)
+	}
+}
+
+func TestToolboxCalculator(t *testing.T) {
+	a := &workspace{w: &fego.Window{}}
+	a.build()
+	a.openToolbox()
+	h := &historyTestHost{Tester: &ui.Tester{Document: a.doc, Width: minWindowWidth, Height: minWindowHeight, Scale: 1}}
+	v := a.doc.Mount(h)
+	a.view = v
+	defer v.Close()
+	paint := func() {
+		v.Event(fego.Event{Kind: fego.Paint})
+		a.layoutTerminal()
+		v.Event(fego.Event{Kind: fego.Paint})
+	}
+	paint()
+	v.Event(fego.Event{Kind: fego.AccessAction, AccessID: h.node("工具").ID, Action: "select", Text: strconv.Itoa(toolboxCalculatorTool)})
+	paint()
+	click := func(label string) {
+		t.Helper()
+		for _, n := range h.nodes {
+			if n.Role == "button" && n.Label == label && !n.Bounds.Empty() {
+				h.Click(float32(n.Bounds.Min.X+n.Bounds.Max.X)/2, float32(n.Bounds.Min.Y+n.Bounds.Max.Y)/2)
+				paint()
+				return
+			}
+		}
+		t.Fatalf("missing key %s", label)
+	}
+	result := func(want string) {
+		t.Helper()
+		for _, n := range h.nodes {
+			if n.Role == "image" && n.Label == want {
+				return
+			}
+		}
+		t.Fatalf("calculator should show %q", want)
+	}
+	if h.node("sin").ID != 0 || h.node("=").Bounds.Max.Y >= minWindowHeight {
+		t.Fatal("show basic keys by default")
+	}
+	for _, key := range []string{"2", "0", "0", "+", "1", "0", "%", "Enter"} {
+		a.Event(fego.Event{Kind: fego.KeyDown, Key: key})
+	}
+	paint()
+	result("220")
+	click("科学")
+	result("220")
+	if h.node("sin").Bounds.Max.X >= h.node("1").Bounds.Min.X {
+		t.Fatal("scientific panel must be on the left")
+	}
+	for _, key := range []string{"AC", "3", "4", "退格", "0", "sin", "="} {
+		click(key)
+	}
+	result("0.5")
+	for _, key := range []string{"Rad", "AC", "sin", "π", "÷", "6", ")", "="} {
+		click(key)
+	}
+	result("0.5")
+	click("Deg")
+	for _, key := range []string{"AC", "9", "√x", "+", "2", "7", "3√x", "+", "1", "6", "y√x", "4", "="} {
+		click(key)
+	}
+	result("8")
+	for _, key := range []string{"AC", "3", "x^2", "="} {
+		click(key)
+	}
+	result("9")
+	click("2nd")
+	if h.node("Rad").ID == 0 || h.node("asin").ID == 0 {
+		t.Fatal("missing angle or secondary functions")
+	}
+	h.Width, h.Height = 500, 900
+	v.Event(fego.Event{Kind: fego.Resize})
+	paint()
+	if h.node("asin").Bounds.Max.Y >= h.node("1").Bounds.Min.Y || h.node("asin").Bounds.Empty() {
+		t.Fatal("narrow layout must stack scientific keys above numbers")
+	}
+	click("基础")
+	result("9")
 }

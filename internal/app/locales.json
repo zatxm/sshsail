@@ -5719,6 +5719,34 @@
     "Toolbox",
     "工具箱"
   ],
+  "计算器": [
+    "Calculator",
+    "計算機"
+  ],
+  "基础": [
+    "Basic",
+    "基礎"
+  ],
+  "科学": [
+    "Scientific",
+    "科學"
+  ],
+  "算式有误": [
+    "Invalid expression",
+    "算式有誤"
+  ],
+  "超出计算范围": [
+    "Out of range",
+    "超出計算範圍"
+  ],
+  "除数不能为零": [
+    "Cannot divide by zero",
+    "除數不能為零"
+  ],
+  "退格": [
+    "Backspace",
+    "退格"
+  ],
   "时间戳": [
     "Timestamps",
     "時間戳記"

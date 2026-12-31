@@ -7,16 +7,18 @@ import (
 	"time"
 
 	"github.com/ncruces/zenity"
+	"github.com/zatxm/fego/v26"
 	"github.com/zatxm/fego/v26/ui"
 	"github.com/zatxm/sshsail/internal/otp"
 	"github.com/zatxm/sshsail/internal/toolbox"
 )
 
-var toolboxTools = [...]string{"时间戳", "编解码", "哈希", "加解密", "密码生成", "JSON", "XML", "UUID", "OpenSSL加解密", "Navicat", "正则表达式测试", "二维码解析"}
+var toolboxTools = [...]string{"时间戳", "编解码", "哈希", "加解密", "密码生成", "JSON", "XML", "UUID", "OpenSSL加解密", "Navicat", "正则表达式测试", "二维码解析", "计算器"}
 
 const (
-	toolboxPasswordTool  = 4
-	toolboxControlHeight = 42
+	toolboxPasswordTool   = 4
+	toolboxCalculatorTool = 12
+	toolboxControlHeight  = 42
 )
 
 type toolboxTab struct {
@@ -25,6 +27,8 @@ type toolboxTab struct {
 	panels                [len(toolboxTools)]*ui.Element
 	selected              int
 	layoutPasswordOptions func()
+	layoutCalculator      func()
+	calculatorKey         func(fego.Event) bool
 }
 
 func (a *workspace) isToolboxTab(t *tab) bool { return a.toolbox != nil && t == &a.toolbox.tab }
@@ -37,6 +41,7 @@ func (a *workspace) openToolbox() {
 	p := a.toolbox
 	if p.content == nil {
 		p.layoutPasswordOptions = nil
+		p.layoutCalculator, p.calculatorKey = nil, nil
 		tool := ui.Select(a.trOptions(toolboxTools[:]), p.selected).Label(a.tr("工具")).FillWidth()
 		slot := ui.Box().FillWidth()
 		change := func(i int) {
@@ -96,6 +101,9 @@ func (a *workspace) toolboxPanel(tab *toolboxTab, tool int) *ui.Element {
 	}
 	if tool == 11 {
 		return a.toolboxQRPanel(tab)
+	}
+	if tool == toolboxCalculatorTool {
+		return a.toolboxCalculatorPanel(tab)
 	}
 	input := ui.TextArea("").Label(a.tr("输入文本")).Placeholder(a.tr("输入文本")).Height(136).FillWidth()
 	result, show := a.toolboxResult(122)
@@ -268,7 +276,7 @@ func (a *workspace) toolboxTimePanel() *ui.Element {
 }
 
 func (a *workspace) toolboxPasswordPanel(tab *toolboxTab) *ui.Element {
-	length := ui.TextInput("24").FloatingLabel(a.tr("密码长度")).Width(200)
+	length := ui.TextInput("24").FloatingLabel(a.tr("密码长度")).Width(144)
 	options := []struct {
 		button *ui.Element
 		chars  string
@@ -290,27 +298,42 @@ func (a *workspace) toolboxPasswordPanel(tab *toolboxTab) *ui.Element {
 		show(toolbox.Password(n, sets))
 	}
 	length.OnSubmit(generate)
-	row := ui.Row(length, ui.Button(a.tr("生成密码"), generate).Height(toolboxControlHeight)).AlignItems(ui.End).FillWidth()
-	const optionGap, optionWidth = 8, 152
+	button := ui.Button(a.tr("生成密码"), generate).Height(toolboxControlHeight)
 	checks := make([]*ui.Element, len(options))
 	for i, option := range options {
 		checks[i] = option.button
 	}
-	columns := len(checks)
-	grid := ui.Grid(columns, checks...).Gap(optionGap).FillWidth()
-	optionBox := ui.Box(grid).FillWidth()
+	group := ui.Row(checks...).Gap(16).Height(toolboxControlHeight)
+	row := ui.Row(length, group, button).Gap(18).AlignItems(ui.End).FillWidth()
+	controls := ui.Column(row).Gap(8).FillWidth()
+	var inlineWidth float32
+	columns := 0
 	tab.layoutPasswordOptions = func() {
-		width := optionBox.Bounds().W
+		width := row.Bounds().W
 		if width <= 0 {
 			return
 		}
-		next := min(len(checks), max(1, int((width+optionGap)/(optionWidth+optionGap))))
-		if next != columns {
-			columns = next
-			grid.Children()
-			grid = ui.Grid(columns, checks...).Gap(optionGap).FillWidth()
-			optionBox.Children(grid)
+		if columns == 0 {
+			inlineWidth = button.Bounds().X + button.Bounds().W - row.Bounds().X
+		}
+		next := 0
+		if width < inlineWidth {
+			next = min(len(checks), max(1, int((width+8)/160)))
+		}
+		if next == columns {
+			return
+		}
+		columns = next
+		group.Children()
+		if columns == 0 {
+			controls.Children(row)
+			group = ui.Row(checks...).Gap(16).Height(toolboxControlHeight)
+			row.Children(length, group, button)
+		} else {
+			row.Children(length, button)
+			group = ui.Grid(columns, checks...).Gap(8).FillWidth()
+			controls.Children(row, group)
 		}
 	}
-	return ui.Column(row, optionBox, result).Gap(12).FillWidth()
+	return ui.Column(controls, result).Gap(12).FillWidth()
 }

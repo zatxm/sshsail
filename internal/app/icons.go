@@ -170,6 +170,10 @@ func sizedGlyph(name string, size float32, palette ...*ui.Theme) *ui.Element {
 			path(3, 11, 3, 17, 17, 17, 17, 11)
 			line(10, 2.5, 10, 12)
 			path(6.5, 8.5, 10, 12, 13.5, 8.5)
+		case "backspace":
+			path(1, 10, 6, 4, 18, 4, 18, 16, 6, 16, 1, 10)
+			line(9, 7.5, 14, 12.5)
+			line(14, 7.5, 9, 12.5)
 		case "history":
 			path(2.5, 3.5, 2.5, 8.5, 7.3, 8.5)
 			arc(10.2, 10.1, 7.5, 195, 495)

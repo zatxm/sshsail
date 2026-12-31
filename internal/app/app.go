@@ -471,6 +471,10 @@ func (a *workspace) Event(e fego.Event) {
 	if a.handleShortcut(e) {
 		return
 	}
+	if p := a.toolbox; e.Kind == fego.KeyDown && a.page == "toolbox" && p != nil && p.selected == toolboxCalculatorTool &&
+		!a.uiTyping && !a.hostPanel.ContainsFocus() && !a.aiPane.ContainsFocus() && !a.noteLayer.ContainsFocus() && p.calculatorKey != nil && p.calculatorKey(e) {
+		return
+	}
 	uiPointer := false
 	if a.uiTyping || a.monitor != nil && a.monitor.visible && a.monitorPane.ContainsFocus() || a.scriptPaneOpen && a.scriptPane.ContainsFocus() || a.update.progress.shown && a.update.progress.card.ContainsFocus() ||
 		a.noteLayer.ContainsFocus() || a.aiPaneOpen && a.aiPane.ContainsFocus() {
@@ -1011,6 +1015,9 @@ func (a *workspace) layoutTerminal() {
 	a.layoutCompletion()
 	if p := a.toolbox; a.page == "toolbox" && p != nil && p.selected == toolboxPasswordTool && p.layoutPasswordOptions != nil {
 		p.layoutPasswordOptions()
+	}
+	if p := a.toolbox; a.page == "toolbox" && p != nil && p.selected == toolboxCalculatorTool && p.layoutCalculator != nil {
+		p.layoutCalculator()
 	}
 	if a.settingsVisible() && !a.doc.OverlayOpen() {
 		for _, layout := range a.preferences.pairLayouts {

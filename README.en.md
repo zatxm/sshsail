@@ -143,7 +143,7 @@ To connect a device over ADB, install SDK Platform-Tools. In an **ADB** host, de
 | Organize snippets with AI | In App mode, try “Find scripts with check in their name in the Ops folder” or “Rename the Ops snippet folder to Maintenance.” Searches return only names, types and folders. Deleting a snippet or an empty folder requires local confirmation. |
 | Run a saved snippet with AI | Select the active terminal in chat and ask “Run the Daily check snippet.” Review the command and destination before sending or running it. Ask “Run the Daily check script in batch” to choose hosts. Specify the folder if multiple snippets share a name. Chat confirms delivery for commands and reports the result or batch totals when scripts finish. Ask “Did the last script succeed?” or “Open the script panel.” Script output and interactive input stay local. |
 | Connect an external tool | In **Settings → AI → MCP**, choose what to share, set permissions, and copy the settings for your tool under **Client configuration** |
-| Use the toolbox | Open **Toolbox** in the lower-left sidebar to convert timestamps, generate passwords, format JSON or XML, test regular expressions, and read QR codes. You can select and copy the results |
+| Use the toolbox | Open **Toolbox** in the lower-left sidebar to use the basic and scientific calculator, convert timestamps, generate passwords, format JSON or XML, test regular expressions, and read QR codes. You can copy the results |
 
 Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to move between tabs, or `Ctrl+1` through `Ctrl+9` to jump to a tab. To select text across several screens, drag to the top or bottom of the terminal and keep holding. `Ctrl+Shift+A` selects all retained terminal text.
 
